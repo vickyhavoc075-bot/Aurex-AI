@@ -1,0 +1,2 @@
+# Aurex-AI
+Finance intelligence 
