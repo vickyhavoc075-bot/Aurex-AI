@@ -301,7 +301,7 @@ window.__aurexSnapshot=function(){
     lowestForecastDay:a.min.d,
     receivables:S.recv.map(function(r){return {customer:r.who,amount:r.amt,dueInDays:r.due,expectedInDays:recvDay(r),delayDays:r.delay};}),
     payables:S.pay.map(function(p){return {supplier:p.who,amount:p.amt,dueInDays:p.due,paymentInDays:payDay(p),earlyDays:p.early};}),
-    assumptions:{dailyOperatingInflow:RUN,rentDays:RENT,payrollDays:PAYROLL,rentAmount:18000,payrollAmount:31000},
+    assumptions:{dailyOperatingInflow:RUN,rentDays:RENT,payrollDays:PAYROLL,rentAmount:0,payrollAmount:0},
     insights:a.ins.map(function(i){return {severity:i.t,title:i.h,detail:i.p};})
   };
 };
@@ -362,7 +362,6 @@ function recordTransaction(e){
    if(S.cash<entry.amount){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was recorded or changed.';return}
    S.cash=Math.round((S.cash-entry.amount)*100)/100;
   }
-  if(completed&&type==='sales')S.cash=Math.round((S.cash+entry.amount)*100)/100;
   if(completed&&type==='asset-sale')S.cash=Math.round((S.cash+entry.amount)*100)/100;
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
   S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
@@ -524,9 +523,9 @@ render();
    document.getElementById('tx-amount').value=Number.isFinite(Number(d.total_amount))&&d.total_amount!==null?d.total_amount:'';
    document.getElementById('tx-date').value=d.document_date||new Date().toISOString().slice(0,10);
    document.getElementById('tx-reference').value=d.document_number||'';
-   document.getElementById('tx-status-type').value=d.payment_status==='unpaid'?'pending':'completed';
+   document.getElementById('tx-status-type').value=d.payment_status==='paid'?'completed':'pending';
    if(d.payment_status==='paid'&&type){status.textContent='The document appears paid. Verify the payment against your records before submitting; the current transaction workflow may require a separate payment entry.'}
-   if(d.payment_status==='part_paid')status.textContent='Part-paid document detected. Partial settlement is not yet supported; AUREX has set the form to Pending. Correct the status and amount manually before recording.';
+   if(d.payment_status==='part_paid')status.textContent='Part-paid document detected. Partial settlement is not supported yet. AUREX has set this to Pending; record the outstanding balance only after manually verifying it.';if(d.payment_status==='unknown')status.textContent='Payment status is unclear. AUREX has set this to Pending. Verify the original document and payment records before recording.';
    const target=document.getElementById('tx-file');
    try{const transfer=new DataTransfer();transfer.items.add(latestFile);target.files=transfer.files}catch(e){status.textContent+=' Your browser did not attach the source file automatically; attach it manually in the transaction form.'}
    document.getElementById('tx-type').dispatchEvent(new Event('change'));
