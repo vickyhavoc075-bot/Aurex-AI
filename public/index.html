@@ -382,6 +382,29 @@ body.demo-locked main{display:none}
       <div id="ledger-reconciliation-history"></div>
     </section>
   </div>
+  <section class="company-stat" style="padding:14px;margin-top:14px">
+    <h3>Fixed asset register & depreciation</h3>
+    <p class="sub">Register an asset only after its acquisition has been posted to the fixed-assets ledger account. Straight-line depreciation is calculated and posted with an audit trail.</p>
+    <form id="fixed-asset-register-form" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
+      <label>Asset name<input id="fa-name" maxlength="120" required></label>
+      <label>Unique asset reference<input id="fa-reference" maxlength="120" required></label>
+      <label>Acquisition journal<select id="fa-journal" required><option value="">Select posted fixed-asset purchase</option></select></label>
+      <label>Asset cost<input id="fa-cost" type="number" min="0.01" step="0.01" required></label>
+      <label>Residual value<input id="fa-residual" type="number" min="0" step="0.01" value="0" required></label>
+      <label>Useful life (months)<input id="fa-life" type="number" min="1" max="1200" step="1" required></label>
+      <label>Acquisition date<input id="fa-acquisition-date" type="date" required></label>
+      <label>In-service date<input id="fa-service-date" type="date" required></label>
+      <div style="display:flex;align-items:end"><button class="btn" type="submit">Register asset</button></div>
+    </form>
+    <p class="sub" id="fa-register-status" role="status"></p>
+    <form id="fixed-asset-depreciation-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:12px">
+      <label style="flex:1;min-width:220px">Registered asset<select id="fa-depreciation-asset" required><option value="">Select asset</option></select></label>
+      <label>Depreciate through<input id="fa-through-date" type="date" required></label>
+      <button class="btn" type="submit">Post depreciation</button>
+    </form>
+    <p class="sub" id="fa-depreciation-status" role="status"></p>
+    <div id="fixed-asset-register" class="scroll"></div>
+  </section>
   <div id="ledger-accounts" class="scroll"></div>
   <h2 style="margin-top:18px">Recent journal entries</h2>
   <div id="ledger-journals"></div>
@@ -1237,7 +1260,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const digits=new Intl.NumberFormat('en',{style:'currency',currency:currency}).resolvedOptions().maximumFractionDigits;
   return new Intl.NumberFormat('en-IN',{style:'currency',currency:currency,maximumFractionDigits:digits}).format(Number(minor||0)/(10**digits));
  }
- let lastJournals=[],lastCurrency='INR';
+ let lastJournals=[],lastCurrency='INR',lastAssets=[];
  const openingAccounts=[['1000','Cash and bank control'],['1010','Current bank account'],['1020','Cash in hand'],['1100','Accounts receivable'],['1200','Inventory'],['1300','Supplier advances'],['1400','Input tax recoverable'],['1500','Fixed assets'],['1600','Investments / fixed deposits'],['2000','Accounts payable'],['2100','Tax payable'],['2150','TDS payable'],['2200','Customer advances'],['2300','Loans payable'],['3000','Owner capital'],['3100','Retained earnings'],['3200','Investor capital']];
  function addOpeningLine(){
   const host=$('ledger-opening-lines');if(!host)return;
@@ -1280,6 +1303,23 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   try{const response=await fetch('/api/ledger/opening-balances',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('ledger-opening-date').value,lines})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Opening balances were not posted.');output.textContent='Opening balances posted and audit logged. Total debits and credits: '+money(result.totalDebitMinor,result.currency);await load();}
   catch(err){output.textContent=err.message;}
  });
+ $('fixed-asset-register-form').addEventListener('submit',async function(event){
+  event.preventDefault();const output=$('fa-register-status');output.textContent='Registering fixed asset…';
+  try{
+   const response=await fetch('/api/ledger/fixed-assets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acquisitionJournalId:$('fa-journal').value,asset:{name:$('fa-name').value,reference:$('fa-reference').value,cost:$('fa-cost').value,residualValue:$('fa-residual').value,usefulLifeMonths:$('fa-life').value,method:'straight_line',acquisitionDate:$('fa-acquisition-date').value,inServiceDate:$('fa-service-date').value}})});
+   const result=await response.json();if(!response.ok)throw new Error(result.error||'Asset registration failed.');
+   output.textContent='Asset registered. Acquisition remains linked to its original journal and the register is audit logged.';event.target.reset();await load();
+  }catch(err){output.textContent=err.message;}
+ });
+ $('fixed-asset-depreciation-form').addEventListener('submit',async function(event){
+  event.preventDefault();const output=$('fa-depreciation-status');output.textContent='Calculating and posting depreciation…';
+  try{
+   const id=$('fa-depreciation-asset').value;
+   const response=await fetch('/api/ledger/fixed-assets/'+encodeURIComponent(id)+'/depreciate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({throughDate:$('fa-through-date').value})});
+   const result=await response.json();if(!response.ok)throw new Error(result.error||'Depreciation could not be posted.');
+   output.textContent='Depreciation posted: '+money(result.depreciationMinor,lastCurrency)+'. Accumulated depreciation: '+money(result.accumulatedDepreciationMinor,lastCurrency)+'.';await load();
+  }catch(err){output.textContent=err.message;}
+ });
  $('ledger-bank-form').addEventListener('submit',async function(event){
   event.preventDefault();const output=$('ledger-bank-status');output.textContent='Checking statement against the ledger…';
   const matchedEntries=Array.from(document.querySelectorAll('#ledger-bank-matches input[type=checkbox]:checked')).map(function(check){return {journalEntryId:check.value,statementAmount:Number(check.dataset.amount)}});
@@ -1289,12 +1329,22 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  async function load(){
   refresh.disabled=true;status.textContent='Loading posted journal entries…';
   try{
-   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals'),fetch('/api/ledger/reconciliations')]);
-   const tb=await results[0].json(),jh=await results[1].json(),rh=await results[2].json();
+   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals'),fetch('/api/ledger/reconciliations'),fetch('/api/ledger/fixed-assets')]);
+   const tb=await results[0].json(),jh=await results[1].json(),rh=await results[2].json(),ah=await results[3].json();
    if(!results[0].ok)throw new Error(tb.error||'Trial balance unavailable.');
    if(!results[1].ok)throw new Error(jh.error||'Journal history unavailable.');
-   if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');
-   lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';renderBankMatches();
+   if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');\n   if(!results[3].ok)throw new Error(ah.error||'Fixed asset register unavailable.');
+   lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';lastAssets=ah.assets||[];renderBankMatches();
+   const journalSelect=$('fa-journal'),selectedJournal=journalSelect.value;journalSelect.replaceChildren(node('option','Select posted fixed-asset purchase'));journalSelect.firstChild.value='';
+   lastJournals.filter(function(j){return j.source_type==='fixed_asset_purchase'&&(j.lines||[]).some(function(line){return line.account_code==='1500'&&Number(line.debit_minor)>0})}).forEach(function(j){const opt=node('option',j.entry_date+' · '+j.description+' · '+money(j.total_debit_minor,lastCurrency));opt.value=j.id;journalSelect.append(opt)});
+   if(selectedJournal)journalSelect.value=selectedJournal;
+   const assetSelect=$('fa-depreciation-asset'),selectedAsset=assetSelect.value;assetSelect.replaceChildren(node('option','Select asset'));assetSelect.firstChild.value='';
+   lastAssets.filter(function(a){return a.status==='active'}).forEach(function(a){const opt=node('option',a.name+' · '+a.reference+' · accumulated '+money(a.accumulated_depreciation_minor,lastCurrency));opt.value=a.id;assetSelect.append(opt)});
+   if(selectedAsset)assetSelect.value=selectedAsset;
+   const assetHost=$('fixed-asset-register');assetHost.replaceChildren();
+   if(!lastAssets.length)assetHost.append(node('p','No fixed assets registered yet.','company-empty'));
+   else{const table=node('table');const head=node('thead'),hr=node('tr');['Asset','Cost','Accumulated depreciation','Residual value','Useful life','Status'].forEach(function(label){hr.append(node('th',label))});head.append(hr);table.append(head);const body=node('tbody');lastAssets.forEach(function(a){const row=node('tr');[a.name+' · '+a.reference,money(a.cost_minor,lastCurrency),money(a.accumulated_depreciation_minor,lastCurrency),money(a.residual_minor,lastCurrency),String(a.useful_life_months)+' months',a.status].forEach(function(value){row.append(node('td',value))});body.append(row)});table.append(body);assetHost.append(table)}
+
    const history=$('ledger-reconciliation-history');history.replaceChildren();
    (rh.reconciliations||[]).forEach(function(r){const item=node('p',r.statement_start+' to '+r.statement_end+' · '+r.account_code+' · '+money(r.statement_closing_minor,tb.currency)+' · '+r.status);history.append(item)});
    const currency=tb.currency||'INR';
