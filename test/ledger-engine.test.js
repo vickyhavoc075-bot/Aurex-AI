@@ -105,3 +105,7 @@ test('rejects invalid tax amounts and tax on settlement entries', () => {
   assert.throws(() => buildTransactionJournal({id:'tx-tax-invalid',type:'sales',party:'Customer C',amount:100,taxAmount:100,date:'2026-12-12',status:'pending'}),/smaller than the total/i);
   assert.throws(() => buildTransactionJournal({id:'tx-tax-receipt',type:'received',party:'Customer C',amount:100,taxAmount:10,date:'2026-12-12',status:'completed'}),/belongs on the original invoice/i);
 });
+
+test('rejects transactions in a different currency from the company base currency', () => {
+  assert.throws(() => buildTransactionJournal({id:'tx-usd',type:'sales',party:'Customer D',amount:100,date:'2026-12-12',status:'pending',currency:'USD'},'INR'),/must match the company base currency/i);
+});
