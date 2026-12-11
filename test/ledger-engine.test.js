@@ -212,3 +212,34 @@ test('maps customer refunds to sales returns, output-tax reversal and the select
   const journal=buildTransactionJournal({id:'tx-customer-refund',type:'refund-out',party:'Customer R',amount:1180,taxAmount:180,date:'2026-12-12',status:'completed',cashAccountCode:'1010'},'INR');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['4050',100000,0],['2100',18000,0],['1010',0,118000]]);
 });
+
+
+test('splits intra-state GST into equal CGST and SGST control accounts', () => {
+  const sale=buildTransactionJournal({id:'tx-gst-intra',type:'sales',party:'Customer GST',amount:1180,taxAmount:180,gstType:'intra',date:'2026-12-12',status:'pending'},'INR');
+  assert.deepEqual(sale.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1100',118000,0],['4000',0,100000],['2110',0,9000],['2120',0,9000]]);
+  const purchase=buildTransactionJournal({id:'tx-gst-input',type:'purchase',party:'Supplier GST',amount:1180,taxAmount:180,gstType:'intra',taxTreatment:'recoverable',purchaseAccountCode:'5100',date:'2026-12-12',status:'pending'},'INR');
+  assert.deepEqual(purchase.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['5100',100000,0],['2000',0,118000],['1410',9000,0],['1420',9000,0]]);
+});
+
+test('posts inter-state GST to IGST control accounts and rejects invalid GST classifications', () => {
+  const sale=buildTransactionJournal({id:'tx-gst-inter',type:'sales',party:'Customer IGST',amount:1180,taxAmount:180,gstType:'inter',date:'2026-12-12',status:'pending'},'INR');
+  assert.deepEqual(sale.lines.map(x=>x.accountCode),['1100','4000','2130']);
+  assert.throws(()=>buildTransactionJournal({id:'tx-gst-bad',type:'sales',party:'Customer',amount:1180,taxAmount:180,gstType:'unknown',date:'2026-12-12',status:'pending'},'INR'),/valid GST treatment/i);
+});
+
+test('records TDS deducted from customer receipts as a tax receivable', () => {
+  const receipt=buildTransactionJournal({id:'tx-tds-receipt',type:'received',party:'Customer TDS',amount:1000,tdsAmount:100,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(receipt.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',90000,0],['1450',10000,0],['1100',0,100000]]);
+});
+
+test('records TDS withheld from supplier payment as a payable and deposits it separately', () => {
+  const payment=buildTransactionJournal({id:'tx-tds-vendor',type:'paid',party:'Supplier TDS',amount:1000,tdsAmount:100,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(payment.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2000',100000,0],['1000',0,90000],['2150',0,10000]]);
+  const deposit=buildTransactionJournal({id:'tx-tds-deposit',type:'tds-paid',party:'Income Tax Department',amount:100,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(deposit.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2150',10000,0],['1000',0,10000]]);
+});
+
+test('rejects TDS on unrelated transaction types and TDS equal to gross settlement', () => {
+  assert.throws(()=>buildTransactionJournal({id:'tx-tds-invalid',type:'sales',party:'Customer',amount:1000,tdsAmount:100,date:'2026-12-12',status:'pending'},'INR'),/only supported on customer receipts and supplier payments/i);
+  assert.throws(()=>buildTransactionJournal({id:'tx-tds-full',type:'paid',party:'Supplier',amount:1000,tdsAmount:1000,date:'2026-12-12',status:'completed'},'INR'),/less than the gross settlement/i);
+});
