@@ -150,6 +150,10 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     sourceType = 'loan_received';
     description = 'Loan received · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'2300',credit:normalizedGross}];
+  } else if (type === 'loan-out') {
+    sourceType = 'loan_repayment';
+    description = 'Loan principal repaid · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'2300',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
   } else if (type === 'income') {
     sourceType = 'other_income_receipt';
     description = 'Other income received · ' + party + (reference ? ' · ' + reference : '');
