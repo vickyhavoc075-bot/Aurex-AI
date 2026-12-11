@@ -1,2 +1,43 @@
-# Aurex-AI
-Finance intelligence 
+# AUREX Finance Intelligence
+
+AUREX is an approval-first finance intelligence prototype. It is not yet production-ready for confidential or regulated financial records.
+
+## Preview deployment
+
+- Preview branch: `aurex-upgrade`
+- Production branch: `main` (do not merge preview changes until release review).
+- Build/runtime: Node.js 22.12.x.
+- Start command: `npm start`.
+- Test command: `npm test`.
+
+## Required Render configuration
+
+### Persistent database
+
+The server uses SQLite and supports the `DB_PATH` environment variable. On Render, attach a persistent disk to the preview service and mount it at `/var/data`, then set:
+
+```text
+DB_PATH=/var/data/aurex.sqlite
+```
+
+Do not use the default application-directory database for business records on an ephemeral filesystem. Without a persistent disk, database changes can be lost when the service restarts or redeploys. A persistent disk is not automatically created by this repository.
+
+### Document extraction
+
+Set `OPENAI_API_KEY` using a server-side secret in Render. Optionally set `OPENAI_DOCUMENT_MODEL`; if unset, the server defaults to `gpt-4.1-nano`. OpenAI API billing is separate from a ChatGPT subscription. Extraction will not work while the API project has no available credits or billing capacity.
+
+### Security limitations
+
+The current preview still uses a demo company identity for ledger API routes and a browser-only demo employee entry screen. It does not yet provide real user authentication, role permissions, or tenant isolation. Do not upload confidential or live customer financial records. A persistent disk alone does not solve these security limitations.
+
+## Finance prototype scope
+
+- Double-entry journal validation and duplicate invoice-reference checks.
+- Customer invoices and supplier bills remain outstanding until separately settled.
+- Receipts and supplier/tax payments require matching open items.
+- Configurable recurring cash-flow assumptions are forecast scenarios only; adding one does not execute a payment or receipt.
+- Document extraction is review-first; users must confirm before financial records are changed.
+
+## Release gate
+
+Before production use, complete authenticated user and company isolation, server-side document storage with access controls, persistent database configuration, backup/restore testing, API billing, and browser end-to-end testing of upload, confirmation, posting, settlement and dashboard reconciliation.
