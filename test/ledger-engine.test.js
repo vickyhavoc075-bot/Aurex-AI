@@ -142,3 +142,40 @@ test('supports inventory classification for supplier bills', () => {
   assert.equal(journal.lines[0].accountCode,'1200');
   assert.equal(journal.totalDebitMinor,journal.totalCreditMinor);
 });
+
+
+test('maps supplier refunds back to the selected original expense or asset account', () => {
+  const journal=buildTransactionJournal({id:'tx-refund',type:'refund-in',party:'Supplier R',amount:250,date:'2026-12-12',status:'completed',refundAccountCode:'5100'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',25000,0],['5100',0,25000]]);
+  assert.throws(()=>buildTransactionJournal({id:'tx-refund-bad',type:'refund-in',party:'Supplier R',amount:250,date:'2026-12-12',status:'completed'},'INR'),/choose the original expense/i);
+});
+
+test('maps investments as an asset purchase rather than an operating expense', () => {
+  const journal=buildTransactionJournal({id:'tx-investment',type:'investment',party:'Bank FD',amount:5000,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1600',500000,0],['1000',0,500000]]);
+});
+
+test('maps asset disposal using original cost, accumulated depreciation and gain or loss', () => {
+  const gain=buildTransactionJournal({id:'tx-asset-gain',type:'asset-sale',party:'Buyer',amount:1000,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
+  assert.deepEqual(gain.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',100000,0],['1590',20000,0],['1500',0,80000],['4200',0,40000]]);
+  const loss=buildTransactionJournal({id:'tx-asset-loss',type:'asset-sale',party:'Buyer',amount:500,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
+  assert.deepEqual(loss.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',50000,0],['1590',20000,0],['1500',0,80000],['5400',30000,0]]);
+  assert.throws(()=>buildTransactionJournal({id:'tx-asset-invalid',type:'asset-sale',party:'Buyer',amount:500,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:900},'INR'),/cannot exceed/i);
+});
+
+test('maps transfers between distinct cash and bank accounts without profit or loss', () => {
+  const journal=buildTransactionJournal({id:'tx-transfer',type:'transfer',party:'Own accounts',amount:300,date:'2026-12-12',status:'completed',fromAccountCode:'1000',toAccountCode:'1010'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1010',30000,0],['1000',0,30000]]);
+  assert.throws(()=>buildTransactionJournal({id:'tx-transfer-invalid',type:'transfer',party:'Own accounts',amount:300,date:'2026-12-12',status:'completed',fromAccountCode:'1000',toAccountCode:'1000'},'INR'),/two different/i);
+});
+
+test('requires a reason and offset account for verified cash adjustments', () => {
+  const journal=buildTransactionJournal({id:'tx-adjust',type:'adjustment',party:'Bank reconciliation',amount:125,date:'2026-12-12',status:'completed',adjustmentAccountCode:'5100',adjustmentDirection:'decrease',adjustmentReason:'Verified bank charge'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['5100',12500,0],['1000',0,12500]]);
+  assert.throws(()=>buildTransactionJournal({id:'tx-adjust-invalid',type:'adjustment',party:'Bank reconciliation',amount:125,date:'2026-12-12',status:'completed'},'INR'),/offset account/i);
+});
+
+test('posts investor funding to a separate investor capital account', () => {
+  const journal=buildTransactionJournal({id:'tx-investor',type:'investor',party:'Investor A',amount:1000,date:'2026-12-12',status:'completed'},'INR');
+  assert.equal(journal.lines[1].accountCode,'3200');
+});
