@@ -193,7 +193,8 @@ try{
     if(typeof savedState.swept==='number')defaults.swept=savedState.swept;
     if(Array.isArray(savedState.recv))defaults.recv=savedState.recv;
     if(Array.isArray(savedState.pay))defaults.pay=savedState.pay;
-    if(Array.isArray(savedState.log))defaults.log=savedState.log;\n    if(Array.isArray(savedState.transactions))defaults.transactions=savedState.transactions;
+    if(Array.isArray(savedState.log))defaults.log=savedState.log;
+    if(Array.isArray(savedState.transactions))defaults.transactions=savedState.transactions;
     S=defaults;
   }
 }catch(e){/* Keep the fresh demo if saved browser data is unavailable or invalid. */}
