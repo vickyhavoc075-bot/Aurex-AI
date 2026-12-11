@@ -55,25 +55,25 @@ export function validateJournalEntry(entry) {
 }
 
 export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
-  { code: '1000', name: 'Cash and bank', type: 'asset', normalBalance: 'debit' },
+  { code: '1000', name: 'Cash and bank control', type: 'asset', normalBalance: 'debit' },\n  { code: '1010', name: 'Current bank account', type: 'asset', normalBalance: 'debit' },\n  { code: '1020', name: 'Cash in hand', type: 'asset', normalBalance: 'debit' },
   { code: '1100', name: 'Accounts receivable', type: 'asset', normalBalance: 'debit' },
   { code: '1200', name: 'Inventory', type: 'asset', normalBalance: 'debit' },
   { code: '1300', name: 'Supplier advances', type: 'asset', normalBalance: 'debit' },
   { code: '1400', name: 'Input tax recoverable', type: 'asset', normalBalance: 'debit' },
-  { code: '1500', name: 'Fixed assets', type: 'asset', normalBalance: 'debit' },
+  { code: '1500', name: 'Fixed assets', type: 'asset', normalBalance: 'debit' },\n  { code: '1600', name: 'Investments and fixed deposits', type: 'asset', normalBalance: 'debit' },
   { code: '1590', name: 'Accumulated depreciation', type: 'contra_asset', normalBalance: 'credit' },
   { code: '2000', name: 'Accounts payable', type: 'liability', normalBalance: 'credit' },
   { code: '2100', name: 'Tax payable', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Customer advances', type: 'liability', normalBalance: 'credit' },
   { code: '2300', name: 'Loans payable', type: 'liability', normalBalance: 'credit' },
-  { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },
+  { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },\n  { code: '3200', name: 'Investor capital', type: 'equity', normalBalance: 'credit' },
   { code: '3100', name: 'Retained earnings', type: 'equity', normalBalance: 'credit' },
   { code: '4000', name: 'Sales revenue', type: 'income', normalBalance: 'credit' },
-  { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },
+  { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },\n  { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
   { code: '5000', name: 'Cost of goods sold', type: 'expense', normalBalance: 'debit' },
   { code: '5100', name: 'Operating expenses', type: 'expense', normalBalance: 'debit' },
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
-  { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' }
+  { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },\n  { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' }
 ]);
 
 
@@ -145,7 +145,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else if (type === 'investor' || type === 'capital') {
     sourceType = type === 'investor' ? 'investor_funding' : 'owner_contribution';
     description = (type === 'investor' ? 'Investor funding · ' : 'Owner capital · ') + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'3000',credit:normalizedGross}];
+    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:type==='investor'?'3200':'3000',credit:normalizedGross}];
   } else if (type === 'loan-in') {
     sourceType = 'loan_received';
     description = 'Loan received · ' + party + (reference ? ' · ' + reference : '');
@@ -159,10 +159,46 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     description = 'Other income received · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'4100',credit:normalizedGross}];
   } else if (type === 'asset-buy') {
-
     sourceType = 'fixed_asset_purchase';
     description = 'Fixed asset purchase · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1500',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+  } else if (type === 'refund-in') {
+    const refundAccountCode=String(transaction.refundAccountCode||'');
+    if (!['5000','5100','1200','1500'].includes(refundAccountCode)) throw new Error('Choose the original expense, inventory or fixed-asset account being refunded.');
+    sourceType='supplier_refund';
+    description='Supplier refund received · '+party+(reference?' · '+reference:'');
+    lines=[{accountCode:'1000',debit:normalizedGross},{accountCode:refundAccountCode,credit:normalizedGross}];
+  } else if (type === 'investment') {
+    sourceType='investment_purchase';
+    description='Investment or fixed deposit placed · '+party+(reference?' · '+reference:'');
+    lines=[{accountCode:'1600',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+  } else if (type === 'asset-sale') {
+    const costMinor=toMinorUnits(transaction.assetCost,currency);
+    const accumulatedMinor=transaction.accumulatedDepreciation==null||transaction.accumulatedDepreciation===''?0:toMinorUnits(transaction.accumulatedDepreciation,currency);
+    if(accumulatedMinor>costMinor) throw new Error('Accumulated depreciation cannot exceed the original asset cost.');
+    if(taxMinor>0) throw new Error('Asset-sale tax treatment must be recorded separately until the applicable tax regime is configured.');
+    const bookMinor=costMinor-accumulatedMinor;
+    sourceType='fixed_asset_disposal';
+    description='Fixed asset sale · '+party+(reference?' · '+reference:'');
+    lines=[{accountCode:'1000',debit:normalizedGross}];
+    if(accumulatedMinor>0) lines.push({accountCode:'1590',debit:accumulatedMinor/scale});
+    lines.push({accountCode:'1500',credit:costMinor/scale});
+    if(grossMinor>bookMinor) lines.push({accountCode:'4200',credit:(grossMinor-bookMinor)/scale});
+    else if(grossMinor<bookMinor) lines.push({accountCode:'5400',debit:(bookMinor-grossMinor)/scale});
+  } else if (type === 'transfer') {
+    const from=String(transaction.fromAccountCode||''),to=String(transaction.toAccountCode||'');
+    const allowed=['1000','1010','1020'];
+    if(!allowed.includes(from)||!allowed.includes(to)||from===to) throw new Error('Choose two different cash or bank accounts for the transfer.');
+    sourceType='cash_transfer';
+    description='Internal cash / bank transfer · '+from+' to '+to+(reference?' · '+reference:'');
+    lines=[{accountCode:to,debit:normalizedGross},{accountCode:from,credit:normalizedGross}];
+  } else if (type === 'adjustment') {
+    const offset=String(transaction.adjustmentAccountCode||''),direction=String(transaction.adjustmentDirection||''),reason=String(transaction.adjustmentReason||'').trim();
+    const validOffsets=DEFAULT_CHART_OF_ACCOUNTS.map(account=>account.code).filter(code=>!['1000','1010','1020'].includes(code));
+    if(!validOffsets.includes(offset)||!['increase','decrease'].includes(direction)||reason.length<5) throw new Error('Choose a valid offset account, adjustment direction and a reason of at least 5 characters.');
+    sourceType='cash_balance_adjustment';
+    description='Cash balance adjustment · '+reason;
+    lines=direction==='increase'?[{accountCode:'1000',debit:normalizedGross},{accountCode:offset,credit:normalizedGross}]:[{accountCode:offset,debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
   } else {
     throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
   }
