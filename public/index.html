@@ -378,24 +378,24 @@ function analyse(f){
   if(late.length){
     var tot=late.reduce(function(a,r){return a+r.amt},0),big=late.slice().sort(function(a,b){return b.amt-a.amt})[0];
     var draft='Subject: Invoice '+big.id.toUpperCase()+' – payment of '+money(big.amt)+'\n\nHi '+big.who+' team,\n\nOur records show this invoice was due '+dstr(big.due)+' and is still open. Could you confirm the payment date this week? Happy to resend the invoice or help with any query.\n\nThank you,\nFinance team';
-    ins.push({t:'warn',h:late.length+' customers pay late',p:money(tot)+' is expected 8+ days after due. Reminders typically bring payment about a week earlier (estimate).',draft:draft,act:'remind',label:'Send reminders'});
+    ins.push({t:'warn',h:late.length+' customers pay late',p:money(tot)+' is expected 8+ days after due. A 7-day earlier collection is shown only as a scenario, not a guaranteed result.',draft:draft,act:'remind',label:'Model 7-day faster collection'});
   }
   var early=S.pay.filter(function(p){return p.early>0});
   if(early.length){
     var t2=early.reduce(function(a,p){return a+p.amt},0);
-    ins.push({t:'warn',h:early.length+' suppliers are paid too early',p:money(t2)+' leaves your account '+early.map(function(p){return p.early}).join(', ')+' days before the due date. Paying on the due date keeps that cash working.',act:'ontime',label:'Pay on due dates'});
+    ins.push({t:'warn',h:early.length+' suppliers are paid too early',p:money(t2)+' is currently forecast to leave before contractual due dates. Modelling payment on due dates changes the forecast only; no payment is scheduled.',act:'ontime',label:'Model due-date payments'});
   }
   var idle=min.base-S.buffer*1.5;
   if(idle>40000&&!S.swept){
-    ins.push({t:'good',h:'Idle cash can earn interest',p:money(idle)+' is projected to remain above the buffer across this '+DAYS+'-day horizon. At an assumed 4.5% yearly rate, that could earn about '+money(idle*0.045*DAYS/365)+'.',act:'sweep',label:'Move to savings',idle:idle});
+    ins.push({t:'good',h:'Idle cash can earn interest',p:money(idle)+' is projected above the minimum buffer across this '+DAYS+'-day horizon. Actual interest depends on the selected bank product and rate; no transfer is connected or initiated.',act:'sweep',label:'Review savings opportunity',idle:idle});
   }
   return{ins:ins,min:min};
 }
 
 function act(kind,idle){
-  if(kind==='remind'){S.recv.forEach(function(r){if(r.delay>7)r.delay=Math.max(0,r.delay-7)});S.log.push('Sent payment reminders to late customers.')}
-  if(kind==='ontime'){var n=0;S.pay.forEach(function(p){if(p.early>0){p.early=0;n++}});S.log.push('Scheduled '+n+' supplier bills on their due dates.')}
-  if(kind==='sweep'){S.swept=idle;S.log.push('Moved '+money(idle)+' to a savings account (assumed 4.5% yearly).')}
+  if(kind==='remind'){S.recv.forEach(function(r){if(r.delay>7)r.delay=Math.max(0,r.delay-7)});S.log.push('Forecast scenario updated to model receipts 7 days earlier; no customer reminders were sent.')}
+  if(kind==='ontime'){var n=0;S.pay.forEach(function(p){if(p.early>0){p.early=0;n++}});S.log.push('Forecast scenario updated for '+n+' supplier bill(s) on contractual due dates; no payments were scheduled.')}
+  if(kind==='sweep'){S.swept=idle;S.log.push('Savings opportunity marked for review. No funds were transferred.')}
   render();
 }
 window.__act=act;
