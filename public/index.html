@@ -66,6 +66,7 @@ main{position:relative;z-index:1}
 .kpi,.card{background:color-mix(in srgb,var(--surface) 78%,transparent)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .client-link{color:#2563eb;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}.settings-grid label{display:grid;gap:6px;font-size:13px;color:var(--mute)}.settings-grid input,.settings-grid select{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -73,10 +74,10 @@ main{position:relative;z-index:1}
 <main>
 <header>
   <div><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
-  <button class="btn ghost" id="reset">Reset demo</button>
+  <button class="btn ghost" id="settings-open" type="button">Settings</button><button class="btn ghost" id="reset">Reset demo</button>
 </header>
 
-<section class="kpis" id="kpis"></section>
+<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub">AUREX CONFIGURATION</div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Base currency<select id="cfg-currency"><option>USD</option><option>INR</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Autonomy policy<select id="cfg-policy"><option value="approval">Require human approval</option><option value="recommend">Recommendations only</option></select></label></div><p class="sub">These are browser-local demo preferences. Authentication, team permissions and live integrations are not implemented yet.</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span></section><section class="kpis" id="kpis"></section>
 
 <div class="grid">
   <section class="card">
@@ -259,7 +260,10 @@ function render(){
 }
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
-$('reset').addEventListener('click',function(){S=fresh();render()});
+$('reset').addEventListener('click',function(){S=fresh();render()});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'USD';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
+$('settings-back').addEventListener('click',function(){$('settings-panel').hidden=true;document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=false})});
+$('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));if(c.theme==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
+
 document.addEventListener('click',function(e){var a=e.target.closest('[data-client]');if(!a)return;e.preventDefault();var n=a.getAttribute('data-client'),r=S.recv.find(function(x){return x.who===n}),p=S.pay.find(function(x){return x.who===n}),v=r||p;if(!v)return;var panel=document.getElementById('client-panel');if(!panel){panel=document.createElement('section');panel.id='client-panel';panel.className='card';document.querySelector('main').insertBefore(panel,document.getElementById('kpis'));}panel.hidden=false;panel.innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><div class="sub">CLIENT WORKSPACE · SAMPLE DATA</div><h2>'+n+'</h2></div><button class="btn ghost" id="client-back">Back to dashboard</button></div><div class="kpis"><div class="kpi"><span>Open amount</span><b>'+money(v.amt)+'</b></div><div class="kpi"><span>Due date offset</span><b>'+v.due+' days</b></div><div class="kpi"><span>Account type</span><b>'+(r?'Customer':'Supplier')+'</b></div></div><p class="sub">This workspace currently shows sample receivable/payable data. Invoice documents, communications and connected account history are not yet implemented.</p>';panel.scrollIntoView({behavior:'smooth'});document.getElementById('client-back').onclick=function(){panel.hidden=true;};});
 $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChild;if(!s||!CUR)return;var r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*CUR.W;HOV=Math.max(0,Math.min(DAYS,Math.round((vx-CUR.L)/(CUR.W-CUR.L-CUR.R)*DAYS)));chart(CUR.f)});
 $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
