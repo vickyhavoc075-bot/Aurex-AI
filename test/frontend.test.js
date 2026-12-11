@@ -141,3 +141,10 @@ test('server records invoice-level settlement allocations and blocks over-settle
   assert.match(server, /INSERT INTO ledger_settlements/);
   assert.match(server, /'customer_invoice','supplier_bill','tax_liability'/);
 });
+
+
+test('journal history identifies the original invoice or liability settled by each payment', () => {
+  assert.match(server, /LEFT JOIN ledger_settlements s ON s\.settlement_journal_entry_id=e\.id/);
+  assert.match(server, /src\.description AS settled_description/);
+  assert.match(html, /j\.settled_description\?' · Settles: '\+j\.settled_description/);
+});
