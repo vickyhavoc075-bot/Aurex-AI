@@ -128,7 +128,7 @@ test('reports validate date ranges and include company/date filters in CSV expor
 
 
 test('settlements require exact source references in the transaction form', () => {
-  assert.match(html, /\['received','paid','tax-paid'\]\.indexOf\(type\)>=0&&!reference/);
+  assert.match(html, /\['sales','purchase','received','paid','tax','tax-paid'\]\.includes\(type\)&&!reference/);
   assert.match(html, /unlinked settlement/);
 });
 
