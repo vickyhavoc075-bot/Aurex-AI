@@ -100,14 +100,14 @@ test('refuses unsupported or incorrectly staged transaction types', () => {
 test('splits sales invoice total into net revenue and output tax', () => {
   const journal = buildTransactionJournal({id:'tx-tax-sale',type:'sales',party:'Customer B',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending'},'INR');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
-    ['1100',118000,0],['4000',0,100000],['2100',0,18000]
+    ['1100',118000,0],['4000',0,100000],['2140',0,18000]
   ]);
 });
 
 test('splits supplier bill into expense, recoverable input tax and payable', () => {
   const journal = buildTransactionJournal({id:'tx-tax-buy',type:'purchase',party:'Supplier B',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending',purchaseAccountCode:'5100',taxTreatment:'recoverable'},'INR');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
-    ['5100',100000,0],['2000',0,118000],['1400',18000,0]
+    ['5100',100000,0],['2000',0,118000],['1440',18000,0]
   ]);
 });
 
@@ -183,12 +183,12 @@ test('posts investor funding to a separate investor capital account', () => {
 
 test('reverses recoverable input tax when a supplier refund is received', () => {
   const journal=buildTransactionJournal({id:'tx-refund-tax',type:'refund-in',party:'Supplier Tax',amount:1180,taxAmount:180,date:'2026-12-12',status:'completed',refundAccountCode:'5100',taxTreatment:'recoverable'},'INR');
-  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',118000,0],['5100',0,100000],['1400',0,18000]]);
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',118000,0],['5100',0,100000],['1440',0,18000]]);
 });
 
 test('recognises output tax separately when disposing of a fixed asset', () => {
   const journal=buildTransactionJournal({id:'tx-asset-sale-tax',type:'asset-sale',party:'Buyer Tax',amount:1100,taxAmount:100,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
-  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',110000,0],['1590',20000,0],['1500',0,80000],['2100',0,10000],['4200',0,40000]]);
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',110000,0],['1590',20000,0],['1500',0,80000],['2140',0,10000],['4200',0,40000]]);
 });
 
 
