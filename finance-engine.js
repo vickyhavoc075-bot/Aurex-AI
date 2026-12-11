@@ -1,4 +1,5 @@
-const CURRENCY_MINOR_UNITS = new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]);\nfunction currencyScale(currency) { return 10 ** (CURRENCY_MINOR_UNITS.get(String(currency).toUpperCase()) ?? 2); }\nfunction validISODate(value, label) { const date=String(value||''); if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) throw new Error(`${label} must be a valid YYYY-MM-DD date.`); return date; }\n\nexport function cleanSnapshot(s) {
+const CURRENCY_MINOR_UNITS = new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]);
+function currencyScale(currency) { return 10 ** (CURRENCY_MINOR_UNITS.get(String(currency).toUpperCase()) ?? 2); }\nfunction validISODate(value, label) { const date=String(value||''); if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) throw new Error(`${label} must be a valid YYYY-MM-DD date.`); return date; }\n\nexport function cleanSnapshot(s) {
   if (!s || typeof s !== 'object') throw new Error('A financial snapshot is required.');
   const number = (v, name) => {
     const n = Number(v);
