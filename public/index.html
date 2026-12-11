@@ -1269,6 +1269,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  }
  $('ledger-opening-date').value=new Date().toISOString().slice(0,10);
  addOpeningLine();addOpeningLine();
+ $('ledger-opening-lines').querySelectorAll('select')[1].value='3000';
  $('ledger-opening-add').addEventListener('click',addOpeningLine);
  $('ledger-bank-account').addEventListener('change',renderBankMatches);
  $('ledger-bank-start').addEventListener('change',renderBankMatches);
