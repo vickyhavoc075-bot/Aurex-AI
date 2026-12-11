@@ -88,6 +88,16 @@ CREATE TABLE IF NOT EXISTS ledger_references (
  PRIMARY KEY(company_id,source_type,party_key,external_reference),
  FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
+CREATE TABLE IF NOT EXISTS ledger_settlements (
+ company_id TEXT NOT NULL, source_journal_entry_id TEXT NOT NULL,
+ settlement_journal_entry_id TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+ settlement_type TEXT NOT NULL CHECK(settlement_type IN ('customer_receipt','supplier_payment','tax_payment')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(source_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(settlement_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_settlements_source ON ledger_settlements(company_id,source_journal_entry_id);
+
 `);
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'INR');
@@ -340,7 +350,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       const taxAvailable = db.prepare('SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,'2100')?.balance_minor || 0;
       if (taxAvailable < taxRequired) return res.status(409).json({error:'The tax payment exceeds the recorded general tax liability.'});
     }
-    if (journal.externalReference && ['customer_invoice','supplier_bill'].includes(journal.sourceType)) {
+    if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability'].includes(journal.sourceType)) {
       const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
         .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
       if (duplicateReference) return res.status(409).json({error:'An invoice or supplier bill with this reference is already recorded for this party.',journalId:duplicateReference.journal_entry_id});
@@ -348,6 +358,24 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const existing = db.prepare('SELECT id,entry_date,currency,source_type,source_id,total_debit_minor FROM journal_entries WHERE company_id=? AND source_type=? AND source_id=?')
       .get(companyId,journal.sourceType,journal.sourceId);
     if (existing) return res.status(409).json({error:'This transaction has already been posted to the ledger.',journalId:existing.id});
+    const settlementConfig = {
+      customer_receipt: { sourceType:'customer_invoice', accountCode:'1100', side:'debit', settlementSide:'credit' },
+      supplier_payment: { sourceType:'supplier_bill', accountCode:'2000', side:'credit', settlementSide:'debit' },
+      tax_payment: { sourceType:'tax_liability', accountCode:'2100', side:'credit', settlementSide:'debit' }
+    }[journal.sourceType];
+    let settlementSource = null;
+    let settlementAmountMinor = 0;
+    if (settlementConfig) {
+      if (!journal.externalReference) return res.status(400).json({error:'Enter the exact original invoice, bill or tax-liability reference. Settlement without a source reference is not permitted.'});
+      settlementSource = db.prepare(`SELECT r.journal_entry_id, COALESCE(SUM(l.${settlementConfig.side}_minor),0) AS original_minor
+        FROM ledger_references r JOIN journal_lines l ON l.journal_entry_id=r.journal_entry_id AND l.company_id=r.company_id AND l.account_code=?
+        WHERE r.company_id=? AND r.source_type=? AND r.party_key=? AND r.external_reference=?
+        GROUP BY r.journal_entry_id`).get(settlementConfig.accountCode,companyId,settlementConfig.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
+      if (!settlementSource) return res.status(409).json({error:'No matching posted original invoice, bill or tax liability was found for this party and reference.'});
+      settlementAmountMinor = journal.lines.filter(line=>line.accountCode===settlementConfig.accountCode).reduce((sum,line)=>sum+line[settlementConfig.settlementSide+'Minor'],0);
+      const alreadySettled = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?').get(companyId,settlementSource.journal_entry_id).amount_minor;
+      if (settlementAmountMinor<=0 || alreadySettled+settlementAmountMinor>settlementSource.original_minor) return res.status(409).json({error:'This settlement exceeds the remaining balance of the referenced original record.'});
+    }
     const journalId = crypto.randomUUID();
     const insertEntry = db.prepare(`INSERT INTO journal_entries
       (id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
@@ -362,6 +390,12 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
           .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId);
       }
       journal.lines.forEach((line,index) => insertLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
+      if (settlementSource) {
+        const currentSettled = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?').get(companyId,settlementSource.journal_entry_id).amount_minor;
+        if (currentSettled + settlementAmountMinor > settlementSource.original_minor) throw new Error('The remaining balance changed before posting. Refresh and retry with the correct amount.');
+        db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES(?,?,?,?,?)')
+          .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType);
+      }
     });
     post();
     res.status(201).json({posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency});
