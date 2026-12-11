@@ -525,15 +525,15 @@ render();
  });
  document.getElementById('ocr-use').addEventListener('click',function(){
    if(!latestExtraction||!latestFile)return;
-   const d=latestExtraction,formType={sales_invoice:'sales',supplier_bill:'purchase',receipt:d.payment_status==='paid'?'received':'other',tax_document:'tax',purchase_order:'purchase',credit_note:'adjustment',other:'adjustment',bank_statement:'adjustment'};
-   const type=formType[d.document_type]||'adjustment';
+   const d=latestExtraction,formType={sales_invoice:'sales',supplier_bill:'purchase',tax_document:'tax'};
+   const type=formType[d.document_type]||'';
    if(type==='other'||type==='adjustment'){status.textContent='AUREX extracted the document, but its type does not map safely to a transaction. Review it and choose the correct transaction type manually.'}
    else document.getElementById('tx-type').value=type;
    document.getElementById('tx-party').value=d.party_name||'';
    document.getElementById('tx-amount').value=Number.isFinite(Number(d.total_amount))&&d.total_amount!==null?d.total_amount:'';
    document.getElementById('tx-date').value=d.document_date||new Date().toISOString().slice(0,10);
    document.getElementById('tx-reference').value=d.document_number||'';
-   document.getElementById('tx-status-type').value=d.payment_status==='paid'?'completed':'pending';
+   document.getElementById('tx-status-type').value=d.payment_status==='unpaid'?'pending':'completed';\n   if(d.payment_status==='paid'&&type){status.textContent='The document appears paid. Verify the payment against your records before submitting; the current transaction workflow may require a separate payment entry.'}
    if(d.payment_status==='part_paid')status.textContent='Part-paid document detected. Partial settlement is not yet supported; AUREX has set the form to Pending. Correct the status and amount manually before recording.';
    const target=document.getElementById('tx-file');
    try{const transfer=new DataTransfer();transfer.items.add(latestFile);target.files=transfer.files}catch(e){status.textContent+=' Your browser did not attach the source file automatically; attach it manually in the transaction form.'}
