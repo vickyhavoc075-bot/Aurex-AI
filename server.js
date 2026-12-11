@@ -98,6 +98,16 @@ CREATE TABLE IF NOT EXISTS ledger_settlements (
  FOREIGN KEY(settlement_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_settlements_source ON ledger_settlements(company_id,source_journal_entry_id);
+CREATE TABLE IF NOT EXISTS ledger_supplier_advance_applications (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, advance_journal_entry_id TEXT NOT NULL,
+ bill_journal_entry_id TEXT NOT NULL, application_journal_entry_id TEXT NOT NULL UNIQUE,
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>0), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(advance_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(bill_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(application_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_advance_application_advance ON ledger_supplier_advance_applications(company_id,advance_journal_entry_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_advance_application_bill ON ledger_supplier_advance_applications(company_id,bill_journal_entry_id);
 
 CREATE TABLE IF NOT EXISTS ledger_movements (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, source_type TEXT NOT NULL,
@@ -394,7 +404,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
-    const cashOutTypes = ['supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
+    const cashOutTypes = ['supplier_advance','supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
     const needsSourceBalance = cashOutTypes.includes(journal.sourceType) || journal.sourceType === 'cash_transfer' || (journal.sourceType === 'cash_balance_adjustment' && transaction.adjustmentDirection === 'decrease');
     if (needsSourceBalance) {
       const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : String(transaction.cashAccountCode || '1000');
@@ -466,7 +476,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
         .get('loan_received',companyId,journal.counterparty.toLowerCase(),'loan_received','loan_repayment')?.principal_minor || 0;
       if (principalMinor > loanMovements) return res.status(409).json({error:'The loan principal repayment exceeds the amount of principal recorded as received from this lender.'});
     }
-    if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability'].includes(journal.sourceType)) {
+    if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance'].includes(journal.sourceType)) {
       const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
         .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
       if (duplicateReference) return res.status(409).json({error:'An invoice or supplier bill with this reference is already recorded for this party.',journalId:duplicateReference.journal_entry_id});
@@ -606,6 +616,49 @@ app.post('/api/ledger/fixed-assets/:id/depreciate', fixedAssetLimiter, (req,res)
   } catch(err) {
     if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Depreciation journal already exists or conflicts with the ledger.'});
     res.status(400).json({error:err?.message||'Depreciation could not be posted.'});
+  }
+});
+
+const supplierAdvanceLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+app.post('/api/ledger/apply-supplier-advance', supplierAdvanceLimiter, (req,res) => {
+  const companyId='demo-company';
+  try {
+    const party=String(req.body?.party||'').trim().toLowerCase();
+    const advanceReference=String(req.body?.advanceReference||'').trim().toLowerCase();
+    const billReference=String(req.body?.billReference||'').trim().toLowerCase();
+    const date=String(req.body?.date||'');
+    if(!party||!advanceReference||!billReference) return res.status(400).json({error:'Supplier name, advance reference and supplier bill reference are required.'});
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) return res.status(400).json({error:'Enter a valid application date.'});
+    const amountMinor=toMinorUnits(req.body?.amount,db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId).base_currency);
+    const advance=db.prepare("SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type='supplier_advance' AND party_key=? AND external_reference=?").get(companyId,party,advanceReference);
+    const bill=db.prepare("SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type='supplier_bill' AND party_key=? AND external_reference=?").get(companyId,party,billReference);
+    if(!advance||!bill) return res.status(404).json({error:'The matching supplier advance and supplier bill must both exist for this supplier.'});
+    const advanceOriginal=db.prepare("SELECT COALESCE(SUM(debit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=? AND company_id=? AND account_code='1300'").get(advance.journal_entry_id,companyId).amount;
+    const advanceApplied=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_supplier_advance_applications WHERE company_id=? AND advance_journal_entry_id=?').get(companyId,advance.journal_entry_id).amount;
+    const billOriginal=db.prepare("SELECT COALESCE(SUM(credit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=? AND company_id=? AND account_code='2000'").get(bill.journal_entry_id,companyId).amount;
+    const billSettled=db.prepare("SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=? AND settlement_type='supplier_payment'").get(companyId,bill.journal_entry_id).amount;
+    const billAdvanced=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_supplier_advance_applications WHERE company_id=? AND bill_journal_entry_id=?').get(companyId,bill.journal_entry_id).amount;
+    if(amountMinor>advanceOriginal-advanceApplied) return res.status(409).json({error:'Application exceeds the unapplied supplier advance balance.'});
+    if(amountMinor>billOriginal-billSettled-billAdvanced) return res.status(409).json({error:'Application exceeds the outstanding supplier bill balance.'});
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    const journalId=crypto.randomUUID(),applicationId=crypto.randomUUID();
+    const insert=db.transaction(()=>{
+      db.prepare(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(journalId,companyId,date,company.base_currency,'supplier_advance_application',applicationId,'Supplier advance applied · '+party+' · '+advanceReference+' → '+billReference,amountMinor,amountMinor);
+      db.prepare(`INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+        VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,1,'2000',amountMinor,0,'Reduce supplier bill payable');
+      db.prepare(`INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+        VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,2,'1300',0,amountMinor,'Apply supplier advance');
+      db.prepare('INSERT INTO ledger_supplier_advance_applications(id,company_id,advance_journal_entry_id,bill_journal_entry_id,application_journal_entry_id,amount_minor) VALUES(?,?,?,?,?,?)')
+        .run(applicationId,companyId,advance.journal_entry_id,bill.journal_entry_id,journalId,amountMinor);
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'supplier_advance_applied',journalId,JSON.stringify({supplier:party,advanceReference,billReference,amountMinor,advanceJournalId:advance.journal_entry_id,billJournalId:bill.journal_entry_id}));
+    });
+    insert();
+    res.status(201).json({applied:true,journalId,amountMinor,remainingAdvanceMinor:advanceOriginal-advanceApplied-amountMinor,remainingBillMinor:billOriginal-billSettled-billAdvanced-amountMinor});
+  } catch(err) {
+    if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Supplier advance application conflicts with an existing ledger record.'});
+    res.status(400).json({error:err?.message||'Supplier advance could not be applied.'});
   }
 });
 
