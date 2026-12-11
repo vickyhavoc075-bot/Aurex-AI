@@ -159,7 +159,7 @@ test('maps asset disposal using original cost, accumulated depreciation and gain
   const gain=buildTransactionJournal({id:'tx-asset-gain',type:'asset-sale',party:'Buyer',amount:1000,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
   assert.deepEqual(gain.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',100000,0],['1590',20000,0],['1500',0,80000],['4200',0,40000]]);
   const loss=buildTransactionJournal({id:'tx-asset-loss',type:'asset-sale',party:'Buyer',amount:500,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
-  assert.deepEqual(loss.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',50000,0],['1590',20000,0],['1500',0,80000],['5400',30000,0]]);
+  assert.deepEqual(loss.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',50000,0],['1590',20000,0],['1500',0,80000],['5400',10000,0]]);
   assert.throws(()=>buildTransactionJournal({id:'tx-asset-invalid',type:'asset-sale',party:'Buyer',amount:500,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:900},'INR'),/cannot exceed/i);
 });
 
