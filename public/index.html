@@ -260,7 +260,8 @@ body.demo-locked main{display:none}
 
 <script>
 (function(){
-var DAYS=60, RUN=0;
+var HORIZONS=[30,60,90,180,365],DAYS=60,RUN=0;
+try{var savedHorizon=Number(localStorage.getItem('aurex-forecast-horizon'));if(HORIZONS.indexOf(savedHorizon)>=0)DAYS=savedHorizon}catch(e){}
 var RENT=[], PAYROLL=[];
 function fresh(){return{
   cash:0,buffer:0,speed:0,swept:0,log:[],transactions:[],advances:[],capital:[],recv:[],pay:[]
@@ -300,7 +301,7 @@ function payDay(p){return Math.max(1,p.due-p.early)}
 var RM=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches,AF={},KP=[0,0,0,0,0],kpiBuilt=false,CUR=null,CURF=null,HOV=null,LL=0,LSIG={};
 function ease(t){return 1-Math.pow(1-t,3)}
 function anim(fn,ms,key){cancelAnimationFrame(AF[key]);if(RM){fn(1);return}var s=performance.now();(function step(n){var t=Math.min(1,(n-s)/ms);fn(ease(t));if(t<1)AF[key]=requestAnimationFrame(step)})(s)}
-function tweenChart(f){var from=CURF||f.map(function(){return{base:S.cash,lo:S.cash,hi:S.cash}});var first=!CURF;anim(function(t){CURF=f.map(function(p,i){var q=from[i];return{d:p.d,base:q.base+(p.base-q.base)*t,lo:q.lo+(p.lo-q.lo)*t,hi:q.hi+(p.hi-q.hi)*t}});chart(CURF)},first?1300:650,'chart')}
+function tweenChart(f){var from=CURF&&CURF.length===f.length?CURF:f.map(function(){return{base:S.cash,lo:S.cash,hi:S.cash}});var first=!CURF;anim(function(t){CURF=f.map(function(p,i){var q=from[i];return{d:p.d,base:q.base+(p.base-q.base)*t,lo:q.lo+(p.lo-q.lo)*t,hi:q.hi+(p.hi-q.hi)*t,movement:p.movement}});chart(CURF)},first?1300:650,'chart')}
 function hoverDraw(){if(HOV==null||!CUR)return;var p=CUR.f[HOV],X=CUR.x(HOV),Y=CUR.y(p.base),svg=$('chart').firstChild,w=150,tx=Math.min(Math.max(X-w/2,CUR.L),CUR.W-CUR.R-w);svg.insertAdjacentHTML('beforeend','<line x1="'+X+'" x2="'+X+'" y1="10" y2="'+(CUR.H-26)+'" stroke="var(--mute)" stroke-dasharray="3 3"/><circle cx="'+X+'" cy="'+Y+'" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><g><rect x="'+tx+'" y="12" width="'+w+'" height="38" rx="6" fill="var(--surface)" stroke="var(--line)"/><text x="'+(tx+10)+'" y="28" font-size="11" fill="var(--mute)">'+(HOV?dstr(HOV):'Today')+'</text><text x="'+(tx+10)+'" y="43" font-size="13" font-weight="600" fill="var(--ink)">'+money(p.base)+'</text></g>')}
 function kpiUpdate(html,v,bad){var box=$('kpis');if(!kpiBuilt){box.innerHTML=html;kpiBuilt=true;Array.prototype.forEach.call(box.children,function(c,i){c.style.animationDelay=(i*80)+'ms'})}var b=box.querySelectorAll('b');b[2].style.color='var(--'+(bad?'bad':'good')+')';var from=KP.slice();KP=v.slice();anim(function(t){var c=v.map(function(x,i){return from[i]+(x-from[i])*t});b[0].textContent=money(c[0]);b[1].textContent=money(c[1]);b[2].textContent=money(c[2]);b[3].textContent=money(c[3])+' / '+money(c[4])},1100,'kpi')}
 function setHTML(id,html,sig){var el=$(id),ch=sig!==LSIG[id];LSIG[id]=sig;el.innerHTML=html;if(ch&&!RM)Array.prototype.forEach.call(el.children,function(c,i){c.classList.add('in');c.style.animationDelay=(i*90)+'ms'})}
@@ -345,7 +346,7 @@ function chart(f){
   var area=line('hi')+f.slice().reverse().map(function(p){return'L'+x(p.d).toFixed(1)+' '+y(p.lo).toFixed(1)}).join('')+'Z';
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Cash forecast chart" style="min-width:520px">';
   for(var i=0;i<=4;i++){var v=mn+(mx-mn)*i/4;s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--mute)">'+new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency(),notation:'compact',maximumFractionDigits:1}).format(v)+'</text>'}
-  [0,15,30,45,60].forEach(function(d){s+='<text x="'+x(d)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(d?dstr(d):'Today')+'</text>'});
+  [0,0.25,0.5,0.75,1].forEach(function(part){var d=Math.round(DAYS*part);s+='<text x="'+x(d)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(d?d+'d':'Today')+'</text>'});
   s+='<path d="'+area+'" fill="var(--band)"/>';
   s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(S.buffer)+'" y2="'+y(S.buffer)+'" stroke="var(--warn)" stroke-dasharray="5 4"/>';
   s+='<path d="'+line('base')+'" fill="none" stroke="var(--chart)" stroke-width="2.8" stroke-linejoin="round"/>';
@@ -384,7 +385,7 @@ function analyse(f){
   }
   var idle=min.base-S.buffer*1.5;
   if(idle>40000&&!S.swept){
-    ins.push({t:'good',h:'Idle cash can earn interest',p:money(idle)+' stays unused for 60 days. At an assumed 4.5% yearly rate, that earns about '+money(idle*0.045*DAYS/365)+'.',act:'sweep',label:'Move to savings',idle:idle});
+    ins.push({t:'good',h:'Idle cash can earn interest',p:money(idle)+' is projected to remain above the buffer across this '+DAYS+'-day horizon. At an assumed 4.5% yearly rate, that could earn about '+money(idle*0.045*DAYS/365)+'.',act:'sweep',label:'Move to savings',idle:idle});
   }
   return{ins:ins,min:min};
 }
@@ -486,7 +487,7 @@ function render(){
   var owed=S.recv.reduce(function(s,r){return s+r.amt},0),due=S.pay.reduce(function(s,p){return s+p.amt},0);
   var _k=
    '<div class="kpi"><span>Cash today</span><b>'+money(S.cash)+'</b></div>'+
-   '<div class="kpi"><span>Cash in '+DAYS+' days</span><b>'+money(end.base)+'</b></div>'+
+   '<div class="kpi"><span>Cash in <select id="forecast-horizon" aria-label="Cash forecast period" style="font:inherit;font-weight:600;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 5px">'+HORIZONS.map(function(days){return'<option value="'+days+'"'+(days===DAYS?' selected':'')+'>'+days+' days</option>'}).join('')+'</select></span><b>'+money(end.base)+'</b></div>'+
    '<div class="kpi"><span>Lowest point</span><b style="color:var(--'+(a.min.base<S.buffer?'bad':'good')+')">'+money(a.min.base)+'</b></div>'+
    '<div class="kpi"><span>Owed to you / you owe</span><b>'+money(owed)+' / '+money(due)+'</b></div>';
   kpiUpdate(_k,[S.cash,end.base,a.min.base,owed,due],a.min.base<S.buffer);
@@ -652,6 +653,8 @@ $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChil
 $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
 document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
 render();
+var horizonSelect=$('forecast-horizon');
+if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Number(this.value);if(HORIZONS.indexOf(next)<0)return;DAYS=next;HOV=null;CUR=null;CURF=null;try{localStorage.setItem('aurex-forecast-horizon',String(DAYS))}catch(e){}render()});
 })();
 </script>
 
