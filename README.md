@@ -57,7 +57,15 @@ The current preview still uses a demo company identity for ledger API routes and
 
 The preview includes configurable recurring forecast assumptions (7, 14, 30, 90 or 365-day intervals) and a shared HTTP Basic Access gate when both access environment variables are configured.
 
-- Double-entry journal validation and duplicate invoice-reference checks.
+- Double-entry journal validation, account-level posting, duplicate transaction IDs and duplicate invoice-reference checks.
+- Supported mapped transactions: customer invoices, supplier bills, customer receipts, supplier payments, tax liabilities and payments, customer advances, investor funding, owner capital, loan receipts and repayments (principal plus interest), other income, fixed-asset purchases and disposals, supplier refunds, investments / fixed deposits, cash-to-bank transfers, and reason-coded cash adjustments.
+- Supplier refunds must reference a settled original supplier bill and reverse the original expense / inventory / asset account and applicable recoverable input tax.
+- Asset disposals require original asset cost and accumulated depreciation; user-entered output tax is posted separately before gain or loss is calculated.
+- Cash receipts and payments can be assigned to the cash control, current bank or cash-in-hand account. Transfers require two distinct cash/bank accounts and are rejected if the posted source-account balance is insufficient.
+- Loan repayments split principal reduction from interest expense; only the principal portion reduces the recorded loan liability.
+- The ledger panel compares dashboard cash, receivables and payables with the server-posted cash, AR, AP and tax control balances and flags differences.
+- Dashboard balances remain browser-local demo state while journals are server-side; reconciliation detects differences but does not provide authenticated company isolation or automatic bank-statement reconciliation.
+- Tax amounts are user-entered; country-specific GST/VAT/TDS rules, withholding, multi-currency ledger posting and full asset-register depreciation schedules are not yet implemented.
 - Customer invoices and supplier bills remain outstanding until separately settled.
 - Receipts and supplier/tax payments require matching open items.
 - Configurable recurring cash-flow assumptions are forecast scenarios only; adding one does not execute a payment or receipt.
