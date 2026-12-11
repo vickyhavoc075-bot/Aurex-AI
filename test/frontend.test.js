@@ -101,6 +101,6 @@ test('reconciliation reports supplier payables separately from tax liabilities',
 
 test('cash forecast uses integer currency units and does not invent a confidence band', () => {
   assert.match(html,/balanceMinor/);
-  assert.match(html,/resolvedOptions().maximumFractionDigits/);
+  assert.match(html,/resolvedOptions\(\)\.maximumFractionDigits/);
   assert.match(html,/no unsupported confidence band is invented/);
 });
