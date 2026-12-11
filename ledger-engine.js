@@ -205,6 +205,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     if (!reference) throw new Error('A unique supplier advance reference is required.');
     lines = [{accountCode:'1300',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'advance') {
+    if (!reference) throw new Error('A unique customer advance reference is required.');
     sourceType = 'customer_advance';
     description = 'Customer advance · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:'2200',credit:normalizedGross}];
