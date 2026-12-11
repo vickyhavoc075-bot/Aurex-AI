@@ -125,6 +125,95 @@ body.demo-locked main{display:none}
     else if(media.addListener)media.addListener(update);
   }
 })();
+
+function reportRows(type){
+ var fmt=function(v){return v==null?'':v};
+ var transactions=(S.transactions||[]).map(function(t){return{date:t.transactionDate||'',recordedAt:t.recordedAt||'',type:t.type||'',category:t.category||'',party:t.party||'',reference:t.reference||'',amount:t.amount||0,taxAmount:t.taxAmount||0,status:t.status||'',supportingDocument:t.attachmentName||'',description:t.description||''}});
+ var recv=(S.recv||[]).map(function(r){return{customer:r.who||'',recordId:r.id||'',amountOutstanding:r.amt||0,dueInDays:r.due||'',expectedCollectionInDays:recvDay(r),reference:r.reference||'',status:r.status||'Open'}});
+ var pay=(S.pay||[]).map(function(p){return{supplier:p.who||'',recordId:p.id||'',amountOutstanding:p.amt||0,dueInDays:p.due||'',scheduledPaymentInDays:payDay(p),reference:p.reference||'',status:p.status||'Open'}});
+ var recurring=(S.recurringFlows||[]).map(function(x){return{description:x.label||'',direction:x.direction||'',amount:x.amount||0,firstOccurrence:x.startDate||'',intervalDays:x.intervalDays||''}});
+ var companies={};try{companies=JSON.parse(localStorage.getItem('aurex-company-profiles-v1')||'{}')}catch(e){}
+ var companyRows=Object.keys(companies).map(function(k){var p=companies[k]||{};return{name:p.name||k,relationship:p.type||'',contact:p.contact||'',email:p.email||'',phone:p.phone||'',website:p.website||'',industry:p.industry||'',taxOrRegistrationId:p.taxId||'',address:p.address||''}});
+ if(type==='transactions')return{title:'Transaction register',rows:transactions};
+ if(type==='receivables')return{title:'Accounts receivable',rows:recv};
+ if(type==='payables')return{title:'Accounts payable',rows:pay};
+ if(type==='recurring')return{title:'Recurring cash-flow assumptions',rows:recurring};
+ if(type==='companies')return{title:'Customer and supplier directory',rows:companyRows};
+ if(type==='cash-position')return{title:'Cash position and forecast assumptions',rows:[
+  {metric:'Available cash balance',value:S.cash,currency:currentCurrency()},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
+  {metric:'Outstanding receivables',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Outstanding payables',value:(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Net outstanding position (receivables less payables)',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0)-(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Forecast horizon configured (days)',value:DAYS,currency:''}
+ ].concat(recurring.map(function(x){return{metric:'Recurring assumption · '+x.label,value:(x.direction==='inflow'?1:-1)*Number(x.amount||0),currency:currentCurrency(),firstOccurrence:x.startDate,intervalDays:x.intervalDays}}))};
+ var totalRecv=(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),totalPay=(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0);
+ return{title:'Financial position summary',rows:[
+  {metric:'Report generated',value:new Date().toISOString()},
+  {metric:'Cash balance',value:S.cash,currency:currentCurrency()},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
+  {metric:'Accounts receivable outstanding',value:totalRecv,currency:currentCurrency()},
+  {metric:'Accounts payable outstanding',value:totalPay,currency:currentCurrency()},
+  {metric:'Net receivable position',value:totalRecv-totalPay,currency:currentCurrency()},
+  {metric:'Recorded transactions',value:transactions.length},
+  {metric:'Pending transactions',value:transactions.filter(function(x){return x.status==='pending'}).length},
+  {metric:'Customer and supplier profiles',value:companyRows.length},
+  {metric:'Recurring cash-flow assumptions',value:recurring.length}
+ ]};
+}
+function reportCsv(rows){
+ if(!rows.length)return 'No records available\r\n';
+ var keys=[];rows.forEach(function(row){Object.keys(row).forEach(function(k){if(keys.indexOf(k)<0)keys.push(k)})});
+ var cell=function(v){var x=v==null?'':typeof v==='object'?JSON.stringify(v):String(v);return '"'+x.replace(/"/g,'""')+'"';};
+ return keys.map(cell).join(',')+'\r\n'+rows.map(function(row){return keys.map(function(k){return cell(row[k])}).join(',')}).join('\r\n')+'\r\n';
+}
+function reportDownload(name,content,mime,extension){
+ var blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='AUREX_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+extension;
+ document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);
+}
+function renderReportPreview(){
+ var type=$('report-type').value,data=reportRows(type),host=$('report-preview');
+ host.innerHTML='<h3>'+escHTML(data.title)+'</h3><div class="sub">'+data.rows.length+' record(s) available for export.</div>';
+ if(!data.rows.length){host.innerHTML+='<div class="company-empty">No records are currently available in this report.</div>';return}
+ var keys=Object.keys(data.rows[0]);
+ var table=document.createElement('div');table.className='scroll';
+ var tbl=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');
+ keys.forEach(function(k){var th=document.createElement('th');th.textContent=k.replace(/([A-Z])/g,' $1').replace(/^./,function(c){return c.toUpperCase()});tr.append(th)});
+ thead.append(tr);tbl.append(thead);
+ var body=document.createElement('tbody');
+ data.rows.slice(0,8).forEach(function(row){var r=document.createElement('tr');keys.forEach(function(k){var td=document.createElement('td');td.textContent=row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]);r.append(td)});body.append(r)});
+ tbl.append(body);table.append(tbl);host.append(table);
+ if(data.rows.length>8){var note=document.createElement('p');note.className='sub';note.textContent='Showing the first 8 records. The downloaded report contains all '+data.rows.length+' records.';host.append(note)}
+}
+var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
+if(reportNav&&reportsPanel){
+ reportNav.addEventListener('click',function(){
+  document.querySelectorAll('main>section,main>div.grid').forEach(function(el){el.dataset.reportWasHidden=el.hidden?'1':'0';el.hidden=el!==reportsPanel});
+  reportsPanel.hidden=false;renderReportPreview();reportsPanel.scrollIntoView({behavior:'smooth',block:'start'});
+ });
+ $('reports-back').addEventListener('click',function(){
+  document.querySelectorAll('main>section,main>div.grid').forEach(function(el){if(el.dataset.reportWasHidden!==undefined){el.hidden=el.dataset.reportWasHidden==='1';delete el.dataset.reportWasHidden}});
+  reportsPanel.hidden=true;
+ });
+ $('report-type').addEventListener('change',renderReportPreview);
+ $('report-download').addEventListener('click',function(){
+  var data=reportRows($('report-type').value),format=$('report-format').value;
+  if(format==='csv'){reportDownload(data.title,reportCsv(data.rows),'text/csv;charset=utf-8','csv');$('report-status').textContent=data.rows.length+' record(s) exported as CSV.';return}
+  var rows=data.rows,keys=rows.length?Object.keys(rows[0]):[];
+  var body=rows.map(function(row){return'<tr>'+keys.map(function(k){return'<td>'+escHTML(row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]))+'</td>'}).join('')+'</tr>'}).join('');
+  var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
+  var win=window.open('','_blank');if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
+  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()}<\/script></body></html>');
+  win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
+ });
+ $('report-full-pack').addEventListener('click',function(){
+  var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:currentCurrency(),dataScope:'Current browser workspace records only',reports:{}};
+  ['financial-summary','transactions','receivables','payables','cash-position','companies','recurring'].forEach(function(key){pack.reports[key]=reportRows(key)});
+  reportDownload('complete_data_pack',JSON.stringify(pack,null,2),'application/json','json');
+  $('report-status').textContent='Complete data pack exported as JSON.';
+ });
+}
 </script>
 </head>
 <body class="demo-locked">
@@ -151,6 +240,7 @@ body.demo-locked main{display:none}
   <div class="brand-block"><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
   <div class="header-actions">
     <button class="btn ghost" id="clients-open" type="button">Clients</button>
+    <button class="btn ghost" id="reports-open" type="button">Reports & exports</button>
     <button class="btn ghost" id="reset" type="button">Reset demo</button>
     <details class="account-menu">
       <summary class="account-trigger"><span class="account-avatar" aria-hidden="true">A</span><span class="account-label"><b>Demo account</b><small>Account</small></span><span class="account-chevron" aria-hidden="true">⌄</span></summary>
@@ -187,6 +277,30 @@ body.demo-locked main{display:none}
   <div class="settings-grid"><label>Company email address<input id="account-change-email" type="email" maxlength="180" autocomplete="username" required></label><label>Current password<input id="account-current-password" type="password" autocomplete="current-password" required></label><label>New password<input id="account-next-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><label>Confirm new password<input id="account-confirm-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label></div>
   <div class="company-action-row"><button class="btn" type="submit">Update password</button><span class="sub" id="account-change-password-status" role="status" aria-live="polite"></span></div>
  </form>
+</section>
+
+<section class="card" id="reports-panel" hidden>
+ <div class="company-head"><div><div class="sub">AUREX · MANAGEMENT INFORMATION</div><h2 style="font-size:22px;margin:3px 0">Reports & exports</h2><div class="sub">Generate downloadable business and financial reports from the records currently available in this workspace.</div></div><button class="btn ghost" id="reports-back" type="button">← Back to dashboard</button></div>
+ <div class="company-stat-grid" id="reports-summary"></div>
+ <div class="settings-grid" style="margin-top:18px">
+  <label for="report-type">Report category
+   <select id="report-type">
+    <option value="financial-summary">Financial position summary</option>
+    <option value="transactions">Transaction register</option>
+    <option value="receivables">Accounts receivable ageing & balances</option>
+    <option value="payables">Accounts payable ageing & balances</option>
+    <option value="cash-position">Cash position & forecast assumptions</option>
+    <option value="companies">Customer & supplier directory</option>
+    <option value="recurring">Recurring cash-flow assumptions</option>
+   </select>
+  </label>
+  <label for="report-format">Export format
+   <select id="report-format"><option value="csv">CSV spreadsheet</option><option value="print">Print / Save as PDF</option></select>
+  </label>
+ </div>
+ <div class="company-action-row" style="margin-top:14px"><button class="btn" id="report-download" type="button">Download selected report</button><button class="btn ghost" id="report-full-pack" type="button">Download complete data pack (JSON)</button><span class="sub" id="report-status" role="status" aria-live="polite"></span></div>
+ <p class="sub" style="margin-top:12px">Reports include data currently stored in this browser workspace. They do not include source document file contents, external bank feeds or server-side records that have not been connected. Review exported files before sharing.</p>
+ <div id="report-preview" style="margin-top:16px"></div>
 </section>
 
 <section class="company-workspace" id="client-directory" hidden>
