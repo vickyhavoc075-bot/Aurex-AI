@@ -1061,6 +1061,7 @@ if(reportNav&&reportsPanel){
   win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
  });
  $('report-full-pack').addEventListener('click',function(){
+  var selectedReport=reportRows($('report-type').value);if(selectedReport.error){$('report-status').textContent=selectedReport.error;renderReportPreview();return}
   var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:currentCurrency(),dataScope:'Current browser workspace records only',filters:{company:$('report-company').value,from:$('report-from').value||null,to:$('report-to').value||null},reports:{}};
   ['financial-summary','transactions','receivables','payables','cash-position','companies','recurring'].forEach(function(key){pack.reports[key]=reportRows(key)});
   reportDownload('complete_data_pack',JSON.stringify(pack,null,2),'application/json','json');
