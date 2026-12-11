@@ -115,6 +115,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const taxTreatment = String(transaction.taxTreatment || 'nonrecoverable');
   const gstType = String(transaction.gstType || 'general');
   const tdsAmount = transaction.tdsAmount == null || transaction.tdsAmount === '' ? 0 : Number(transaction.tdsAmount);
+  const tdsSection = String(transaction.tdsSection || '').trim().slice(0,40);
   const gstCreditUsed = transaction.gstCreditUsed == null || transaction.gstCreditUsed === '' ? 0 : Number(transaction.gstCreditUsed);
   const gstOutputAccountCode = String(transaction.gstOutputAccountCode || '2140');
   const gstInputAccountCode = String(transaction.gstInputAccountCode || '1440');
@@ -135,6 +136,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   if (gstCreditMinor > grossMinor) throw new Error('GST input credit applied cannot exceed the GST liability being settled.');
   if (tdsMinor >= grossMinor) throw new Error('TDS withheld must be less than the gross settlement amount.');
   if (tdsMinor > 0 && !['received','paid'].includes(type)) throw new Error('TDS withholding is only supported on customer receipts and supplier payments.');
+  if (tdsSection && !/^[A-Za-z0-9./ -]+$/.test(tdsSection)) throw new Error('TDS section must contain only letters, numbers, spaces, dots, slashes or hyphens.');
   const gstLines = (minor,side,kind,taxClass) => {
     if (!minor) return [];
     const direction = side === 'debit' ? 'debit' : 'credit';
@@ -177,11 +179,11 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     lines = [{accountCode:'5200',debit:normalizedGross},{accountCode:'2100',credit:normalizedGross}];
   } else if (type === 'received') {
     sourceType = 'customer_receipt';
-    description = 'Customer receipt · ' + party + (reference ? ' · ' + reference : '');
+    description = 'Customer receipt · ' + party + (tdsMinor > 0 && tdsSection ? ' · TDS ' + tdsSection : '') + (reference ? ' · ' + reference : '');
     lines = [{accountCode:cashAccountCode,debit:(grossMinor-tdsMinor)/scale},...(tdsMinor>0?[{accountCode:'1450',debit:tdsMinor/scale}]:[]),{accountCode:'1100',credit:normalizedGross}];
   } else if (type === 'paid') {
     sourceType = 'supplier_payment';
-    description = 'Supplier payment · ' + party + (reference ? ' · ' + reference : '');
+    description = 'Supplier payment · ' + party + (tdsMinor > 0 && tdsSection ? ' · TDS ' + tdsSection : '') + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:cashAccountCode,credit:(grossMinor-tdsMinor)/scale},...(tdsMinor>0?[{accountCode:'2150',credit:tdsMinor/scale}]:[])];
   } else if (type === 'tax-paid') {
     sourceType = 'tax_payment';
