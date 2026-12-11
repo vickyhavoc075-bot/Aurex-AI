@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 import { cleanSnapshot, calculateSnapshot } from './finance-engine.js';
+import { DEFAULT_CHART_OF_ACCOUNTS } from './ledger-engine.js';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -45,9 +46,39 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_support_created ON support_tickets(created_at);
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+ company_id TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
+ account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','expense')),
+ normal_balance TEXT NOT NULL CHECK(normal_balance IN ('debit','credit')),
+ is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+ PRIMARY KEY(company_id,code), FOREIGN KEY(company_id) REFERENCES companies(id)
+);
+CREATE TABLE IF NOT EXISTS journal_entries (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, entry_date TEXT NOT NULL,
+ currency TEXT NOT NULL CHECK(length(currency)=3), source_type TEXT NOT NULL, source_id TEXT NOT NULL,
+ description TEXT NOT NULL, total_debit_minor INTEGER NOT NULL CHECK(total_debit_minor > 0),
+ total_credit_minor INTEGER NOT NULL CHECK(total_credit_minor > 0 AND total_credit_minor=total_debit_minor),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(company_id,source_type,source_id),
+ FOREIGN KEY(company_id) REFERENCES companies(id)
+);
+CREATE TABLE IF NOT EXISTS journal_lines (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, journal_entry_id TEXT NOT NULL, company_id TEXT NOT NULL,
+ line_number INTEGER NOT NULL CHECK(line_number > 0), account_code TEXT NOT NULL,
+ debit_minor INTEGER NOT NULL DEFAULT 0 CHECK(debit_minor >= 0), credit_minor INTEGER NOT NULL DEFAULT 0 CHECK(credit_minor >= 0),
+ memo TEXT NOT NULL DEFAULT '', CHECK((debit_minor > 0 AND credit_minor = 0) OR (credit_minor > 0 AND debit_minor = 0)),
+ UNIQUE(journal_entry_id,line_number), FOREIGN KEY(journal_entry_id) REFERENCES journal_entries(id) ON DELETE RESTRICT,
+ FOREIGN KEY(company_id,account_code) REFERENCES ledger_accounts(company_id,code)
+);
+CREATE INDEX IF NOT EXISTS idx_journal_company_date ON journal_entries(company_id,entry_date);
+CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(company_id,account_code);
 `);
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'INR');
+const seedLedgerAccount = db.prepare(`INSERT OR IGNORE INTO ledger_accounts
+  (company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)`);
+for (const account of DEFAULT_CHART_OF_ACCOUNTS) {
+  seedLedgerAccount.run('demo-company',account.code,account.name,account.type,account.normalBalance);
+}
 
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
