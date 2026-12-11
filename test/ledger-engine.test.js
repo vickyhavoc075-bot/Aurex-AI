@@ -68,7 +68,7 @@ test('maps a pending customer invoice to receivables and revenue', () => {
 });
 
 test('maps a pending supplier bill to expense and payables', () => {
-  const journal = buildTransactionJournal({id:'tx-2',type:'purchase',party:'Supplier A',amount:500,date:'2026-12-12',status:'pending'},'INR');
+  const journal = buildTransactionJournal({id:'tx-2',type:'purchase',party:'Supplier A',amount:500,date:'2026-12-12',status:'pending',purchaseAccountCode:'5100'},'INR');
   assert.equal(journal.sourceType,'supplier_bill');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
     ['5100',50000,0],['2000',0,50000]
@@ -95,7 +95,7 @@ test('splits sales invoice total into net revenue and output tax', () => {
 });
 
 test('splits supplier bill into expense, recoverable input tax and payable', () => {
-  const journal = buildTransactionJournal({id:'tx-tax-buy',type:'purchase',party:'Supplier B',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending'},'INR');
+  const journal = buildTransactionJournal({id:'tx-tax-buy',type:'purchase',party:'Supplier B',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending',purchaseAccountCode:'5100',taxTreatment:'recoverable'},'INR');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
     ['5100',100000,0],['2000',0,118000],['1400',18000,0]
   ]);
@@ -108,4 +108,15 @@ test('rejects invalid tax amounts and tax on settlement entries', () => {
 
 test('rejects transactions in a different currency from the company base currency', () => {
   assert.throws(() => buildTransactionJournal({id:'tx-usd',type:'sales',party:'Customer D',amount:100,date:'2026-12-12',status:'pending',currency:'USD'},'INR'),/must match the company base currency/i);
+});
+
+test('posts supplier tax to expense when tax is not recoverable', () => {
+  const journal = buildTransactionJournal({id:'tx-tax-expense',type:'purchase',party:'Supplier C',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending',purchaseAccountCode:'5100',taxTreatment:'nonrecoverable'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
+    ['5100',118000,0],['2000',0,118000]
+  ]);
+});
+
+test('requires supplier bill account classification', () => {
+  assert.throws(() => buildTransactionJournal({id:'tx-no-class',type:'purchase',party:'Supplier D',amount:100,date:'2026-12-12',status:'pending'},'INR'),/choose whether this supplier bill/i);
 });
