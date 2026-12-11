@@ -312,12 +312,23 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
-    const cashOutTypes = ['supplier_payment','tax_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
+    const cashOutTypes = ['supplier_payment','tax_payment','tds_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
     const needsSourceBalance = cashOutTypes.includes(journal.sourceType) || journal.sourceType === 'cash_transfer' || (journal.sourceType === 'cash_balance_adjustment' && transaction.adjustmentDirection === 'decrease');
     if (needsSourceBalance) {
       const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : String(transaction.cashAccountCode || '1000');
+      const cashRequiredMinor = journal.lines.filter(line => line.accountCode === sourceAccount).reduce((sum,line) => sum + line.creditMinor,0);
       const available = db.prepare('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,sourceAccount)?.balance_minor || 0;
-      if (available < journal.totalDebitMinor) return res.status(409).json({error:'The selected cash or bank account does not have sufficient posted ledger balance. Record and reconcile its opening balance or incoming funds first.'});
+      if (available < cashRequiredMinor) return res.status(409).json({error:'The selected cash or bank account does not have sufficient posted ledger balance for the net cash payment. Record and reconcile its opening balance or incoming funds first.'});
+    }
+    if (journal.sourceType === 'tds_payment') {
+      const tdsRequired = journal.lines.filter(line => line.accountCode === '2150').reduce((sum,line) => sum + line.debitMinor,0);
+      const tdsAvailable = db.prepare('SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,'2150')?.balance_minor || 0;
+      if (tdsAvailable < tdsRequired) return res.status(409).json({error:'The TDS deposit exceeds the recorded TDS withholding liability. Record the supplier payment with TDS withheld first.'});
+    }
+    if (journal.sourceType === 'tax_payment') {
+      const taxRequired = journal.lines.filter(line => line.accountCode === '2100').reduce((sum,line) => sum + line.debitMinor,0);
+      const taxAvailable = db.prepare('SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,'2100')?.balance_minor || 0;
+      if (taxAvailable < taxRequired) return res.status(409).json({error:'The tax payment exceeds the recorded general tax liability.'});
     }
     if (journal.externalReference && ['customer_invoice','supplier_bill'].includes(journal.sourceType)) {
       const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
