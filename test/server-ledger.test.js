@@ -208,3 +208,29 @@ test('fixed asset register posts depreciation with residual-value and audit cont
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_registered'").get().n,1);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_depreciation_posted'").get().n,1);
 });
+
+
+test('supplier advances are recorded as assets and applied against matching bills without a second cash payment', async () => {
+  let result=await post({id:'int-advance-bill',type:'purchase',party:'Advance Supplier',amount:500,reference:'ADV-BILL-001',purchaseAccountCode:'5100',status:'pending'});
+  assert.equal(result.status,201,JSON.stringify(result));
+  result=await post({id:'int-supplier-advance',type:'supplier-advance',party:'Advance Supplier',amount:100,reference:'ADV-PREPAY-001',cashAccountCode:'1010',status:'completed'});
+  assert.equal(result.status,201,JSON.stringify(result));
+  const apply=await fetch(baseUrl+'/api/ledger/apply-supplier-advance',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({party:'Advance Supplier',advanceReference:'ADV-PREPAY-001',billReference:'ADV-BILL-001',amount:100,date:'2026-12-12'})
+  });
+  assert.equal(apply.status,201,await apply.clone().text());
+  const applied=await apply.json();
+  assert.equal(applied.remainingAdvanceMinor,0);
+  assert.equal(applied.remainingBillMinor,40000);
+  const overApply=await fetch(baseUrl+'/api/ledger/apply-supplier-advance',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({party:'Advance Supplier',advanceReference:'ADV-PREPAY-001',billReference:'ADV-BILL-001',amount:1,date:'2026-12-12'})
+  });
+  assert.equal(overApply.status,409);
+  const advanceBalance=db.prepare("SELECT SUM(debit_minor-credit_minor) AS amount FROM journal_lines WHERE company_id='demo-company' AND account_code='1300'").get().amount;
+  assert.equal(advanceBalance,0);
+  const payableBalance=db.prepare("SELECT SUM(credit_minor-debit_minor) AS amount FROM journal_lines WHERE company_id='demo-company' AND account_code='2000'").get().amount;
+  assert.equal(payableBalance,40000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='supplier_advance_applied'").get().n,1);
+});
