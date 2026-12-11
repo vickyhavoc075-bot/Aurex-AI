@@ -78,7 +78,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
 
 
 export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
-  if (!transaction || typeof transaction !== 'object') throw new Error('A transaction is required.');
+  if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) throw new Error('A transaction is required.');
   const type = String(transaction.type || '');
   const amount = Number(transaction.amount);
   const date = String(transaction.date || '').slice(0,10);
@@ -102,14 +102,19 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const normalizedGross = grossMinor/scale;
   const normalizedTax = taxMinor/scale;
   let sourceType, description, lines;
+  const completed = transaction.status === 'completed';
+  const pending = transaction.status === 'pending';
+  const settlementOnly = ['received','paid','tax-paid'].includes(type);
+  if (settlementOnly && !completed) throw new Error('A receipt or payment must be confirmed before posting.');
+  if (['sales','purchase','tax'].includes(type) && !pending) throw new Error('Invoices, supplier bills and tax liabilities must remain pending until separately settled.');
+  if (!settlementOnly && !['sales','purchase','tax'].includes(type) && !completed) throw new Error('This transaction must be completed and verified before posting.');
+  if (settlementOnly && taxMinor > 0) throw new Error('Tax breakdown belongs on the original invoice or bill, not on its settlement.');
   if (type === 'sales') {
-    if (transaction.status !== 'pending') throw new Error('A customer invoice must remain pending until a separate receipt is recorded.');
     sourceType = 'customer_invoice';
     description = 'Customer invoice · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1100',debit:normalizedGross},{accountCode:'4000',credit:netAmount}];
     if (taxMinor > 0) lines.push({accountCode:'2100',credit:normalizedTax});
   } else if (type === 'purchase') {
-    if (transaction.status !== 'pending') throw new Error('A supplier bill must remain pending until a separate payment is recorded.');
     if (!['5100','1200','1500'].includes(purchaseAccountCode)) throw new Error('Choose whether this supplier bill is an operating expense, inventory or fixed asset.');
     if (!['recoverable','nonrecoverable'].includes(taxTreatment)) throw new Error('Choose a valid supplier tax treatment.');
     sourceType = 'supplier_bill';
@@ -117,18 +122,43 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     const purchaseDebit = taxMinor > 0 && taxTreatment === 'recoverable' ? netAmount : normalizedGross;
     lines = [{accountCode:purchaseAccountCode,debit:purchaseDebit},{accountCode:'2000',credit:normalizedGross}];
     if (taxMinor > 0 && taxTreatment === 'recoverable') lines.push({accountCode:'1400',debit:normalizedTax});
+  } else if (type === 'tax') {
+    sourceType = 'tax_liability';
+    description = 'Tax liability · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'5200',debit:normalizedGross},{accountCode:'2100',credit:normalizedGross}];
   } else if (type === 'received') {
-    if (transaction.status !== 'completed') throw new Error('A customer receipt must be confirmed before posting.');
     sourceType = 'customer_receipt';
     description = 'Customer receipt · ' + party + (reference ? ' · ' + reference : '');
-    if (taxMinor > 0) throw new Error('Tax breakdown belongs on the original invoice, not on the customer receipt.');
     lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'1100',credit:normalizedGross}];
   } else if (type === 'paid') {
-    if (transaction.status !== 'completed') throw new Error('A supplier payment must be confirmed before posting.');
     sourceType = 'supplier_payment';
     description = 'Supplier payment · ' + party + (reference ? ' · ' + reference : '');
-    if (taxMinor > 0) throw new Error('Tax breakdown belongs on the original bill, not on the supplier payment.');
     lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+  } else if (type === 'tax-paid') {
+    sourceType = 'tax_payment';
+    description = 'Tax payment · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'2100',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+  } else if (type === 'advance') {
+    sourceType = 'customer_advance';
+    description = 'Customer advance · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'2200',credit:normalizedGross}];
+  } else if (type === 'investor' || type === 'capital') {
+    sourceType = type === 'investor' ? 'investor_funding' : 'owner_contribution';
+    description = (type === 'investor' ? 'Investor funding · ' : 'Owner capital · ') + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'3000',credit:normalizedGross}];
+  } else if (type === 'loan-in') {
+    sourceType = 'loan_received';
+    description = 'Loan received · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'2300',credit:normalizedGross}];
+  } else if (type === 'income') {
+    sourceType = 'other_income_receipt';
+    description = 'Other income received · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'4100',credit:normalizedGross}];
+  } else if (type === 'asset-buy') {
+    if (SENTINEL_UNUSED) {}
+    sourceType = 'fixed_asset_purchase';
+    description = 'Fixed asset purchase · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1500',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
   } else {
     throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
   }
