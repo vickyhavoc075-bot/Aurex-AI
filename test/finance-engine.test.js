@@ -113,3 +113,32 @@ test('calculateSnapshot does not treat due date as expected cash date when a sep
   assert.equal(result.lowestForecastCash, 1000);
   assert.equal(result.lowestForecastDay, 0);
 });
+
+
+test('forecast applies recurring inflows and outflows on their calendar dates', () => {
+  const result=calculateSnapshot(cleanSnapshot({
+    ...baseSnapshot,forecastStartDate:'2026-12-01',cashToday:1000,forecastDays:10,
+    assumptions:{recurringFlows:[
+      {description:'Weekly sales',direction:'inflow',amount:100,startDate:'2026-12-03',intervalDays:7},
+      {description:'Weekly rent',direction:'outflow',amount:40,startDate:'2026-12-05',intervalDays:7}
+    ]}
+  }));
+  // Inflow on days 2 and 9; outflow on days 4.
+  assert.equal(result.forecastEndCash,1160);
+  assert.equal(result.verifiedCalculations.totalReceivables,0);
+});
+
+test('forecast uses the currency minor-unit precision without floating point drift', () => {
+  const result=calculateSnapshot(cleanSnapshot({
+    ...baseSnapshot,currency:'KWD',cashToday:1.001,forecastDays:2,
+    assumptions:{dailyOperatingInflow:0.001}
+  }));
+  assert.equal(result.forecastEndCash,1.003);
+  assert.equal(result.lowestForecastCash,1.001);
+});
+
+test('cleanSnapshot rejects unsupported forecast horizons and malformed recurring flows', () => {
+  assert.throws(()=>cleanSnapshot({...baseSnapshot,forecastDays:366}),/1 to 365/i);
+  assert.throws(()=>cleanSnapshot({...baseSnapshot,assumptions:{recurringFlows:[{direction:'inflow',amount:100,startDate:'2026-12-01',intervalDays:10}]}}),/interval/i);
+  assert.throws(()=>cleanSnapshot({...baseSnapshot,assumptions:{recurringFlows:[{direction:'unknown',amount:100,startDate:'2026-12-01',intervalDays:7}]}}),/direction/i);
+});
