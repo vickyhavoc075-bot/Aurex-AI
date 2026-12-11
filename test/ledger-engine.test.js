@@ -120,3 +120,15 @@ test('posts supplier tax to expense when tax is not recoverable', () => {
 test('requires supplier bill account classification', () => {
   assert.throws(() => buildTransactionJournal({id:'tx-no-class',type:'purchase',party:'Supplier D',amount:100,date:'2026-12-12',status:'pending'},'INR'),/choose whether this supplier bill/i);
 });
+
+test('preserves invoice reference and counterparty for duplicate protection', () => {
+  const journal = buildTransactionJournal({id:'tx-ref',type:'sales',party:'Customer Ref',amount:100,date:'2026-12-12',status:'pending',reference:'INV-REF-1'},'INR');
+  assert.equal(journal.counterparty,'Customer Ref');
+  assert.equal(journal.externalReference,'INV-REF-1');
+});
+
+test('supports inventory classification for supplier bills', () => {
+  const journal = buildTransactionJournal({id:'tx-stock',type:'purchase',party:'Supplier Stock',amount:100,date:'2026-12-12',status:'pending',purchaseAccountCode:'1200'},'INR');
+  assert.equal(journal.lines[0].accountCode,'1200');
+  assert.equal(journal.totalDebitMinor,journal.totalCreditMinor);
+});
