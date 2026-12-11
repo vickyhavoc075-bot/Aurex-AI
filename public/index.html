@@ -100,6 +100,7 @@ main{position:relative;z-index:1}
       <div class="account-dropdown">
         <div class="account-dropdown-head"><b>Demo account</b><span>Sign-in is not enabled yet</span></div>
         <button class="account-menu-item" id="settings-open" type="button"><span>⚙</span><span><b>Settings</b><small>Company, preferences & autonomy</small></span></button>
+        <button class="account-menu-item" id="account-support" type="button"><span aria-hidden="true">?</span><span><b>Help & support</b><small>Ask AUREX Intelligence for assistance</small></span></button>
         <button class="account-menu-item logout-menu-item" id="account-logout" type="button" disabled aria-disabled="true"><span aria-hidden="true">↪</span><span><b>Log out</b><small>Available when secure sign-in is enabled</small></span></button>
         <div class="account-menu-note">This is currently a demo account. No authenticated session exists to sign out of yet.</div>
       </div>
@@ -310,7 +311,7 @@ function render(){
 }
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
-$('reset').addEventListener('click',function(){S=fresh();render()});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'USD';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
+$('reset').addEventListener('click',function(){S=fresh();render()});$('account-support').addEventListener('click',function(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;var panel=$('aurex-ai');if(panel){panel.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450)}});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'USD';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
 $('settings-back').addEventListener('click',function(){$('settings-panel').hidden=true;document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=false})});
 $('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));if(c.theme==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
 
