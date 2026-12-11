@@ -114,7 +114,7 @@ app.post('/api/support/tickets', supportLimiter, async (req,res) => {
     const subject = String(body.subject || '').trim().slice(0,140);
     const description = String(body.description || '').trim().slice(0,5000);
     const replyEmail = String(body.replyEmail || '').trim().slice(0,180);
-    if (!category || !issue || !subject || !description || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(replyEmail)) {
+    if (!category || !issue || !subject || !description || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyEmail)) {
       return res.status(400).json({error:'Complete the category, issue, subject, description and a valid reply email.'});
     }
     let screenshotBuffer = null, screenshotName = null, screenshotMime = null;
@@ -136,15 +136,19 @@ app.post('/api/support/tickets', supportLimiter, async (req,res) => {
     let emailSent = false;
     if (supportTransport) {
       const attachments = screenshotBuffer ? [{filename:screenshotName,content:screenshotBuffer,contentType:screenshotMime}] : [];
-      await supportTransport.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: SUPPORT_EMAIL,
-        replyTo: replyEmail,
-        subject: '[AUREX Support ' + ticketId + '] ' + subject,
-        text: 'Ticket: ' + ticketId + '\\nCategory: ' + category + '\\nIssue: ' + issue + '\\nReply email: ' + replyEmail + '\\n\\n' + description,
-        attachments
-      });
-      emailSent = true;
+      try {
+        await supportTransport.sendMail({
+          from: process.env.SMTP_FROM || process.env.SMTP_USER,
+          to: SUPPORT_EMAIL,
+          replyTo: replyEmail,
+          subject: '[AUREX Support ' + ticketId + '] ' + subject,
+          text: 'Ticket: ' + ticketId + '\nCategory: ' + category + '\nIssue: ' + issue + '\nReply email: ' + replyEmail + '\n\n' + description,
+          attachments
+        });
+        emailSent = true;
+      } catch (mailError) {
+        console.error('AUREX support email delivery failed:',mailError?.message||mailError);
+      }
     }
     res.status(201).json({ticketId,emailSent,stored:true});
   } catch (err) {
