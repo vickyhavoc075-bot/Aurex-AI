@@ -48,6 +48,24 @@ async function post(transaction) {
 }
 
 test('server enforces refund, loan, GST, TDS and tax settlement controls end to end', async () => {
+  let opening = await fetch(baseUrl + '/api/ledger/opening-balances', {
+    method:'POST', headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({date:'2026-12-01',lines:[
+      {accountCode:'1000',debit:5000},
+      {accountCode:'3000',credit:5000}
+    ]})
+  });
+  assert.equal(opening.status,201,await opening.clone().text());
+  const openingData=await opening.json();
+  assert.equal(openingData.totalDebitMinor,500000);
+  assert.equal(openingData.totalCreditMinor,500000);
+  let invalidOpening=await fetch(baseUrl+'/api/ledger/opening-balances',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({date:'2026-12-01',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:90}]})
+  });
+  assert.equal(invalidOpening.status,409,'opening balances cannot be posted twice');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='opening_balances_posted'").get().n,1);
+
   let result = await post({ id:'int-capital', type:'investor', party:'Integration Owner', amount:5000, status:'completed' });
   assert.equal(result.status, 201);
 
