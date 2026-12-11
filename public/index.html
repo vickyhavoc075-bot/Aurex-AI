@@ -156,6 +156,8 @@ body.demo-locked main{display:none}
       <summary class="account-trigger"><span class="account-avatar" aria-hidden="true">A</span><span class="account-label"><b>Demo account</b><small>Account</small></span><span class="account-chevron" aria-hidden="true">⌄</span></summary>
       <div class="account-dropdown">
         <div class="account-dropdown-head"><b>Demo account</b><span>Sign-in is not enabled yet</span></div>
+        <button class="account-menu-item" id="account-users-open" type="button"><span>♙</span><span><b>User management</b><small>Add users and manage Finance access (3 maximum)</small></span></button>
+        <button class="account-menu-item" id="account-password-open" type="button"><span>⌑</span><span><b>Change password</b><small>Update a provisioned account password</small></span></button>
         <button class="account-menu-item" id="settings-open" type="button"><span>⚙</span><span><b>Settings</b><small>Company, preferences & autonomy</small></span></button>
         <button class="account-menu-item" id="account-support" type="button"><span aria-hidden="true">?</span><span><b>Help & support</b><small>Browse help topics or contact our support team</small></span></button>
         <button class="account-menu-item logout-menu-item" id="account-logout" type="button" disabled aria-disabled="true"><span aria-hidden="true">↪</span><span><b>Log out</b><small>Available when secure sign-in is enabled</small></span></button>
@@ -164,6 +166,28 @@ body.demo-locked main{display:none}
     </details>
   </div>
 </header>
+
+<section class="card" id="account-users-panel" hidden>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · FINANCE ACCESS</div><h2>User management</h2></div><button class="btn ghost" id="account-users-back" type="button">Back to dashboard</button></div>
+ <p class="sub">Up to 3 active user accounts for the Finance workspace. Only an administrator using the protected preview can provision accounts. Self-registration and email verification are currently disabled.</p>
+ <div class="company-stat-grid" id="account-user-summary"><div class="company-stat"><span>Active users</span><b id="account-user-count">— / 3</b></div><div class="company-stat"><span>Self-registration</span><b>Disabled</b></div><div class="company-stat"><span>Email verification</span><b>Not enabled</b></div></div>
+ <h2 style="margin-top:18px">Add a user</h2>
+ <form id="account-add-user-form">
+  <div class="settings-grid"><label>Company email address<input id="account-new-email" type="email" maxlength="180" autocomplete="off" placeholder="name@yourcompany.com" required></label><label>Create temporary account password<input id="account-new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label></div>
+  <div class="company-action-row"><button class="btn" id="account-add-user-submit" type="submit">Add user</button><span class="sub" id="account-add-user-status" role="status" aria-live="polite"></span></div>
+ </form>
+ <h2 style="margin-top:22px">Finance users</h2><div id="account-user-list" class="company-empty">Loading user accounts…</div>
+ <p class="sub">Provisioned passwords are securely hashed in the server database. User sign-in is not active yet; this screen does not grant separate authenticated sessions or isolate company data.</p>
+</section>
+
+<section class="card" id="account-password-panel" hidden>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · ACCOUNT SECURITY</div><h2>Change password</h2></div><button class="btn ghost" id="account-password-back" type="button">Back to dashboard</button></div>
+ <p class="sub">Update the password for an existing provisioned company email account. This does not enable sign-in; secure employee sessions will be activated in a later release.</p>
+ <form id="account-change-password-form">
+  <div class="settings-grid"><label>Company email address<input id="account-change-email" type="email" maxlength="180" autocomplete="username" required></label><label>Current password<input id="account-current-password" type="password" autocomplete="current-password" required></label><label>New password<input id="account-next-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><label>Confirm new password<input id="account-confirm-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label></div>
+  <div class="company-action-row"><button class="btn" type="submit">Update password</button><span class="sub" id="account-change-password-status" role="status" aria-live="polite"></span></div>
+ </form>
+</section>
 
 <section class="company-workspace" id="client-directory" hidden>
  <div class="company-head"><div><div class="sub">AUREX · RELATIONSHIP DIRECTORY</div><h2 style="font-size:22px;margin:3px 0">Clients & business partners</h2><div class="sub">All customer and supplier profiles in one place.</div></div><span class="sub" id="client-count"></span></div>
@@ -949,6 +973,73 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  refresh.addEventListener('click',load);
  window.addEventListener('aurex-ledger-updated',load);
  load();
+})();
+</script>
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const menu=document.querySelector('.account-menu');
+ const userPanel=$('account-users-panel'),passwordPanel=$('account-password-panel');
+ if(!menu||!userPanel||!passwordPanel)return;
+ function showPanel(panel){
+  document.querySelectorAll('main>section').forEach(el=>{el.hidden=el!==panel});
+  menu.open=false;panel.hidden=false;panel.scrollIntoView({behavior:'smooth',block:'start'});
+ }
+ function back(){userPanel.hidden=true;passwordPanel.hidden=true;document.querySelectorAll('main>section').forEach(el=>{if(!['account-users-panel','account-password-panel'].includes(el.id))el.hidden=false;});}
+ $('account-users-open').addEventListener('click',()=>{showPanel(userPanel);loadUsers()});
+ $('account-password-open').addEventListener('click',()=>showPanel(passwordPanel));
+ $('account-users-back').addEventListener('click',back);
+ $('account-password-back').addEventListener('click',back);
+ async function api(url,options){
+  const response=await fetch(url,Object.assign({headers:{'Content-Type':'application/json'}},options||{}));
+  const data=await response.json().catch(()=>({error:'The server returned an unreadable response.'}));
+  if(!response.ok)throw new Error(data.error||'Account request failed.');
+  return data;
+ }
+ async function loadUsers(){
+  const host=$('account-user-list'),count=$('account-user-count');
+  host.textContent='Loading user accounts…';
+  try{
+   const data=await api('/api/account/users');
+   count.textContent=data.activeCount+' / 3';
+   host.replaceChildren();
+   if(!data.users.length){host.textContent='No users have been provisioned yet.';return}
+   data.users.forEach(user=>{
+    const row=document.createElement('div');row.className='company-activity-row';
+    const info=document.createElement('span');info.textContent=user.email+' · '+(user.active?'Active':'Disabled')+' · '+(user.emailVerified?'Email verified':'Email not verified');
+    row.append(info);
+    if(user.active){
+     const disable=document.createElement('button');disable.type='button';disable.className='btn ghost';disable.textContent='Disable access';
+     disable.addEventListener('click',async()=>{
+      if(!confirm('Disable access for '+user.email+'? This frees one of the 3 Finance user seats.'))return;
+      disable.disabled=true;
+      try{await api('/api/account/users/'+encodeURIComponent(user.id)+'/disable',{method:'POST',body:JSON.stringify({})});await loadUsers()}
+      catch(err){alert(err.message);disable.disabled=false}
+     });
+     row.append(disable);
+    }
+    host.append(row);
+   });
+  }catch(err){host.textContent=err.message+' Make sure the preview access gate is configured in Render.';count.textContent='Unavailable'}
+ }
+ $('account-add-user-form').addEventListener('submit',async e=>{
+  e.preventDefault();const status=$('account-add-user-status'),button=$('account-add-user-submit');
+  const email=$('account-new-email').value.trim(),password=$('account-new-password').value;
+  button.disabled=true;status.textContent='Creating account…';
+  try{const data=await api('/api/account/users',{method:'POST',body:JSON.stringify({email,password})});status.textContent=data.message||'User account created.';$('account-add-user-form').reset();await loadUsers()}
+  catch(err){status.textContent=err.message}
+  finally{button.disabled=false}
+ });
+ $('account-change-password-form').addEventListener('submit',async e=>{
+  e.preventDefault();const status=$('account-change-password-status'),button=e.submitter;
+  const email=$('account-change-email').value.trim(),currentPassword=$('account-current-password').value,newPassword=$('account-next-password').value,confirmPassword=$('account-confirm-password').value;
+  if(newPassword!==confirmPassword){status.textContent='The new passwords do not match.';return}
+  if(newPassword===currentPassword){status.textContent='Choose a new password different from the current password.';return}
+  button.disabled=true;status.textContent='Updating password…';
+  try{const data=await api('/api/account/change-password',{method:'POST',body:JSON.stringify({email,currentPassword,newPassword})});status.textContent=data.message||'Password updated.';$('account-change-password-form').reset()}
+  catch(err){status.textContent=err.message}
+  finally{button.disabled=false}
+ });
 })();
 </script>
 </body>
