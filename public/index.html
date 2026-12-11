@@ -147,7 +147,7 @@ main{position:relative;z-index:1}
   <h2>Invoices, payments & tax transactions</h2>
   <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
   <form id="transaction-form" class="settings-grid">
-    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option><option value="asset">Asset purchase / sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Approved adjustment</option></select></label>
+    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option><option value="asset-buy">Asset purchase</option><option value="asset-sale">Asset sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Approved adjustment</option></select></label>
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
     <label>Due in (days)<input id="tx-due" type="number" min="0" max="365" step="1" value="14"></label>
@@ -292,7 +292,7 @@ window.__act=act;
 window.__aurexSnapshot=function(){
   var f=forecast(), a=analyse(f);
   return {
-    currency:'USD',
+    currency:currentCurrency(),
     cashToday:S.cash,
     minimumCashBuffer:S.buffer,
     forecastDays:DAYS,
@@ -310,7 +310,7 @@ function txCategory(type){
  if(type==='tax'||type==='tax-paid')return'tax';
  if(type==='paid'||type==='purchase')return'paid';
  if(type==='investor'||type==='capital'||type==='loan-in'||type==='loan-out')return'capital';
- if(type==='asset'||type==='investment')return'assets';
+ if(type==='asset'||type==='asset-buy'||type==='asset-sale'||type==='investment')return'assets';
  if(type==='transfer')return'transfers';
  if(['sales','received','advance','income','refund-in'].indexOf(type)>=0)return'received';
  return null;
@@ -340,8 +340,8 @@ function recordTransaction(e){
  var category=txCategory(type);if(!category){$('tx-status').textContent='This transaction type is not supported safely yet. Nothing was saved or changed.';return}if(status==='part-paid'){$('tx-status').textContent='Partial settlements are not supported yet. Nothing was saved or changed.';return}var categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
  var review='Please verify before AUREX saves the document or updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nAmount: '+amount.toFixed(2)+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
  if(!window.confirm(review)){$('tx-status').textContent='Not confirmed. The document was not saved and no financial figures or records were changed.';return}
- var id='tx-'+Date.now(),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset'?'Asset purchase / sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
- var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in','sales'].indexOf(type)>=0;
+ var id='tx-'+Date.now(),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset-buy'?'Asset purchase recorded':type==='asset-sale'?'Asset sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
+ var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in','sales','asset-sale'].indexOf(type)>=0;
  // Save the source file first. No financial state is changed unless this succeeds.
  var saveSource=file?addCompanyDoc('AUREX Demo Company',file,'transaction-files'):Promise.resolve(null);
  saveSource.then(function(docId){
@@ -358,7 +358,7 @@ function recordTransaction(e){
   }
   if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate})}
   if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
-  if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'||type==='purchase'||type==='tax'||type==='asset'||type==='investment')){
+  if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'||type==='purchase'||type==='tax'||type==='asset-buy'||type==='investment')){
    if(S.cash<entry.amount){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was recorded or changed.';return}
    S.cash=Math.round((S.cash-entry.amount)*100)/100;
   }
@@ -400,7 +400,7 @@ function render(){
 }
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
-$('reset').addEventListener('click',function(){S=fresh();render()});$('account-support').addEventListener('click',function(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;var panel=$('aurex-ai');if(panel){panel.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450)}});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'USD';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
+$('reset').addEventListener('click',function(){S=fresh();render()});$('account-support').addEventListener('click',function(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;var panel=$('aurex-ai');if(panel){panel.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450)}});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
 $('settings-back').addEventListener('click',function(){$('settings-panel').hidden=true;document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=false})});
 $('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));if(c.theme==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
 
