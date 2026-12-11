@@ -511,7 +511,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       VALUES(?,?,?,?,?,?,?)`);
     const post = db.transaction(() => {
       insertEntry.run(journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor);
-      if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability'].includes(journal.sourceType)) {
+      if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance'].includes(journal.sourceType)) {
         db.prepare('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id) VALUES(?,?,?,?,?)')
           .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId);
       }
