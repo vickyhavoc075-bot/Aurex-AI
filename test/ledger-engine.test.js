@@ -179,3 +179,14 @@ test('posts investor funding to a separate investor capital account', () => {
   const journal=buildTransactionJournal({id:'tx-investor',type:'investor',party:'Investor A',amount:1000,date:'2026-12-12',status:'completed'},'INR');
   assert.equal(journal.lines[1].accountCode,'3200');
 });
+
+
+test('reverses recoverable input tax when a supplier refund is received', () => {
+  const journal=buildTransactionJournal({id:'tx-refund-tax',type:'refund-in',party:'Supplier Tax',amount:1180,taxAmount:180,date:'2026-12-12',status:'completed',refundAccountCode:'5100',taxTreatment:'recoverable'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',118000,0],['5100',0,100000],['1400',0,18000]]);
+});
+
+test('recognises output tax separately when disposing of a fixed asset', () => {
+  const journal=buildTransactionJournal({id:'tx-asset-sale-tax',type:'asset-sale',party:'Buyer Tax',amount:1100,taxAmount:100,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',110000,0],['1590',20000,0],['1500',0,80000],['2100',0,10000],['4200',0,40000]]);
+});
