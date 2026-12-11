@@ -61,12 +61,20 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '1100', name: 'Accounts receivable', type: 'asset', normalBalance: 'debit' },
   { code: '1200', name: 'Inventory', type: 'asset', normalBalance: 'debit' },
   { code: '1300', name: 'Supplier advances', type: 'asset', normalBalance: 'debit' },
-  { code: '1400', name: 'Input tax recoverable', type: 'asset', normalBalance: 'debit' },
+  { code: '1400', name: 'Input tax recoverable - general', type: 'asset', normalBalance: 'debit' },
+  { code: '1410', name: 'Input CGST recoverable', type: 'asset', normalBalance: 'debit' },
+  { code: '1420', name: 'Input SGST recoverable', type: 'asset', normalBalance: 'debit' },
+  { code: '1430', name: 'Input IGST recoverable', type: 'asset', normalBalance: 'debit' },
+  { code: '1450', name: 'TDS receivable / tax deducted at source', type: 'asset', normalBalance: 'debit' },
   { code: '1500', name: 'Fixed assets', type: 'asset', normalBalance: 'debit' },
   { code: '1600', name: 'Investments and fixed deposits', type: 'asset', normalBalance: 'debit' },
   { code: '1590', name: 'Accumulated depreciation', type: 'contra_asset', normalBalance: 'credit' },
   { code: '2000', name: 'Accounts payable', type: 'liability', normalBalance: 'credit' },
-  { code: '2100', name: 'Tax payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2100', name: 'Tax payable - general', type: 'liability', normalBalance: 'credit' },
+  { code: '2110', name: 'Output CGST payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2120', name: 'Output SGST payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2130', name: 'Output IGST payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2150', name: 'TDS payable / withholding liability', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Customer advances', type: 'liability', normalBalance: 'credit' },
   { code: '2300', name: 'Loans payable', type: 'liability', normalBalance: 'credit' },
   { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },
@@ -103,13 +111,28 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const cashAccountCode = String(transaction.cashAccountCode || '1000');
   if (!['1000','1010','1020'].includes(cashAccountCode)) throw new Error('Choose a valid cash or bank account.');
   const taxTreatment = String(transaction.taxTreatment || 'nonrecoverable');
+  const gstType = String(transaction.gstType || 'general');
+  const tdsAmount = transaction.tdsAmount == null || transaction.tdsAmount === '' ? 0 : Number(transaction.tdsAmount);
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
   if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error('Tax amount must be zero or a positive amount.');
   if (!Number.isFinite(interestAmount) || interestAmount < 0) throw new Error('Loan interest must be zero or a positive amount.');
+  if (!Number.isFinite(tdsAmount) || tdsAmount < 0) throw new Error('TDS withheld must be zero or a positive amount.');
+  if (!['general','intra','inter'].includes(gstType)) throw new Error('Choose a valid GST treatment: general tax, intra-state GST or inter-state GST.');
   if (type !== 'loan-out' && interestAmount > 0) throw new Error('Interest amount is only supported on loan repayment transactions.');
   const grossMinor = toMinorUnits(amount,currency);
   const taxMinor = taxAmount === 0 ? 0 : toMinorUnits(taxAmount,currency);
   if (taxMinor >= grossMinor) throw new Error('Tax amount must be smaller than the total transaction amount.');
+  const tdsMinor = tdsAmount === 0 ? 0 : toMinorUnits(tdsAmount,currency);
+  if (tdsMinor >= grossMinor) throw new Error('TDS withheld must be less than the gross settlement amount.');
+  if (tdsMinor > 0 && !['received','paid'].includes(type)) throw new Error('TDS withholding is only supported on customer receipts and supplier payments.');
+  const gstLines = (minor,side,kind) => {
+    if (!minor) return [];
+    const direction = side === 'debit' ? 'debit' : 'credit';
+    const make = (accountCode,value) => value > 0 ? {accountCode,[direction]:value/scale} : null;
+    if (kind === 'intra') { const cgst = Math.floor(minor/2); return [make(side==='debit'?'1410':'2110',cgst),make(side==='debit'?'1420':'2120',minor-cgst)].filter(Boolean); }
+    if (kind === 'inter') return [make(side==='debit'?'1430':'2130',minor)];
+    return [make(side==='debit'?'1400':'2100',minor)];
+  };
   const scale = 10 ** currencyExponent(currency);
   const netAmount = (grossMinor-taxMinor)/scale;
   const normalizedGross = grossMinor/scale;
@@ -127,7 +150,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     sourceType = 'customer_invoice';
     description = 'Customer invoice · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1100',debit:normalizedGross},{accountCode:'4000',credit:netAmount}];
-    if (taxMinor > 0) lines.push({accountCode:'2100',credit:normalizedTax});
+    if (taxMinor > 0) lines.push(...gstLines(taxMinor,'credit',gstType));
   } else if (type === 'purchase') {
     if (!['5100','1200','1500'].includes(purchaseAccountCode)) throw new Error('Choose whether this supplier bill is an operating expense, inventory or fixed asset.');
     if (!['recoverable','nonrecoverable'].includes(taxTreatment)) throw new Error('Choose a valid supplier tax treatment.');
@@ -135,7 +158,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     description = 'Supplier bill · ' + party + (reference ? ' · ' + reference : '');
     const purchaseDebit = taxMinor > 0 && taxTreatment === 'recoverable' ? netAmount : normalizedGross;
     lines = [{accountCode:purchaseAccountCode,debit:purchaseDebit},{accountCode:'2000',credit:normalizedGross}];
-    if (taxMinor > 0 && taxTreatment === 'recoverable') lines.push({accountCode:'1400',debit:normalizedTax});
+    if (taxMinor > 0 && taxTreatment === 'recoverable') lines.push(...gstLines(taxMinor,'debit',gstType));
   } else if (type === 'tax') {
     sourceType = 'tax_liability';
     description = 'Tax liability · ' + party + (reference ? ' · ' + reference : '');
@@ -143,15 +166,19 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else if (type === 'received') {
     sourceType = 'customer_receipt';
     description = 'Customer receipt · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:'1100',credit:normalizedGross}];
+    lines = [{accountCode:cashAccountCode,debit:(grossMinor-tdsMinor)/scale},...(tdsMinor>0?[{accountCode:'1450',debit:tdsMinor/scale}]:[]),{accountCode:'1100',credit:normalizedGross}];
   } else if (type === 'paid') {
     sourceType = 'supplier_payment';
     description = 'Supplier payment · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
+    lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:cashAccountCode,credit:(grossMinor-tdsMinor)/scale},...(tdsMinor>0?[{accountCode:'2150',credit:tdsMinor/scale}]:[])];
   } else if (type === 'tax-paid') {
     sourceType = 'tax_payment';
     description = 'Tax payment · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'2100',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
+  } else if (type === 'tds-paid') {
+    sourceType = 'tds_payment';
+    description = 'TDS deposited · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'2150',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'advance') {
     sourceType = 'customer_advance';
     description = 'Customer advance · ' + party + (reference ? ' · ' + reference : '');
@@ -184,7 +211,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     sourceType='customer_refund';
     description='Customer refund paid · '+party+(reference?' · '+reference:'');
     lines=[{accountCode:'4050',debit:netAmount}];
-    if(taxMinor>0) lines.push({accountCode:'2100',debit:normalizedTax});
+    if(taxMinor>0) lines.push(...gstLines(taxMinor,'debit',gstType));
     lines.push({accountCode:cashAccountCode,credit:normalizedGross});
   } else if (type === 'refund-in') {
     const refundAccountCode=String(transaction.refundAccountCode||'');
@@ -195,7 +222,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     lines=[{accountCode:cashAccountCode,debit:normalizedGross}];
     if(taxMinor>0 && taxTreatment==='recoverable') {
       lines.push({accountCode:refundAccountCode,credit:netAmount});
-      lines.push({accountCode:'1400',credit:normalizedTax});
+      lines.push(...gstLines(taxMinor,'credit',gstType));
     } else {
       lines.push({accountCode:refundAccountCode,credit:normalizedGross});
     }
@@ -214,7 +241,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     lines=[{accountCode:cashAccountCode,debit:normalizedGross}];
     if(accumulatedMinor>0) lines.push({accountCode:'1590',debit:accumulatedMinor/scale});
     lines.push({accountCode:'1500',credit:costMinor/scale});
-    if(taxMinor>0) lines.push({accountCode:'2100',credit:normalizedTax});
+    if(taxMinor>0) lines.push(...gstLines(taxMinor,'credit',gstType));
     if(netProceedsMinor>bookMinor) lines.push({accountCode:'4200',credit:(netProceedsMinor-bookMinor)/scale});
     else if(netProceedsMinor<bookMinor) lines.push({accountCode:'5400',debit:(bookMinor-netProceedsMinor)/scale});
   } else if (type === 'transfer') {
