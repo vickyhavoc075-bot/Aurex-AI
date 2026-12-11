@@ -1210,6 +1210,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     let allMatched=true;
     checks.forEach(function(item){const difference=item[1]-item[2],matched=Math.abs(difference)<=1;if(!matched)allMatched=false;const card=node('div',undefined,'company-stat');card.append(node('span',item[0]+' · '+(matched?'Matched':'Difference')),node('b',matched?'Reconciled':money(difference,currency)));card.title='Dashboard: '+money(item[1],currency)+' · Ledger: '+money(item[2],currency);reconciliation.append(card)});
     const overall=node('div',undefined,'company-stat');overall.append(node('span','Overall reconciliation'),node('b',allMatched?'All control balances matched':'Review differences'));reconciliation.append(overall);
+     const ledgerOnly=[['GST output tax payable',-(byCode['2110']||0)-(byCode['2120']||0)-(byCode['2130']||0)-(byCode['2140']||0)],['GST input tax credit',(byCode['1400']||0)+(byCode['1410']||0)+(byCode['1420']||0)+(byCode['1430']||0)+(byCode['1440']||0)],['TDS receivable',byCode['1450']||0],['TDS payable',-(byCode['2150']||0)]];
+     ledgerOnly.forEach(function(item){const card=node('div',undefined,'company-stat');card.append(node('span',item[0]+' · Ledger balance'),node('b',money(item[1],currency)));card.title='Ledger control balance only. GST input/output netting and statutory return calculations are not performed here.';reconciliation.append(card)});
    }else reconciliation.append(node('p','Dashboard reconciliation data is unavailable.','company-empty'));
    const active=tb.accounts.filter(function(a){return a.debit_minor||a.credit_minor});
    accounts.replaceChildren();
