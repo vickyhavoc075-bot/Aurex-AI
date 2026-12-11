@@ -452,7 +452,26 @@ function render(){
 }
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
-$('reset').addEventListener('click',function(){S=fresh();render()});$('account-support').addEventListener('click',function(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;var panel=$('aurex-ai');if(panel){panel.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450)}});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
+$('reset').addEventListener('click',function(){S=fresh();render()});
+function closeAccountMenu(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;}
+$('account-support').addEventListener('click',function(){
+ closeAccountMenu();
+ document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='aurex-ai'});
+ var panel=$('aurex-ai');
+ if(panel){
+  var back=$('support-back');
+  if(!back){back=document.createElement('button');back.type='button';back.id='support-back';back.className='btn ghost';back.textContent='← Back to dashboard';back.style.marginBottom='12px';back.addEventListener('click',function(){document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id==='settings-panel'||x.id==='company-panel'});});panel.insertBefore(back,panel.firstChild);}
+  panel.hidden=false;panel.scrollIntoView({behavior:'smooth',block:'start'});
+  setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450);
+ }
+});
+$('settings-open').addEventListener('click',function(){
+ closeAccountMenu();
+ var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}
+ $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';
+ document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='settings-panel'});
+ $('settings-panel').hidden=false;
+});
 $('settings-back').addEventListener('click',function(){$('settings-panel').hidden=true;document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=false})});
 // Apply the appearance immediately when the user changes the selector, not only after Save.
 $('cfg-theme').addEventListener('change',function(){
