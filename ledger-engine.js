@@ -99,6 +99,8 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const interestAmount = transaction.interestAmount == null || transaction.interestAmount === '' ? 0 : Number(transaction.interestAmount);
   const reference = String(transaction.reference || '').trim();
   const purchaseAccountCode = String(transaction.purchaseAccountCode || '');
+  const cashAccountCode = String(transaction.cashAccountCode || '1000');
+  if (!['1000','1010','1020'].includes(cashAccountCode)) throw new Error('Choose a valid cash or bank account.');
   const taxTreatment = String(transaction.taxTreatment || 'nonrecoverable');
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
   if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error('Tax amount must be zero or a positive amount.');
@@ -140,27 +142,27 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else if (type === 'received') {
     sourceType = 'customer_receipt';
     description = 'Customer receipt · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'1100',credit:normalizedGross}];
+    lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:'1100',credit:normalizedGross}];
   } else if (type === 'paid') {
     sourceType = 'supplier_payment';
     description = 'Supplier payment · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+    lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'tax-paid') {
     sourceType = 'tax_payment';
     description = 'Tax payment · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'2100',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+    lines = [{accountCode:'2100',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'advance') {
     sourceType = 'customer_advance';
     description = 'Customer advance · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'2200',credit:normalizedGross}];
+    lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:'2200',credit:normalizedGross}];
   } else if (type === 'investor' || type === 'capital') {
     sourceType = type === 'investor' ? 'investor_funding' : 'owner_contribution';
     description = (type === 'investor' ? 'Investor funding · ' : 'Owner capital · ') + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:type==='investor'?'3200':'3000',credit:normalizedGross}];
+    lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:type==='investor'?'3200':'3000',credit:normalizedGross}];
   } else if (type === 'loan-in') {
     sourceType = 'loan_received';
     description = 'Loan received · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'2300',credit:normalizedGross}];
+    lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:'2300',credit:normalizedGross}];
   } else if (type === 'loan-out') {
     sourceType = 'loan_repayment';
     description = 'Loan principal repaid · ' + party + (reference ? ' · ' + reference : '');
@@ -168,22 +170,22 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     if(interestMinor>=grossMinor) throw new Error('Loan interest must be less than the total repayment so that principal remains positive.');
     lines=[{accountCode:'2300',debit:(grossMinor-interestMinor)/scale}];
     if(interestMinor>0) lines.push({accountCode:'5500',debit:interestMinor/scale});
-    lines.push({accountCode:'1000',credit:normalizedGross});
+    lines.push({accountCode:cashAccountCode,credit:normalizedGross});
   } else if (type === 'income') {
     sourceType = 'other_income_receipt';
     description = 'Other income received · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'4100',credit:normalizedGross}];
+    lines = [{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:'4100',credit:normalizedGross}];
   } else if (type === 'asset-buy') {
     sourceType = 'fixed_asset_purchase';
     description = 'Fixed asset purchase · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1500',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+    lines = [{accountCode:'1500',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'refund-in') {
     const refundAccountCode=String(transaction.refundAccountCode||'');
     if (!['5000','5100','1200','1500'].includes(refundAccountCode)) throw new Error('Choose the original expense, inventory or fixed-asset account being refunded.');
     if(!['recoverable','nonrecoverable'].includes(taxTreatment)) throw new Error('Choose the original supplier tax treatment for this refund.');
     sourceType='supplier_refund';
     description='Supplier refund received · '+party+(reference?' · '+reference:'');
-    lines=[{accountCode:'1000',debit:normalizedGross}];
+    lines=[{accountCode:cashAccountCode,debit:normalizedGross}];
     if(taxMinor>0 && taxTreatment==='recoverable') {
       lines.push({accountCode:refundAccountCode,credit:netAmount});
       lines.push({accountCode:'1400',credit:normalizedTax});
@@ -193,7 +195,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else if (type === 'investment') {
     sourceType='investment_purchase';
     description='Investment or fixed deposit placed · '+party+(reference?' · '+reference:'');
-    lines=[{accountCode:'1600',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+    lines=[{accountCode:'1600',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'asset-sale') {
     const costMinor=toMinorUnits(transaction.assetCost,currency);
     const accumulatedMinor=transaction.accumulatedDepreciation==null||transaction.accumulatedDepreciation===''?0:toMinorUnits(transaction.accumulatedDepreciation,currency);
@@ -202,7 +204,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     const bookMinor=costMinor-accumulatedMinor;
     sourceType='fixed_asset_disposal';
     description='Fixed asset sale · '+party+(reference?' · '+reference:'');
-    lines=[{accountCode:'1000',debit:normalizedGross}];
+    lines=[{accountCode:cashAccountCode,debit:normalizedGross}];
     if(accumulatedMinor>0) lines.push({accountCode:'1590',debit:accumulatedMinor/scale});
     lines.push({accountCode:'1500',credit:costMinor/scale});
     if(taxMinor>0) lines.push({accountCode:'2100',credit:normalizedTax});
@@ -221,7 +223,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     if(!validOffsets.includes(offset)||!['increase','decrease'].includes(direction)||reason.length<5) throw new Error('Choose a valid offset account, adjustment direction and a reason of at least 5 characters.');
     sourceType='cash_balance_adjustment';
     description='Cash balance adjustment · '+reason;
-    lines=direction==='increase'?[{accountCode:'1000',debit:normalizedGross},{accountCode:offset,credit:normalizedGross}]:[{accountCode:offset,debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+    lines=direction==='increase'?[{accountCode:cashAccountCode,debit:normalizedGross},{accountCode:offset,credit:normalizedGross}]:[{accountCode:offset,debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else {
     throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
   }
