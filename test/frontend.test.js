@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 
 test('all inline browser scripts parse before deployment', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -123,4 +124,20 @@ test('reports validate date ranges and include company/date filters in CSV expor
   assert.match(html,/reportCsv\(data\.rows,data\.filters\)/);
   assert.match(html,/Report filters/);
   assert.match(html,/\^\[=\+@/);
+});
+
+
+test('settlements require exact source references in the transaction form', () => {
+  assert.match(html, /\['received','paid','tax-paid'\]\.indexOf\(type\)>=0&&!reference/);
+  assert.match(html, /unlinked settlement/);
+});
+
+test('server records invoice-level settlement allocations and blocks over-settlement', () => {
+  assert.match(server, /CREATE TABLE IF NOT EXISTS ledger_settlements/);
+  assert.match(server, /customer_receipt: \{ sourceType:'customer_invoice'/);
+  assert.match(server, /supplier_payment: \{ sourceType:'supplier_bill'/);
+  assert.match(server, /tax_payment: \{ sourceType:'tax_liability'/);
+  assert.match(server, /alreadySettled\+settlementAmountMinor>settlementSource\.original_minor/);
+  assert.match(server, /INSERT INTO ledger_settlements/);
+  assert.match(server, /'customer_invoice','supplier_bill','tax_liability'/);
 });
