@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS bank_reconciliation_lines (
  FOREIGN KEY(reconciliation_id) REFERENCES bank_reconciliations(id) ON DELETE RESTRICT,
  FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_reconciliation_entry_once ON bank_reconciliation_lines(company_id,journal_entry_id);
 
 `);
 const ledgerAccountsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='ledger_accounts'").get()?.sql || '';
@@ -563,6 +564,69 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
     if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Opening balances conflict with an existing ledger record.'});
     return res.status(400).json({error:err?.message||'Opening balances could not be posted.'});
   }
+});
+
+const bankReconciliationLimiter = rateLimit({windowMs:60_000,limit:10,standardHeaders:true,legacyHeaders:false});
+app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
+  const companyId='demo-company'; // Demo tenant until authenticated company identity is implemented.
+  try {
+    const accountCode=String(req.body?.accountCode||'').trim();
+    if(!['1000','1010'].includes(accountCode)) return res.status(400).json({error:'Select a supported cash or bank ledger account.'});
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    const start=String(req.body?.statementStart||''), end=String(req.body?.statementEnd||'');
+    const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+    if(!validDate(start)||!validDate(end)||start>end) return res.status(400).json({error:'Enter a valid statement date range.'});
+    const statementClosing=toMinorUnits(req.body?.statementClosingBalance,company.base_currency);
+    const input=req.body?.matchedEntries;
+    if(!Array.isArray(input)||input.length>500) return res.status(400).json({error:'Provide the bank statement transactions matched to ledger entries (maximum 500).'});
+    const seen=new Set();
+    const matched=input.map((item,index)=>{
+      const journalId=String(item?.journalEntryId||'').trim();
+      if(!journalId||seen.has(journalId)) throw new Error('Each matched ledger journal must be selected once.');
+      seen.add(journalId);
+      const row=db.prepare(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
+        FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+        WHERE e.company_id=? AND e.id=? AND l.account_code=? GROUP BY e.id`).get(companyId,journalId,accountCode);
+      if(!row||row.entry_date<start||row.entry_date>end) throw new Error('Matched journal '+(index+1)+' is not a transaction for this account within the statement period.');
+      if(row.currency!==company.base_currency) throw new Error('Bank statement and ledger currencies must match.');
+      const signed=Number(item.statementAmount);
+      if(!Number.isFinite(signed)||signed===0) throw new Error('Each matched statement amount must be a non-zero signed amount (positive deposit, negative withdrawal).');
+      const expectedMinor=Math.sign(signed)*toMinorUnits(Math.abs(signed),company.base_currency);
+      if(expectedMinor!==row.net_minor) throw new Error('Statement amount does not match the selected ledger transaction for '+journalId+'.');
+      if(db.prepare('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=? AND journal_entry_id=?').get(companyId,journalId)) throw new Error('A selected ledger transaction has already been reconciled.');
+      return {journalId,amountMinor:expectedMinor};
+    });
+    const bookClosing=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date<=?')
+      .get(companyId,accountCode,end).balance_minor;
+    const periodNet=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date BETWEEN ? AND ?')
+      .get(companyId,accountCode,start,end).net_minor;
+    const matchedNet=matched.reduce((sum,item)=>sum+item.amountMinor,0);
+    const outstandingNet=periodNet-matchedNet;
+    const adjustedStatement=statementClosing+outstandingNet;
+    const difference=adjustedStatement-bookClosing;
+    if(difference!==0) return res.status(409).json({error:'The statement does not reconcile. Check unmatched bank statement lines, missing ledger entries, duplicate matches and the closing balance.',bookClosingMinor:bookClosing,adjustedStatementMinor:adjustedStatement,differenceMinor:difference,outstandingBookItems:outstandingNet});
+    const reconciliationId=crypto.randomUUID();
+    const save=db.transaction(()=>{
+      db.prepare(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at)
+        VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).run(reconciliationId,companyId,accountCode,start,end,statementClosing,bookClosing,difference,'reconciled');
+      const insertLine=db.prepare('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES(?,?,?,?)');
+      matched.forEach(item=>insertLine.run(reconciliationId,companyId,item.journalId,item.amountMinor));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'bank_reconciliation_completed',reconciliationId,JSON.stringify({accountCode,start,end,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,matchedCount:matched.length,outstandingBookItemsMinor:outstandingNet}));
+    });
+    save();
+    return res.status(201).json({reconciled:true,reconciliationId,accountCode,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,outstandingBookItemsMinor:outstandingNet,differenceMinor:difference,matchedCount:matched.length});
+  } catch(err) {
+    if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'This bank transaction has already been reconciled or the reconciliation conflicts with an existing record.'});
+    return res.status(400).json({error:err?.message||'Bank reconciliation could not be completed.'});
+  }
+});
+
+app.get('/api/ledger/reconciliations', (_req,res) => {
+  try {
+    const rows=db.prepare('SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at FROM bank_reconciliations WHERE company_id=? ORDER BY statement_end DESC,created_at DESC LIMIT 100').all('demo-company');
+    res.json({reconciliations:rows});
+  } catch(err) { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
 });
 
 app.get('/api/ledger/journals', (_req,res) => {
