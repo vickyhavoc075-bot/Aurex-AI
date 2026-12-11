@@ -82,6 +82,14 @@ test('maps customer receipts and supplier payments to cash and control accounts'
   assert.deepEqual(payment.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2000',12500,0],['1000',0,12500]]);
 });
 
+test('maps loan principal repayment to reduce loan liability and cash', () => {
+  const journal = buildTransactionJournal({id:'tx-loan-out',type:'loan-out',party:'Bank',amount:250,date:'2026-12-12',status:'completed'},'INR');
+  assert.equal(journal.sourceType,'loan_repayment');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
+    ['2300',25000,0],['1000',0,25000]
+  ]);
+});
+
 test('refuses unsupported or incorrectly staged transaction types', () => {
   const tax = buildTransactionJournal({id:'tx-5',type:'tax',party:'Tax Office',amount:100,date:'2026-12-12',status:'pending'});
   assert.equal(tax.sourceType,'tax_liability');
