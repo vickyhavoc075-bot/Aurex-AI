@@ -407,8 +407,12 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
 
 app.get('/api/ledger/journals', (_req,res) => {
   try {
-    const headers = db.prepare(`SELECT id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor,created_at
-      FROM journal_entries WHERE company_id=? ORDER BY entry_date DESC,created_at DESC LIMIT 100`).all('demo-company');
+    const headers = db.prepare(`SELECT e.id,e.entry_date,e.currency,e.source_type,e.source_id,e.description,e.total_debit_minor,e.total_credit_minor,e.created_at,
+      s.settlement_type,src.source_id AS settled_source_id,src.description AS settled_description,s.amount_minor AS settled_amount_minor
+      FROM journal_entries e
+      LEFT JOIN ledger_settlements s ON s.settlement_journal_entry_id=e.id AND s.company_id=e.company_id
+      LEFT JOIN journal_entries src ON src.id=s.source_journal_entry_id AND src.company_id=e.company_id
+      WHERE e.company_id=? ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 100`).all('demo-company');
     const getLines = db.prepare(`SELECT line_number,account_code,debit_minor,credit_minor,memo
       FROM journal_lines WHERE journal_entry_id=? AND company_id=? ORDER BY line_number`);
     res.json({journals:headers.map(header=>({...header,lines:getLines.all(header.id,'demo-company')}))});
