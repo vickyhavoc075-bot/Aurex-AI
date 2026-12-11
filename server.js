@@ -107,6 +107,29 @@ CREATE TABLE IF NOT EXISTS ledger_movements (
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_movements_lookup ON ledger_movements(company_id,source_type,party_key,external_reference);
 
+CREATE TABLE IF NOT EXISTS ledger_audit_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL, event_type TEXT NOT NULL,
+ entity_id TEXT NOT NULL, details_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(company_id) REFERENCES companies(id)
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_audit_company_time ON ledger_audit_events(company_id,created_at);
+CREATE TABLE IF NOT EXISTS bank_reconciliations (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, account_code TEXT NOT NULL,
+ statement_start TEXT NOT NULL, statement_end TEXT NOT NULL, statement_closing_minor INTEGER NOT NULL,
+ book_closing_minor INTEGER NOT NULL, difference_minor INTEGER NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('in_progress','reconciled')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reconciled_at TEXT,
+ FOREIGN KEY(company_id,account_code) REFERENCES ledger_accounts(company_id,code)
+);
+CREATE TABLE IF NOT EXISTS bank_reconciliation_lines (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, reconciliation_id TEXT NOT NULL, company_id TEXT NOT NULL,
+ journal_entry_id TEXT NOT NULL, statement_amount_minor INTEGER NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(reconciliation_id,journal_entry_id),
+ FOREIGN KEY(reconciliation_id) REFERENCES bank_reconciliations(id) ON DELETE RESTRICT,
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
+
 `);
 const ledgerAccountsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='ledger_accounts'").get()?.sql || '';
 if (!ledgerAccountsSchema.includes("'contra_income'")) {
