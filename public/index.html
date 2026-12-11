@@ -351,6 +351,37 @@ body.demo-locked main{display:none}
   <div id="ledger-summary" class="company-stat-grid"></div>
   <h3 style="margin-top:16px">Balance reconciliation</h3>
   <div id="ledger-reconciliation" class="company-stat-grid"></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:16px">
+    <section class="company-stat" style="padding:14px">
+      <h3>Opening balances</h3>
+      <p class="sub">One-time setup before the first ledger transaction. Enter verified balance-sheet balances; total debits must equal total credits.</p>
+      <form id="ledger-opening-form">
+        <label>Opening balance date<input id="ledger-opening-date" type="date" required></label>
+        <div id="ledger-opening-lines"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn ghost" type="button" id="ledger-opening-add">Add account line</button>
+          <button class="btn" type="submit">Post opening balances</button>
+        </div>
+      </form>
+      <p class="sub" id="ledger-opening-status" role="status"></p>
+    </section>
+    <section class="company-stat" style="padding:14px">
+      <h3>Bank reconciliation</h3>
+      <p class="sub">Select the posted ledger transactions appearing on the bank statement. Unselected ledger movements are treated as outstanding. Record missing statement transactions in the ledger first.</p>
+      <form id="ledger-bank-form">
+        <label>Cash / bank ledger account<select id="ledger-bank-account"><option value="1010">Current bank account</option><option value="1000">Cash and bank control</option></select></label>
+        <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+          <label>Statement from<input id="ledger-bank-start" type="date" required></label>
+          <label>Statement to<input id="ledger-bank-end" type="date" required></label>
+        </div>
+        <label>Statement closing balance<input id="ledger-bank-closing" type="number" min="0.01" step="0.01" required></label>
+        <div id="ledger-bank-matches" style="max-height:240px;overflow:auto;margin:8px 0"></div>
+        <button class="btn" type="submit">Reconcile statement</button>
+      </form>
+      <p class="sub" id="ledger-bank-status" role="status"></p>
+      <div id="ledger-reconciliation-history"></div>
+    </section>
+  </div>
   <div id="ledger-accounts" class="scroll"></div>
   <h2 style="margin-top:18px">Recent journal entries</h2>
   <div id="ledger-journals"></div>
