@@ -1,4 +1,4 @@
-export function cleanSnapshot(s) {
+const CURRENCY_MINOR_UNITS = new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]);\nfunction currencyScale(currency) { return 10 ** (CURRENCY_MINOR_UNITS.get(String(currency).toUpperCase()) ?? 2); }\nfunction validISODate(value, label) { const date=String(value||''); if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) throw new Error(`${label} must be a valid YYYY-MM-DD date.`); return date; }\n\nexport function cleanSnapshot(s) {
   if (!s || typeof s !== 'object') throw new Error('A financial snapshot is required.');
   const number = (v, name) => {
     const n = Number(v);
@@ -59,7 +59,7 @@ export function cleanSnapshot(s) {
     currency,
     cashToday: number(s.cashToday,'cash balance'),
     minimumCashBuffer,
-    forecastDays: Math.min(365,forecastDays),
+    forecastDays,\n    forecastStartDate,
     forecastEndCash: number(s.forecastEndCash,'ending cash'),
     lowestForecastCash: number(s.lowestForecastCash,'lowest cash'),
     lowestForecastDay: number(s.lowestForecastDay,'lowest cash day'),
@@ -75,40 +75,64 @@ export function cleanSnapshot(s) {
 }
 
 export function calculateSnapshot(s) {
-  // Authoritative arithmetic lives on the server; the language model only explains it.
+  // Use integer minor units throughout the simulation to avoid floating-point drift.
+  const scale = currencyScale(s.currency);
+  const toMinor = (value,label) => {
+    const n=Number(value);
+    if(!Number.isFinite(n) || Math.abs(n)>1e12) throw new Error(`Invalid ${label}.`);
+    const minor=Math.round((n+Number.EPSILON)*scale);
+    if(!Number.isSafeInteger(minor)) throw new Error(`${label} exceeds safe monetary precision.`);
+    return minor;
+  };
+  const fromMinor = value => Math.round(value)/scale;
   const assumptions = s.assumptions || {};
-  const dailyInflow = Number(assumptions.dailyOperatingInflow ?? 0);
-  const rentDays = Array.isArray(assumptions.rentDays) ? assumptions.rentDays.map(Number) : [];
-  const payrollDays = Array.isArray(assumptions.payrollDays) ? assumptions.payrollDays.map(Number) : [];
-  const rentAmount = Number(assumptions.rentAmount ?? 0);
-  const payrollAmount = Number(assumptions.payrollAmount ?? 0);
-  const receipts = s.receivables;
-  const payments = s.payables;
-  let balance = s.cashToday;
+  const dailyInflow = toMinor(assumptions.dailyOperatingInflow ?? 0,'daily operating inflow');
+  const rentDays = Array.isArray(assumptions.rentDays) ? assumptions.rentDays : [];
+  const payrollDays = Array.isArray(assumptions.payrollDays) ? assumptions.payrollDays : [];
+  const rentAmount = toMinor(assumptions.rentAmount ?? 0,'rent amount');
+  const payrollAmount = toMinor(assumptions.payrollAmount ?? 0,'payroll amount');
+  const recurring = Array.isArray(assumptions.recurringFlows) ? assumptions.recurringFlows : [];
+  const start=Date.parse(s.forecastStartDate+'T00:00:00Z');
+  const receipts = s.receivables.map(item=>({...item,amountMinor:toMinor(item.amount,'receivable amount')}));
+  const payments = s.payables.map(item=>({...item,amountMinor:toMinor(item.amount,'payable amount')}));
+  let balance = toMinor(s.cashToday,'cash balance');
   let lowest = { balance, day: 0 };
   for (let day = 1; day <= s.forecastDays; day++) {
     balance += dailyInflow;
-    for (const item of receipts) if (item.expectedInDays === day) balance += item.amount;
-    for (const item of payments) if (item.expectedInDays === day) balance -= item.amount;
+    for (const item of receipts) if (item.expectedInDays === day) balance += item.amountMinor;
+    for (const item of payments) if (item.expectedInDays === day) balance -= item.amountMinor;
     if (rentDays.includes(day)) balance -= rentAmount;
     if (payrollDays.includes(day)) balance -= payrollAmount;
+    const currentDay=start+day*86400000;
+    for (const flow of recurring) {
+      const first=Date.parse(flow.startDate+'T00:00:00Z');
+      const elapsed=Math.round((currentDay-first)/86400000);
+      if(elapsed>=0 && elapsed%flow.intervalDays===0) {
+        const amount=toMinor(flow.amount,'recurring cash-flow amount');
+        balance += flow.direction==='inflow' ? amount : -amount;
+      }
+    }
     if (balance < lowest.balance) lowest = { balance, day };
   }
+  const totalReceivables=receipts.reduce((sum,item)=>sum+item.amountMinor,0);
+  const totalPayables=payments.reduce((sum,item)=>sum+item.amountMinor,0);
+  const forecastEndCash=fromMinor(balance),lowestForecastCash=fromMinor(lowest.balance);
   return {
     ...s,
-    forecastEndCash: Math.round(balance * 100) / 100,
-    lowestForecastCash: Math.round(lowest.balance * 100) / 100,
+    forecastEndCash,
+    lowestForecastCash,
     lowestForecastDay: lowest.day,
     verifiedCalculations: {
-      method: 'Deterministic server-side daily cash-flow simulation',
+      method: 'Deterministic server-side daily cash-flow simulation using integer minor units',
+      forecastStartDate:s.forecastStartDate,
       forecastDays: s.forecastDays,
-      forecastEndCash: Math.round(balance * 100) / 100,
-      lowestForecastCash: Math.round(lowest.balance * 100) / 100,
+      forecastEndCash,
+      lowestForecastCash,
       lowestForecastDay: lowest.day,
-      totalReceivables: Math.round(receipts.reduce((sum, x) => sum + x.amount, 0) * 100) / 100,
-      totalPayables: Math.round(payments.reduce((sum, x) => sum + x.amount, 0) * 100) / 100,
+      totalReceivables: fromMinor(totalReceivables),
+      totalPayables: fromMinor(totalPayables),
       minimumCashBuffer: s.minimumCashBuffer,
-      bufferShortfall: Math.max(0, Math.round((s.minimumCashBuffer - lowest.balance) * 100) / 100)
+      bufferShortfall: fromMinor(Math.max(0,toMinor(s.minimumCashBuffer,'minimum cash buffer')-lowest.balance))
     }
   };
 }
