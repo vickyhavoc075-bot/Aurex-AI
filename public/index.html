@@ -734,7 +734,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
   if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:type==='loan-out'?Math.max(0,entry.amount-entry.interestAmount):entry.amount,interestAmount:entry.interestAmount||0,date:entry.transactionDate})}
   if(completed&&incoming)S.cash=Math.round((S.cash+(type==='received'?entry.amount-entry.tdsAmount:entry.amount))*100)/100;
   if(completed&&type==='adjustment'&&$('tx-adjustment-direction').value==='increase')S.cash=Math.round((S.cash+entry.amount)*100)/100;
-  if(completed&&(type==='paid'||type==='tax-paid'||type==='tds-paid'||type==='gst-paid'||type==='refund-out'||type==='loan-out'||type==='purchase'||type==='tax'||type==='asset-buy'||type==='investment'||(type==='adjustment'&&$('tx-adjustment-direction').value==='decrease'))){
+  if(completed&&(type==='paid'||type==='tax-paid'||type==='tds-paid'||type==='gst-paid'||type==='refund-out'||type==='loan-out'||type==='purchase'||type==='tax'||type==='asset-buy'||type==='supplier-advance'||type==='investment'||(type==='adjustment'&&$('tx-adjustment-direction').value==='decrease'))){
    if(S.cash<(type==='paid'?entry.amount-entry.tdsAmount:type==='gst-paid'?entry.amount-entry.gstCreditUsed:entry.amount)){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was recorded or changed.';return}
    S.cash=Math.round((S.cash-(type==='paid'?entry.amount-entry.tdsAmount:type==='gst-paid'?entry.amount-entry.gstCreditUsed:entry.amount))*100)/100;
   }
@@ -1322,7 +1322,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   try{
    const response=await fetch('/api/ledger/apply-supplier-advance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({party:$('sa-party').value,advanceReference:$('sa-advance-reference').value,billReference:$('sa-bill-reference').value,amount:$('sa-amount').value,date:$('sa-date').value})});
    const result=await response.json();if(!response.ok)throw new Error(result.error||'Supplier advance was not applied.');
-   output.textContent='Applied '+money(result.amountMinor,lastCurrency)+'. Remaining advance: '+money(result.remainingAdvanceMinor,lastCurrency)+'. Remaining bill: '+money(result.remainingBillMinor,lastCurrency)+'.';await load();
+   output.textContent='Applied '+money(result.amountMinor,lastCurrency)+'. Remaining advance: '+money(result.remainingAdvanceMinor,lastCurrency)+'. Remaining bill: '+money(result.remainingBillMinor,lastCurrency)+'.';var localBill=(S.pay||[]).find(function(x){return String(x.who||'').toLowerCase()===$('sa-party').value.trim().toLowerCase()&&String(x.reference||'').toLowerCase()===$('sa-bill-reference').value.trim().toLowerCase()});if(localBill){localBill.amt=Math.max(0,Math.round((Number(localBill.amt||0)-Number($('sa-amount').value))*100)/100);if(localBill.amt<=0.005)S.pay.splice(S.pay.indexOf(localBill),1);persistDemoState();render()}await load();
   }catch(err){output.textContent=err.message;}
  });
  $('fixed-asset-register-form').addEventListener('submit',async function(event){
