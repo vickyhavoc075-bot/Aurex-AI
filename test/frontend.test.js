@@ -55,3 +55,10 @@ test('invoice settlement matching is checked before a ledger posting request', (
   const posting = html.indexOf("fetch('/api/ledger/post-transaction'");
   assert.ok(validation >= 0 && posting > validation);
 });
+
+test('invoice form captures tax and supplier account treatment before posting', () => {
+  assert.match(html, /id="tx-tax"/);
+  assert.match(html, /id="tx-purchase-account"/);
+  assert.match(html, /id="tx-tax-treatment"/);
+  assert.match(html, /purchaseAccountCode:entry\.purchaseAccountCode/);
+});
