@@ -52,13 +52,14 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
     method:'POST', headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-12-01',lines:[
       {accountCode:'1000',debit:5000},
-      {accountCode:'3000',credit:5000}
+      {accountCode:'1010',debit:1000},
+      {accountCode:'3000',credit:6000}
     ]})
   });
   assert.equal(opening.status,201,await opening.clone().text());
   const openingData=await opening.json();
-  assert.equal(openingData.totalDebitMinor,500000);
-  assert.equal(openingData.totalCreditMinor,500000);
+  assert.equal(openingData.totalDebitMinor,600000);
+  assert.equal(openingData.totalCreditMinor,600000);
   let invalidOpening=await fetch(baseUrl+'/api/ledger/opening-balances',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-12-01',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:90}]})
@@ -66,8 +67,25 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   assert.equal(invalidOpening.status,409,'opening balances cannot be posted twice');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='opening_balances_posted'").get().n,1);
 
-  let result = await post({ id:'int-capital', type:'investor', party:'Integration Owner', amount:5000, status:'completed' });
+  let mismatch=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-02',statementEnd:'2026-12-10',statementClosingBalance:1001,matchedEntries:[]})
+  });
+  assert.equal(mismatch.status,409,'bank statement closing balance must reconcile to book balance');
+  let openingRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-02',statementEnd:'2026-12-10',statementClosingBalance:1000,matchedEntries:[]})
+  });
+  assert.equal(openingRecon.status,201,await openingRecon.clone().text());
+  let result = await post({ id:'int-capital', type:'investor', party:'Integration Owner', amount:5000, cashAccountCode:'1010', status:'completed' });
   assert.equal(result.status, 201);
+  let capitalRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:'int-capital',statementAmount:5000}]})
+  });
+  assert.equal(capitalRecon.status,201,await capitalRecon.clone().text());
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bank_reconciliations WHERE status='reconciled'").get().n,2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='bank_reconciliation_completed'").get().n,2);
 
   result = await post({ id:'int-customer-invoice', type:'sales', party:'Customer Integration', amount:1180, taxAmount:180, gstType:'intra', reference:'INT-C-001', status:'pending' });
   assert.equal(result.status, 201);
