@@ -530,7 +530,7 @@ window.__aurexSnapshot=function(){
     lowestForecastCash:Math.round(a.min.base),
     lowestForecastDay:a.min.d,
     receivables:S.recv.map(function(r){return {customer:r.who,amount:r.amt,dueInDays:daysUntil(r.dueDate,r.due),expectedInDays:recvDay(r),delayDays:r.delay};}),
-    payables:S.pay.map(function(p){return {supplier:p.who,amount:p.amt,dueInDays:daysUntil(p.dueDate,p.due),paymentInDays:payDay(p),earlyDays:p.early};}),
+    payables:S.pay.map(function(p){var source=(S.transactions||[]).find(function(t){return t.id===p.id});return {id:p.id,sourceType:source&&source.type||'purchase',supplier:p.who,amount:p.amt,dueInDays:daysUntil(p.dueDate,p.due),paymentInDays:payDay(p),earlyDays:p.early};}),
     assumptions:{dailyOperatingInflow:RUN,recurringFlows:(S.recurringFlows||[]).map(function(x){return {description:x.label,direction:x.direction,amount:x.amount,startDate:x.startDate,intervalDays:x.intervalDays};}),rentDays:[],payrollDays:[],rentAmount:0,payrollAmount:0},
     insights:a.ins.map(function(i){return {severity:i.t,title:i.h,detail:i.p};})
   };
@@ -1196,8 +1196,9 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     const minor=function(value){return Math.round(Number(value||0)*scale)};
     const dashboardCash=minor(snapshot.cashToday),ledgerCash=(byCode['1000']||0)+(byCode['1010']||0)+(byCode['1020']||0);
     const dashboardReceivables=minor((snapshot.receivables||[]).reduce(function(n,x){return n+Number(x.amount||0)},0)),ledgerReceivables=byCode['1100']||0;
-    const dashboardPayables=minor((snapshot.payables||[]).reduce(function(n,x){return n+Number(x.amount||0)},0)),ledgerPayables=-((byCode['2000']||0)+(byCode['2100']||0));
-    const checks=[['Cash and bank',dashboardCash,ledgerCash],['Accounts receivable',dashboardReceivables,ledgerReceivables],['Accounts payable and tax',dashboardPayables,ledgerPayables]];
+    const dashboardPayables=minor((snapshot.payables||[]).filter(function(x){return x.sourceType!=='tax'}).reduce(function(n,x){return n+Number(x.amount||0)},0)),ledgerPayables=-(byCode['2000']||0);
+    const dashboardTax=minor((snapshot.payables||[]).filter(function(x){return x.sourceType==='tax'}).reduce(function(n,x){return n+Number(x.amount||0)},0)),ledgerTax=-(byCode['2100']||0);
+    const checks=[['Cash and bank',dashboardCash,ledgerCash],['Accounts receivable',dashboardReceivables,ledgerReceivables],['Accounts payable',dashboardPayables,ledgerPayables],['Recorded tax liabilities',dashboardTax,ledgerTax]];
     let allMatched=true;
     checks.forEach(function(item){const difference=item[1]-item[2],matched=Math.abs(difference)<=1;if(!matched)allMatched=false;const card=node('div',undefined,'company-stat');card.append(node('span',item[0]+' · '+(matched?'Matched':'Difference')),node('b',matched?'Reconciled':money(difference,currency)));card.title='Dashboard: '+money(item[1],currency)+' · Ledger: '+money(item[2],currency);reconciliation.append(card)});
     const overall=node('div',undefined,'company-stat');overall.append(node('span','Overall reconciliation'),node('b',allMatched?'All control balances matched':'Review differences'));reconciliation.append(overall);
