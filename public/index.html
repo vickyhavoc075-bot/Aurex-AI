@@ -588,6 +588,11 @@ if(type==='paid'||type==='tax-paid'){
 }
 if(type==='asset-buy'&&S.cash<amount){$('tx-status').textContent='Insufficient recorded cash for this asset purchase. Nothing was saved.';return}
 if(type==='refund-in'&&!$('tx-refund-account').value){$('tx-status').textContent='Choose the original account being refunded. Nothing was saved.';return}
+if(type==='refund-in'){
+ var originalBills=(S.transactions||[]).filter(function(x){return x.type==='purchase'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&reference&&String(x.reference||'').toLowerCase()===reference.toLowerCase()});
+ var alreadyRefunded=(S.transactions||[]).filter(function(x){return x.type==='refund-in'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.reference||'').toLowerCase()===reference.toLowerCase()}).reduce(function(n,x){return n+Number(x.amount||0)},0);
+ if(originalBills.length!==1||amount+alreadyRefunded>Number(originalBills[0]?.amount||0)+0.005){$('tx-status').textContent='A supplier refund must match one original supplier bill reference and cannot exceed its remaining refundable amount. Nothing was saved.';return}
+}
 if(type==='asset-sale'&&(!Number.isFinite(Number($('tx-asset-cost').value))||Number($('tx-asset-cost').value)<=0||Number($('tx-asset-dep').value)<0||Number($('tx-asset-dep').value)>Number($('tx-asset-cost').value))){$('tx-status').textContent='Enter a valid original asset cost and accumulated depreciation. Nothing was saved.';return}
 if(type==='transfer'&&(!$('tx-transfer-from').value||!$('tx-transfer-to').value||$('tx-transfer-from').value===$('tx-transfer-to').value)){$('tx-status').textContent='Choose two different cash or bank accounts. Nothing was saved.';return}
 if(type==='adjustment'&&(!$('tx-adjustment-account').value||!$('tx-adjustment-direction').value||$('tx-adjustment-reason').value.trim().length<5)){$('tx-status').textContent='Choose the adjustment account and direction, and provide a reason of at least 5 characters. Nothing was saved.';return}
@@ -602,7 +607,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
  saveSource.then(async function(docId){
   if(file){entry.attachmentId=docId}
   try{
-   var ledgerResponse=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:{id:entry.id,type:entry.type,party:entry.party,amount:entry.amount,taxAmount:entry.taxAmount,purchaseAccountCode:entry.purchaseAccountCode,taxTreatment:entry.taxTreatment,date:date,currency:currentCurrency(),status:entry.status,reference:entry.reference}})});
+   var ledgerResponse=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:{id:entry.id,type:entry.type,party:entry.party,amount:entry.amount,taxAmount:entry.taxAmount,purchaseAccountCode:entry.purchaseAccountCode,taxTreatment:entry.taxTreatment,refundAccountCode:$('tx-refund-account').value,assetCost:Number($('tx-asset-cost').value||0),accumulatedDepreciation:Number($('tx-asset-dep').value||0),fromAccountCode:$('tx-transfer-from').value,toAccountCode:$('tx-transfer-to').value,adjustmentAccountCode:$('tx-adjustment-account').value,adjustmentDirection:$('tx-adjustment-direction').value,adjustmentReason:$('tx-adjustment-reason').value,date:date,currency:currentCurrency(),status:entry.status,reference:entry.reference}})});
    var ledgerResult=await ledgerResponse.json();
    if(!ledgerResponse.ok)throw new Error(ledgerResult.error||'Ledger posting failed.');
    entry.journalId=ledgerResult.journalId;
