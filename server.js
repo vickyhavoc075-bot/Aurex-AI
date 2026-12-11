@@ -294,9 +294,10 @@ app.post('/api/documents/extract', documentLimiter, async (req,res) => {
     const isPdf = mimeType === 'application/pdf';
     const dataUrl = `data:${mimeType};base64,${dataBase64}`;
     const content = isPdf
-      ? [{type:'input_file',filename:String(fileName||'document.pdf').slice(0,180),file_data:dataUrl,detail:'low'}]
+      ? [{type:'input_file',filename:String(fileName||'document.pdf').slice(0,180),file_data:dataUrl}]
       : [{type:'input_image',image_url:dataUrl,detail:'low'}];
-    const model = process.env.OPENAI_DOCUMENT_MODEL || 'gpt-4.1-nano';
+    const configuredModel = String(process.env.OPENAI_DOCUMENT_MODEL || '').trim();
+    const model = configuredModel || 'gpt-4.1-nano';
     const response = await openai.responses.create({
       model,
       instructions: `Extract business-document fields accurately. Never guess. Return only a JSON object with this shape: {"document_type":"sales_invoice|supplier_bill|receipt|bank_statement|tax_document|purchase_order|credit_note|other","party_name":string|null,"document_number":string|null,"document_date":"YYYY-MM-DD"|null,"due_date":"YYYY-MM-DD"|null,"currency":string|null,"subtotal":number|null,"tax_amount":number|null,"total_amount":number|null,"amount_paid":number|null,"balance_due":number|null,"payment_status":"paid|unpaid|part_paid|unknown","line_items":[{"description":string,"quantity":number|null,"unit_price":number|null,"amount":number|null}],"tax_ids":string[],"notes":string[],"confidence":"high|medium|low","needs_review":string[]}. Use numbers without currency symbols. Use ISO dates only when clear. Missing or uncertain values must be null and explained in needs_review. Do not infer payment status.`,
