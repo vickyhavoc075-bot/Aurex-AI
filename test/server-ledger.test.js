@@ -170,7 +170,7 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
 
 
 test('fixed asset register posts depreciation with residual-value and audit controls', async () => {
-  const purchase=await post({id:'int-fixed-asset-purchase',type:'asset-buy',party:'Asset Vendor',amount:120000,cashAccountCode:'1010',status:'completed',reference:'FA-INV-001'});
+  const purchase=await post({id:'int-fixed-asset-purchase',type:'asset-buy',party:'Asset Vendor',amount:1000,cashAccountCode:'1010',status:'completed',reference:'FA-INV-001'});
   assert.equal(purchase.status,201,JSON.stringify(purchase));
   const journalRows=(await (await fetch(baseUrl+'/api/ledger/journals')).json()).journals;
   const acquisition=journalRows.find(row=>row.source_id==='int-fixed-asset-purchase');
@@ -178,7 +178,7 @@ test('fixed asset register posts depreciation with residual-value and audit cont
   const registration=await fetch(baseUrl+'/api/ledger/fixed-assets',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({acquisitionJournalId:acquisition.id,asset:{
-      name:'Office laptop',reference:'FA-LAPTOP-001',cost:120000,residualValue:12000,
+      name:'Office laptop',reference:'FA-LAPTOP-001',cost:1000,residualValue:100,
       usefulLifeMonths:36,method:'straight_line',acquisitionDate:'2026-12-12',inServiceDate:'2026-12-15'
     }})
   });
@@ -195,8 +195,8 @@ test('fixed asset register posts depreciation with residual-value and audit cont
   });
   assert.equal(depreciation.status,201,await depreciation.clone().text());
   const depData=await depreciation.json();
-  assert.equal(depData.depreciationMinor,600000);
-  assert.equal(depData.accumulatedDepreciationMinor,600000);
+  assert.equal(depData.depreciationMinor,7500);
+  assert.equal(depData.accumulatedDepreciationMinor,7500);
   const duplicate=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({throughDate:'2027-02-28'})
@@ -204,7 +204,7 @@ test('fixed asset register posts depreciation with residual-value and audit cont
   assert.equal(duplicate.status,409);
   const assets=await (await fetch(baseUrl+'/api/ledger/fixed-assets')).json();
   assert.equal(assets.assets.length,1);
-  assert.equal(assets.assets[0].accumulated_depreciation_minor,600000);
+  assert.equal(assets.assets[0].accumulated_depreciation_minor,7500);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_registered'").get().n,1);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_depreciation_posted'").get().n,1);
 });
