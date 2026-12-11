@@ -315,7 +315,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const cashOutTypes = ['supplier_payment','tax_payment','loan_repayment','fixed_asset_purchase','investment_purchase'];
     const needsSourceBalance = cashOutTypes.includes(journal.sourceType) || journal.sourceType === 'cash_transfer' || (journal.sourceType === 'cash_balance_adjustment' && transaction.adjustmentDirection === 'decrease');
     if (needsSourceBalance) {
-      const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : '1000';
+      const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : String(transaction.cashAccountCode || '1000');
       const available = db.prepare('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,sourceAccount)?.balance_minor || 0;
       if (available < journal.totalDebitMinor) return res.status(409).json({error:'The selected cash or bank account does not have sufficient posted ledger balance. Record and reconcile its opening balance or incoming funds first.'});
     }
