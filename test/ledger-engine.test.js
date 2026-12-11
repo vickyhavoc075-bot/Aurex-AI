@@ -197,3 +197,12 @@ test('splits loan repayment between principal liability and interest expense', (
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2300',20000,0],['5500',5000,0],['1000',0,25000]]);
   assert.throws(()=>buildTransactionJournal({id:'tx-loan-interest-invalid',type:'loan-out',party:'Bank',amount:250,interestAmount:250,date:'2026-12-12',status:'completed'},'INR'),/interest must be less than/i);
 });
+
+
+test('posts receipts and payments to the selected cash or bank account', () => {
+  const receipt=buildTransactionJournal({id:'tx-bank-receipt',type:'received',party:'Customer Bank',amount:100,date:'2026-12-12',status:'completed',cashAccountCode:'1010'},'INR');
+  const payment=buildTransactionJournal({id:'tx-cash-payment',type:'paid',party:'Supplier Cash',amount:50,date:'2026-12-12',status:'completed',cashAccountCode:'1020'},'INR');
+  assert.equal(receipt.lines[0].accountCode,'1010');
+  assert.equal(payment.lines[1].accountCode,'1020');
+  assert.throws(()=>buildTransactionJournal({id:'tx-invalid-cash',type:'income',party:'Other',amount:50,date:'2026-12-12',status:'completed',cashAccountCode:'9999'},'INR'),/valid cash or bank account/i);
+});
