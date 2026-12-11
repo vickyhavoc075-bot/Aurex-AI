@@ -312,13 +312,23 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
-    const cashOutTypes = ['supplier_payment','tax_payment','tds_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
+    const cashOutTypes = ['supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
     const needsSourceBalance = cashOutTypes.includes(journal.sourceType) || journal.sourceType === 'cash_transfer' || (journal.sourceType === 'cash_balance_adjustment' && transaction.adjustmentDirection === 'decrease');
     if (needsSourceBalance) {
       const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : String(transaction.cashAccountCode || '1000');
       const cashRequiredMinor = journal.lines.filter(line => line.accountCode === sourceAccount).reduce((sum,line) => sum + line.creditMinor,0);
       const available = db.prepare('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,sourceAccount)?.balance_minor || 0;
       if (available < cashRequiredMinor) return res.status(409).json({error:'The selected cash or bank account does not have sufficient posted ledger balance for the net cash payment. Record and reconcile its opening balance or incoming funds first.'});
+    }
+    if (journal.sourceType === 'gst_payment') {
+      const outputLine = journal.lines.find(line => ['2110','2120','2130','2140'].includes(line.accountCode) && line.debitMinor > 0);
+      const inputLine = journal.lines.find(line => ['1400','1410','1420','1430','1440'].includes(line.accountCode) && line.creditMinor > 0);
+      const outputAvailable = outputLine ? (db.prepare('SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,outputLine.accountCode)?.balance_minor || 0) : 0;
+      if (!outputLine || outputAvailable < outputLine.debitMinor) return res.status(409).json({error:'The GST settlement exceeds the recorded balance in the selected output GST liability account.'});
+      if (inputLine) {
+        const inputAvailable = db.prepare('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,inputLine.accountCode)?.balance_minor || 0;
+        if (inputAvailable < inputLine.creditMinor) return res.status(409).json({error:'The GST input tax credit applied exceeds the available balance in the selected input GST account.'});
+      }
     }
     if (journal.sourceType === 'tds_payment') {
       const tdsRequired = journal.lines.filter(line => line.accountCode === '2150').reduce((sum,line) => sum + line.debitMinor,0);
