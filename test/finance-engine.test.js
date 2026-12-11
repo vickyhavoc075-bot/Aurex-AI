@@ -139,6 +139,7 @@ test('forecast uses the currency minor-unit precision without floating point dri
 
 test('cleanSnapshot rejects unsupported forecast horizons and malformed recurring flows', () => {
   assert.throws(()=>cleanSnapshot({...baseSnapshot,forecastDays:366}),/1 to 365/i);
+  assert.throws(()=>cleanSnapshot({...baseSnapshot,forecastDays:0}),/1 to 365/i);
   assert.throws(()=>cleanSnapshot({...baseSnapshot,assumptions:{recurringFlows:[{direction:'inflow',amount:100,startDate:'2026-12-01',intervalDays:10}]}}),/interval/i);
   assert.throws(()=>cleanSnapshot({...baseSnapshot,assumptions:{recurringFlows:[{direction:'unknown',amount:100,startDate:'2026-12-01',intervalDays:7}]}}),/direction/i);
 });
