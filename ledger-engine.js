@@ -83,7 +83,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '3200', name: 'Investor capital', type: 'equity', normalBalance: 'credit' },
   { code: '3100', name: 'Retained earnings', type: 'equity', normalBalance: 'credit' },
   { code: '4000', name: 'Sales revenue', type: 'income', normalBalance: 'credit' },
-  { code: '4050', name: 'Sales returns and allowances', type: 'contra_income', normalBalance: 'debit' },
+  { code: '4050', name: 'Sales returns and allowances', type: 'income', normalBalance: 'debit' }, // Debit normal balance identifies this as a contra-revenue account.
   { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },
   { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
   { code: '5000', name: 'Cost of goods sold', type: 'expense', normalBalance: 'debit' },
