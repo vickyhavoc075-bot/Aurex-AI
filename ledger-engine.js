@@ -199,6 +199,11 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     lines = [{accountCode:gstOutputAccountCode,debit:normalizedGross}];
     if (gstCreditMinor > 0) lines.push({accountCode:gstInputAccountCode,credit:gstCreditMinor/scale});
     if (grossMinor-gstCreditMinor > 0) lines.push({accountCode:cashAccountCode,credit:(grossMinor-gstCreditMinor)/scale});
+  } else if (type === 'supplier-advance') {
+    sourceType = 'supplier_advance';
+    description = 'Supplier advance paid · ' + party + (reference ? ' · ' + reference : '');
+    if (!reference) throw new Error('A unique supplier advance reference is required.');
+    lines = [{accountCode:'1300',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
   } else if (type === 'advance') {
     sourceType = 'customer_advance';
     description = 'Customer advance · ' + party + (reference ? ' · ' + reference : '');
