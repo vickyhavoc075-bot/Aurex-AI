@@ -43,6 +43,8 @@ The current preview still uses a demo company identity for ledger API routes and
 
 ## Finance prototype scope
 
+The preview includes configurable recurring forecast assumptions (7, 14, 30, 90 or 365-day intervals) and a shared HTTP Basic Access gate when both access environment variables are configured.
+
 - Double-entry journal validation and duplicate invoice-reference checks.
 - Customer invoices and supplier bills remain outstanding until separately settled.
 - Receipts and supplier/tax payments require matching open items.
