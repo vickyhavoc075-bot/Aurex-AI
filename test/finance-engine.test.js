@@ -22,7 +22,7 @@ test('cleanSnapshot rejects missing snapshots', () => {
 test('cleanSnapshot rejects negative receivable amounts', () => {
   assert.throws(() => cleanSnapshot({
     ...baseSnapshot,
-    receivables: [{ amount: -1 }]
+    receivables: [{ amount: -1, dueInDays: 1 }]
   }), /greater than zero/i);
 });
 
