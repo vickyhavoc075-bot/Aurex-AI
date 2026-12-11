@@ -65,6 +65,7 @@ tr.chg td{animation:flash 1.6s ease-out}
 main{position:relative;z-index:1}
 .kpi,.card{background:color-mix(in srgb,var(--surface) 78%,transparent)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.client-link{color:#2563eb;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -249,9 +250,9 @@ function render(){
     (i.act?'<button class="btn" onclick="__act(\''+i.act+'\','+(i.idle||0)+')">'+i.label+'</button>':'')+'</div>'}).join('');
   setHTML('ins',_ih,a.ins.map(function(i){return i.h}).join('|'));
   $('recv').innerHTML='<tr><th>Customer</th><th class="n">Amount</th><th class="n">Due</th><th class="n">Expected</th></tr>'+
-    S.recv.map(function(r){return'<tr><td>'+r.who+'</td><td class="n">'+money(r.amt)+'</td><td class="n">'+dstr(r.due)+'</td><td class="n">'+dstr(recvDay(r))+'</td></tr>'}).join('');
+    S.recv.map(function(r){return'<tr><td><a href="#" class="client-link" data-client="'+r.who+'">'+r.who+'</a></td><td class="n">'+money(r.amt)+'</td><td class="n">'+dstr(r.due)+'</td><td class="n">'+dstr(recvDay(r))+'</td></tr>'}).join('');
   $('pay').innerHTML='<tr><th>Supplier</th><th class="n">Amount</th><th class="n">Due</th><th class="n">Pays on</th></tr>'+
-    S.pay.map(function(p){return'<tr><td>'+p.who+'</td><td class="n">'+money(p.amt)+'</td><td class="n">'+dstr(p.due)+'</td><td class="n">'+dstr(payDay(p))+'</td></tr>'}).join('');
+    S.pay.map(function(p){return'<tr><td><a href="#" class="client-link" data-client="'+p.who+'">'+p.who+'</a></td><td class="n">'+money(p.amt)+'</td><td class="n">'+dstr(p.due)+'</td><td class="n">'+dstr(payDay(p))+'</td></tr>'}).join('');
   $('log').innerHTML=S.log.length?S.log.map(function(l){return'<li>'+l+'</li>'}).join(''):'<li>No actions yet. Approve an insight above to see the forecast change.</li>';
   $('speedv').textContent=S.speed;$('bufv').textContent=money(S.buffer);
   $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);
@@ -259,6 +260,7 @@ function render(){
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
 $('reset').addEventListener('click',function(){S=fresh();render()});
+document.addEventListener('click',function(e){var a=e.target.closest('[data-client]');if(!a)return;e.preventDefault();var n=a.getAttribute('data-client'),r=S.recv.find(function(x){return x.who===n}),p=S.pay.find(function(x){return x.who===n}),v=r||p;if(!v)return;var panel=document.getElementById('client-panel');if(!panel){panel=document.createElement('section');panel.id='client-panel';panel.className='card';document.querySelector('main').insertBefore(panel,document.getElementById('kpis'));}panel.hidden=false;panel.innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><div class="sub">CLIENT WORKSPACE · SAMPLE DATA</div><h2>'+n+'</h2></div><button class="btn ghost" id="client-back">Back to dashboard</button></div><div class="kpis"><div class="kpi"><span>Open amount</span><b>'+money(v.amt)+'</b></div><div class="kpi"><span>Due date offset</span><b>'+v.due+' days</b></div><div class="kpi"><span>Account type</span><b>'+(r?'Customer':'Supplier')+'</b></div></div><p class="sub">This workspace currently shows sample receivable/payable data. Invoice documents, communications and connected account history are not yet implemented.</p>';panel.scrollIntoView({behavior:'smooth'});document.getElementById('client-back').onclick=function(){panel.hidden=true;};});
 $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChild;if(!s||!CUR)return;var r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*CUR.W;HOV=Math.max(0,Math.min(DAYS,Math.round((vx-CUR.L)/(CUR.W-CUR.L-CUR.R)*DAYS)));chart(CUR.f)});
 $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
 document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
