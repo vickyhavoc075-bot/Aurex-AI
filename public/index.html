@@ -131,7 +131,7 @@ main{position:relative;z-index:1}
   <h2>Invoices, payments & tax transactions</h2>
   <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
   <form id="transaction-form" class="settings-grid">
-    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option></select></label>
+    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option><option value="asset">Asset purchase / sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Approved adjustment</option></select></label>
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
     <label>Due in (days)<input id="tx-due" type="number" min="0" max="365" step="1" value="14"></label>
@@ -309,7 +309,8 @@ function txCategory(type){
  if(type==='tax'||type==='tax-paid')return'tax';
  if(type==='paid'||type==='purchase')return'paid';
  if(type==='investor'||type==='capital'||type==='loan-in'||type==='loan-out')return'capital';
- if(type==='asset'||type==='investment'||type==='transfer'||type==='adjustment')return type==='transfer'?'transfers':'assets';
+ if(type==='asset'||type==='investment')return'assets';
+  if(type==='transfer'||type==='adjustment')return'transfers';
  return'received';
 }
 function renderTransactionTabs(){
@@ -329,33 +330,38 @@ function renderTransactionTabs(){
 document.addEventListener('click',function(e){var b=e.target.closest('[data-tx-tab]');if(!b)return;document.querySelectorAll('[data-tx-tab]').forEach(function(x){x.classList.toggle('active',x===b)});renderTransactionTabs()});
 function recordTransaction(e){
  e.preventDefault();
- var type=$('tx-type').value,party=$('tx-party').value.trim(),amount=Number($('tx-amount').value),due=Number($('tx-due').value),expected=Number($('tx-expected').value),file=$('tx-file').files[0],date=$('tx-date').value;
- if(!party||!Number.isFinite(amount)||amount<=0||amount>1e12||!date||!Number.isInteger(due)||!Number.isInteger(expected)||due<0||expected<0||due>365||expected>365){$('tx-status').textContent='Check the name, amount, date and day values. No transaction was recorded.';return}
- var id='tx-'+Date.now(),entry={id:id,type:type,category:txCategory(type),party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:$('tx-reference').value.trim(),status:$('tx-status-type').value,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='received'?'Customer payment received':'Payment made'};
- var incoming=['received','advance','investor','capital','loan-in','income','refund-in'].indexOf(type)>=0;
- if(type==='sales'){S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});}
- else if(type==='purchase'||type==='tax'){S.pay.push({id:id,who:party,amt:entry.amount,due:due,early:Math.max(0,due-expected)});}
- else if(type==='received'&&entry.status!=='pending'){
-   var idx=S.recv.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
-   if(idx<0){$('tx-status').textContent='No matching open receivable with sufficient balance was found. Create the sales invoice first; nothing changed.';return}
-   S.recv[idx].amt=Math.round((S.recv[idx].amt-entry.amount)*100)/100;if(S.recv[idx].amt===0)S.recv.splice(idx,1);
+ var type=$('tx-type').value,party=$('tx-party').value.trim(),amount=Number($('tx-amount').value),due=Number($('tx-due').value),expected=Number($('tx-expected').value),file=$('tx-file').files[0],date=$('tx-date').value,reference=$('tx-reference').value.trim(),status=$('tx-status-type').value;
+ if(!party||!Number.isFinite(amount)||amount<=0||amount>1e12||!date||!Number.isInteger(due)||!Number.isInteger(expected)||due<0||expected<0||due>365||expected>365){$('tx-status').textContent='Check the name, amount, date and day values. Nothing was recorded.';return}
+ if(file&&file.size>15*1024*1024){$('tx-status').textContent='File is larger than 15 MB. Choose a smaller source document.';return}
+ var duplicate=(S.transactions||[]).some(function(x){return reference&&x.reference&&x.reference.toLowerCase()===reference.toLowerCase()&&Math.abs(Number(x.amount)-amount)<0.005&&String(x.party||'').toLowerCase()===party.toLowerCase()});
+ if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Check the existing record; nothing was changed.';return}
+ var category=txCategory(type),categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
+ var review='Please verify before AUREX updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nAmount: '+amount.toFixed(2)+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
+ if(!window.confirm(review)){$('tx-status').textContent='Not confirmed. No financial figures or records were changed.';return}
+ var id='tx-'+Date.now(),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset'?'Asset purchase / sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
+ var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in'].indexOf(type)>=0;
+ if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});
+ else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,amt:entry.amount,due:due,early:Math.max(0,due-expected)});
+ else if(type==='received'&&completed){
+  var idx=S.recv.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
+  if(idx<0){$('tx-status').textContent='No matching open receivable with sufficient balance was found. Nothing was changed.';return}
+  S.recv[idx].amt=Math.round((S.recv[idx].amt-entry.amount)*100)/100;if(S.recv[idx].amt===0)S.recv.splice(idx,1);
+ }else if((type==='paid'||type==='tax-paid'||type==='loan-out')&&completed){
+  if(type==='loan-out'){if(S.cash<entry.amount){$('tx-status').textContent='Insufficient recorded cash. Nothing was changed.';return}}
+  else{var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});if(idx2<0){$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. Nothing was changed.';return}S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1)}
  }
- else if((type==='paid'||type==='tax-paid'||type==='loan-out')&&entry.status!=='pending'){
-   if(type==='loan-out'){if(S.cash<entry.amount){$('tx-status').textContent='Insufficient recorded cash. Nothing changed.';return}}
-   else {var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});if(idx2<0){$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. Record it first; nothing changed.';return}S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1)}
- }
- else if(type==='loan-in'||type==='loan-out'||type==='investor'||type==='capital'){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate});}
- if(entry.status!=='pending'&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
- if(entry.status!=='pending'&&(type==='paid'||type==='tax-paid'||type==='loan-out'))S.cash=Math.round((S.cash-entry.amount)*100)/100;
- if(type==='advance'&&entry.status!=='pending'){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate});}
+ if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate})}
+ if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
+ if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'))S.cash=Math.round((S.cash-entry.amount)*100)/100;
+ if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
  S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
- var finish=function(){render();$('tx-status').textContent='Recorded under '+entry.category+'. Dashboard and transaction history refreshed.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value=''};
- if(file){addCompanyDoc('AUREX Demo Company',file,'transaction-files').then(function(docId){entry.attachmentId=docId;persistDemoState();finish()}).catch(function(){finish();$('tx-status').textContent='Transaction recorded, but its supporting file could not be saved. Please upload it again.'})}else finish();
+ var finish=function(){render();$('tx-status').textContent='Confirmed and recorded under '+categoryName+'. The source document is linked to this record.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value=''};
+ if(file){addCompanyDoc('AUREX Demo Company',file,'transaction-files').then(function(docId){entry.attachmentId=docId;persistDemoState();finish()}).catch(function(){S.transactions=S.transactions.filter(function(x){return x.id!==id});$('tx-status').textContent='The source document could not be saved. The transaction was not recorded. Try again.';persistDemoState();render()})}else finish();
 }
 $('transaction-form').addEventListener('submit',recordTransaction);
 $('tx-date').value=new Date().toISOString().slice(0,10);
 $('tx-type').addEventListener('change',function(){
- var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out';
+ var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out'||t==='transfer'||t==='adjustment';
  $('tx-due').disabled=paid;$('tx-expected').disabled=paid;
  $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';
 });
