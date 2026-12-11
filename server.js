@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS journal_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_journal_company_date ON journal_entries(company_id,entry_date);
 CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(company_id,account_code);
+CREATE TABLE IF NOT EXISTS ledger_references (
+ company_id TEXT NOT NULL, source_type TEXT NOT NULL, party_key TEXT NOT NULL,
+ external_reference TEXT NOT NULL, journal_entry_id TEXT NOT NULL,
+ PRIMARY KEY(company_id,source_type,party_key,external_reference),
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
 `);
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'INR');
@@ -196,6 +202,11 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
+    if (journal.externalReference && ['customer_invoice','supplier_bill'].includes(journal.sourceType)) {
+      const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
+        .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
+      if (duplicateReference) return res.status(409).json({error:'An invoice or supplier bill with this reference is already recorded for this party.',journalId:duplicateReference.journal_entry_id});
+    }
     const existing = db.prepare('SELECT id,entry_date,currency,source_type,source_id,total_debit_minor FROM journal_entries WHERE company_id=? AND source_type=? AND source_id=?')
       .get(companyId,journal.sourceType,journal.sourceId);
     if (existing) return res.status(409).json({error:'This transaction has already been posted to the ledger.',journalId:existing.id});
@@ -208,6 +219,10 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       VALUES(?,?,?,?,?,?,?)`);
     const post = db.transaction(() => {
       insertEntry.run(journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor);
+      if (journal.externalReference && ['customer_invoice','supplier_bill'].includes(journal.sourceType)) {
+        db.prepare('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id) VALUES(?,?,?,?,?)')
+          .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId);
+      }
       journal.lines.forEach((line,index) => insertLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
     });
     post();
