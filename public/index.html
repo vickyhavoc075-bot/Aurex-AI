@@ -993,11 +993,11 @@ function reportRows(type){
 }
 
 function reportCsv(rows,filters){
- if(!rows.length)return 'No records available\\r\\n';
+ if(!rows.length)return 'No records available\r\n';
  var keys=[];rows.forEach(function(row){Object.keys(row).forEach(function(k){if(keys.indexOf(k)<0)keys.push(k)})});
- var cell=function(v){var x=v==null?'':typeof v==='object'?JSON.stringify(v):String(v);if(/^[=+@\\-\\t\\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
- var meta=filters?['Report filters','Company: '+(filters.company||'all'),'From: '+(filters.from||'Not set'),'To: '+(filters.to||'Not set')].map(cell).join(',')+'\\r\\n':'';
- return meta+keys.map(cell).join(',')+'\\r\\n'+rows.map(function(row){return keys.map(function(k){return cell(row[k])}).join(',')}).join('\\r\\n')+'\\r\\n';
+ var cell=function(v){var x=v==null?'':typeof v==='object'?JSON.stringify(v):String(v);if(/^[=+@\-\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};
+ var meta=filters?['Report filters','Company: '+(filters.company||'all'),'From: '+(filters.from||'Not set'),'To: '+(filters.to||'Not set')].map(cell).join(',')+'\r\n':'';
+ return meta+keys.map(cell).join(',')+'\r\n'+rows.map(function(row){return keys.map(function(k){return cell(row[k])}).join(',')}).join('\r\n')+'\r\n';
 }
 function reportDownload(name,content,mime,extension){
  var blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
