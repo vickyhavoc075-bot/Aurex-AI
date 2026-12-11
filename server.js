@@ -275,17 +275,15 @@ app.get('/api/health', (_req,res) => res.json({
 
 const documentLimiter = rateLimit({windowMs:60_000,limit:8,standardHeaders:true,legacyHeaders:false});
 app.post('/api/documents/extract', documentLimiter, async (req,res) => {
+  const startedAt = Date.now();
   try {
-    if (!openai) return res.status(503).json({error:'Document extraction is not configured. Add OPENAI_API_KEY on the server.'});
+    if (!openai) return res.status(503).json({error:'Document reading is not configured on this preview. The server is missing OPENAI_API_KEY.'});
     const {fileName,mimeType,dataBase64} = req.body || {};
     const allowed = new Set(['application/pdf','image/jpeg','image/png','image/webp']);
     if (!allowed.has(mimeType)) return res.status(415).json({error:'Supported files: PDF, JPG, PNG and WEBP.'});
-    if (typeof dataBase64 !== 'string' || !dataBase64 || dataBase64.length > 20*1024*1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) {
-      return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
-    }
+    if (typeof dataBase64 !== 'string' || !dataBase64 || dataBase64.length > 20*1024*1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
     const bytes = Buffer.from(dataBase64,'base64');
     if (!bytes.length || bytes.length > 15*1024*1024) return res.status(413).json({error:'File must be 15 MB or smaller.'});
-    // Do not trust the browser-supplied MIME type; verify the file signature.
     const signatures = {
       'application/pdf': bytes.subarray(0,5).toString('ascii') === '%PDF-',
       'image/jpeg': bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
@@ -296,25 +294,37 @@ app.post('/api/documents/extract', documentLimiter, async (req,res) => {
     const isPdf = mimeType === 'application/pdf';
     const dataUrl = `data:${mimeType};base64,${dataBase64}`;
     const content = isPdf
-      ? [{type:'input_file',filename:String(fileName||'document.pdf').slice(0,180),file_data:dataUrl}]
-      : [{type:'input_image',image_url:dataUrl,detail:'high'}];
+      ? [{type:'input_file',filename:String(fileName||'document.pdf').slice(0,180),file_data:dataUrl,detail:'low'}]
+      : [{type:'input_image',image_url:dataUrl,detail:'low'}];
+    const model = process.env.OPENAI_DOCUMENT_MODEL || 'gpt-4.1-nano';
     const response = await openai.responses.create({
-      model: process.env.OPENAI_DOCUMENT_MODEL || 'gpt-4.1-mini',
-      instructions: `You extract information from business documents. Read the supplied document carefully. Never guess or invent missing values. Return only valid JSON with this exact shape: {"document_type":"sales_invoice|supplier_bill|receipt|bank_statement|tax_document|purchase_order|credit_note|other","party_name":string|null,"document_number":string|null,"document_date":"YYYY-MM-DD"|null,"due_date":"YYYY-MM-DD"|null,"currency":string|null,"subtotal":number|null,"tax_amount":number|null,"total_amount":number|null,"amount_paid":number|null,"balance_due":number|null,"payment_status":"paid|unpaid|part_paid|unknown","line_items":[{"description":string,"quantity":number|null,"unit_price":number|null,"amount":number|null}],"tax_ids":[string],"notes":string[],"confidence":"high|medium|low","needs_review":string[]}. Use numeric values without currency symbols. Dates must be ISO format only when clearly readable. If a value is absent or uncertain, use null and explain in needs_review. Do not assume an invoice is paid unless the document explicitly indicates payment.`,
-      input:[{role:'user',content:[{type:'input_text',text:'Extract the document fields for review. Source filename: '+String(fileName||'uploaded document').slice(0,180)},...content]}],
+      model,
+      instructions: `Extract business-document fields accurately. Never guess. Return only a JSON object with this shape: {"document_type":"sales_invoice|supplier_bill|receipt|bank_statement|tax_document|purchase_order|credit_note|other","party_name":string|null,"document_number":string|null,"document_date":"YYYY-MM-DD"|null,"due_date":"YYYY-MM-DD"|null,"currency":string|null,"subtotal":number|null,"tax_amount":number|null,"total_amount":number|null,"amount_paid":number|null,"balance_due":number|null,"payment_status":"paid|unpaid|part_paid|unknown","line_items":[{"description":string,"quantity":number|null,"unit_price":number|null,"amount":number|null}],"tax_ids":string[],"notes":string[],"confidence":"high|medium|low","needs_review":string[]}. Use numbers without currency symbols. Use ISO dates only when clear. Missing or uncertain values must be null and explained in needs_review. Do not infer payment status.`,
+      input:[{role:'user',content:[{type:'input_text',text:'Read this business document and extract its key fields for user review. Filename: '+String(fileName||'uploaded document').slice(0,180)},...content]}],
+      text:{format:{type:'json_object'}},
+      max_output_tokens:1400,
       store:false
-    });
+    },{timeout:35000,maxRetries:0});
     const raw=(response.output_text||'').trim();
     let extracted;
-    try { extracted=JSON.parse(raw); } catch { throw new Error('The document reader returned an invalid extraction. Please retry or enter the details manually.'); }
-    if (!extracted || typeof extracted !== 'object' || !Array.isArray(extracted.line_items) || !Array.isArray(extracted.needs_review)) throw new Error('The extracted result was incomplete. Please retry.');
-    res.json({extracted,model:process.env.OPENAI_DOCUMENT_MODEL||'gpt-4.1-mini'});
+    try { extracted=JSON.parse(raw); } catch { throw new Error('The document reader returned an invalid result. Try a clearer scan or a smaller PDF.'); }
+    if (!extracted || typeof extracted !== 'object' || !Array.isArray(extracted.line_items) || !Array.isArray(extracted.needs_review)) throw new Error('The extracted result was incomplete. Try a clearer scan.');
+    console.info('AUREX document extraction completed:',{model,durationMs:Date.now()-startedAt,mimeType,bytes:bytes.length});
+    res.json({extracted,model,durationMs:Date.now()-startedAt});
   } catch(err) {
-    console.error('AUREX document extraction error:',err?.message||err);
-    res.status(500).json({error:err?.message==='The document reader returned an invalid extraction. Please retry or enter the details manually.'?err.message:'AUREX could not read this document. Check the file and server configuration, then retry.'});
+    const status = Number(err?.status || err?.statusCode || 0);
+    const code = String(err?.code || '');
+    const requestId = err?.request_id || err?.headers?.['x-request-id'] || null;
+    console.error('AUREX document extraction failed:',{status,code,message:err?.message||String(err),requestId,durationMs:Date.now()-startedAt});
+    if (err?.message?.startsWith('The document reader returned')) return res.status(422).json({error:err.message});
+    if (code==='ETIMEDOUT' || code==='ECONNABORTED' || /timed out/i.test(err?.message||'')) return res.status(504).json({error:'Document reading timed out after 35 seconds. Try a smaller file or a clearer, lower-page-count PDF.'});
+    if (status===401 || status===403) return res.status(503).json({error:'The document-reading API key is invalid or does not have permission. Check OPENAI_API_KEY on the preview server.'});
+    if (status===429) return res.status(503).json({error:'The document-reading service is busy or its API quota is unavailable. Check API billing/limits and retry shortly.'});
+    if (status===400 || status===404) return res.status(422).json({error:'The document-reading model rejected this file or model setting. Check OPENAI_DOCUMENT_MODEL; use gpt-4.1-nano or leave it unset.'});
+    if (status>=500) return res.status(502).json({error:'The document-reading service is temporarily unavailable. Please retry shortly.'});
+    res.status(500).json({error:'AUREX could not read this file. Check the preview server logs for the extraction error and request ID.'});
   }
 });
-
 app.post('/api/ai/ask', aiLimiter, async (req,res) => {
   try {
     if (!openai) return res.status(503).json({error:'AI is not configured. Add OPENAI_API_KEY to your .env file and restart AUREX.'});
