@@ -218,6 +218,26 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
   }
 });
 
+app.get('/api/ledger/trial-balance', (_req,res) => {
+  try {
+    const rows = db.prepare(`SELECT a.code,a.name,a.account_type,a.normal_balance,
+      COALESCE(SUM(l.debit_minor),0) AS debit_minor,
+      COALESCE(SUM(l.credit_minor),0) AS credit_minor
+      FROM ledger_accounts a
+      LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
+      WHERE a.company_id=? AND a.is_active=1
+      GROUP BY a.code,a.name,a.account_type,a.normal_balance
+      ORDER BY a.code`).all('demo-company');
+    const totalDebits = rows.reduce((sum,row)=>sum+row.debit_minor,0);
+    const totalCredits = rows.reduce((sum,row)=>sum+row.credit_minor,0);
+    res.json({currency:db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company')?.base_currency||'INR',
+      balanced:totalDebits===totalCredits,totalDebits,totalCredits,
+      accounts:rows.map(row=>({...row,net_minor:row.debit_minor-row.credit_minor}))});
+  } catch (err) {
+    res.status(500).json({error:'Trial balance could not be loaded.'});
+  }
+});
+
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
