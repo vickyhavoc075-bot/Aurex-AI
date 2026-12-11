@@ -749,7 +749,8 @@ function showClientDirectory(){
 }
 $('clients-open').addEventListener('click',showClientDirectory);
 function returnToAurexHome(){
- document.querySelectorAll("main>section").forEach(function(el){el.hidden=el.id!=="kpis";});
+ var panels=["account-users-panel","account-password-panel","reports-panel","client-directory","support-panel","settings-panel","company-panel"];
+ document.querySelectorAll("main>section").forEach(function(el){el.hidden=panels.indexOf(el.id)!==-1;});
  document.querySelectorAll("main>div.grid").forEach(function(el){el.hidden=false;});
  var homeLink=$("aurex-home-link");if(homeLink)homeLink.blur();
  window.scrollTo({top:0,behavior:"smooth"});
