@@ -246,6 +246,18 @@ body.demo-locked main{display:none}
   <div class="sub" id="tx-status" role="status"></div>
   <div class="sub">Choose a section to open its own transaction records. The count on each card updates as entries are added.</div><button class="btn ghost tx-all-button active" type="button" id="tx-show-all" data-tx-tab="all">View all transactions</button><div class="tx-category-grid" id="transaction-tabs" aria-label="Transaction categories"><button class="tx-category-card" type="button" data-tx-tab="received"><span class="tx-count" data-tx-count="received">0</span><strong>Money received</strong><small>Customer payments, advances, refunds and other income</small></button><button class="tx-category-card" type="button" data-tx-tab="paid"><span class="tx-count" data-tx-count="paid">0</span><strong>Money paid</strong><small>Supplier bills, expenses, salaries and refunds</small></button><button class="tx-category-card" type="button" data-tx-tab="tax"><span class="tx-count" data-tx-count="tax">0</span><strong>Taxes & compliance</strong><small>GST, TDS, tax liabilities and statutory payments</small></button><button class="tx-category-card" type="button" data-tx-tab="capital"><span class="tx-count" data-tx-count="capital">0</span><strong>Loans & capital</strong><small>Investor funding, owner capital and loans</small></button><button class="tx-category-card" type="button" data-tx-tab="assets"><span class="tx-count" data-tx-count="assets">0</span><strong>Assets & investments</strong><small>Equipment, asset sales and investments</small></button><button class="tx-category-card" type="button" data-tx-tab="transfers"><span class="tx-count" data-tx-count="transfers">0</span><strong>Transfers & adjustments</strong><small>Bank transfers, cash movements and adjustments</small></button></div><div id="transaction-tab-content" aria-live="polite"></div>
 </section>
+<section class="card" id="ledger-panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div><div class="sub">DOUBLE-ENTRY ACCOUNTING</div><h2>General ledger & trial balance</h2></div>
+    <button class="btn ghost" id="ledger-refresh" type="button">Refresh ledger</button>
+  </div>
+  <p class="sub" id="ledger-status" role="status">Loading posted journal entries…</p>
+  <div id="ledger-summary" class="company-stat-grid"></div>
+  <div id="ledger-accounts" class="scroll"></div>
+  <h2 style="margin-top:18px">Recent journal entries</h2>
+  <div id="ledger-journals"></div>
+  <p class="sub">This ledger shows server-posted entries. Dashboard cash and working-capital figures are not yet fully derived from the ledger; opening balances and reconciliation are still required.</p>
+</section>
 <section class="card"><h2>Approved actions</h2><ul class="log" id="log"></ul></section>
 
 <section class="card" id="aurex-ai">
@@ -478,6 +490,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
    var ledgerResult=await ledgerResponse.json();
    if(!ledgerResponse.ok)throw new Error(ledgerResult.error||'Ledger posting failed.');
    entry.journalId=ledgerResult.journalId;
+   window.dispatchEvent(new Event('aurex-ledger-updated'));
   }catch(ledgerError){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Ledger posting failed: '+ledgerError.message+' No dashboard balances or transaction history were changed.';return}
   if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),delay:Math.max(0,expected-due)});
   else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),early:Math.max(0,due-expected)});
@@ -800,5 +813,55 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 })();
 </script>
 
+<script>
+(function(){
+ const status=document.getElementById('ledger-status');
+ const summary=document.getElementById('ledger-summary');
+ const accounts=document.getElementById('ledger-accounts');
+ const journals=document.getElementById('ledger-journals');
+ const refresh=document.getElementById('ledger-refresh');
+ if(!status||!refresh)return;
+ function node(tag,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el}
+ function money(minor,currency){
+  const digits=new Intl.NumberFormat('en',{style:'currency',currency:currency}).resolvedOptions().maximumFractionDigits;
+  return new Intl.NumberFormat('en-IN',{style:'currency',currency:currency,maximumFractionDigits:digits}).format(Number(minor||0)/(10**digits));
+ }
+ async function load(){
+  refresh.disabled=true;status.textContent='Loading posted journal entries…';
+  try{
+   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals')]);
+   const tb=await results[0].json(),jh=await results[1].json();
+   if(!results[0].ok)throw new Error(tb.error||'Trial balance unavailable.');
+   if(!results[1].ok)throw new Error(jh.error||'Journal history unavailable.');
+   const currency=tb.currency||'INR';
+   status.textContent=tb.balanced?'Ledger is balanced. Showing server-posted entries.':'Ledger is out of balance. Do not rely on these figures until reviewed.';
+   summary.replaceChildren();
+   [['Total debits',money(tb.totalDebits,currency)],['Total credits',money(tb.totalCredits,currency)],['Journal entries',String(jh.journals.length)],['Ledger status',tb.balanced?'Balanced':'Review required']].forEach(function(pair){const card=node('div',undefined,'company-stat');card.append(node('span',pair[0]),node('b',pair[1]));summary.append(card)});
+   const active=tb.accounts.filter(function(a){return a.debit_minor||a.credit_minor});
+   accounts.replaceChildren();
+   if(!active.length)accounts.append(node('p','No journal entries have been posted yet.','company-empty'));
+   else{
+    const table=node('table');const head=node('thead'),hr=node('tr');
+    ['Account','Debit','Credit','Net (Dr − Cr)'].forEach(function(x){hr.append(node('th',x))});head.append(hr);table.append(head);
+    const body=node('tbody');
+    active.forEach(function(a){const tr=node('tr');tr.append(node('td',a.code+' · '+a.name),node('td',money(a.debit_minor,currency)),node('td',money(a.credit_minor,currency)),node('td',money(a.net_minor,currency)));body.append(tr)});
+    table.append(body);accounts.append(table);
+   }
+   journals.replaceChildren();
+   if(!jh.journals.length)journals.append(node('p','No posted journal entries yet.','company-empty'));
+   jh.journals.forEach(function(j){
+    const details=node('details');const title=node('summary',j.entry_date+' · '+j.description+' · '+money(j.total_debit_minor,currency));details.append(title);
+    const table=node('table'),body=node('tbody');
+    j.lines.forEach(function(line){const tr=node('tr');tr.append(node('td',line.account_code),node('td',money(line.debit_minor,currency)),node('td',money(line.credit_minor,currency)));body.append(tr)});
+    table.append(body);details.append(table);journals.append(details);
+   });
+  }catch(err){status.textContent='Could not load the ledger: '+err.message}
+  finally{refresh.disabled=false}
+ }
+ refresh.addEventListener('click',load);
+ window.addEventListener('aurex-ledger-updated',load);
+ load();
+})();
+</script>
 </body>
 </html>
