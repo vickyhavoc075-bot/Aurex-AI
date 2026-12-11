@@ -155,7 +155,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     description = 'Other income received · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'4100',credit:normalizedGross}];
   } else if (type === 'asset-buy') {
-    if (SENTINEL_UNUSED) {}
+
     sourceType = 'fixed_asset_purchase';
     description = 'Fixed asset purchase · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1500',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
