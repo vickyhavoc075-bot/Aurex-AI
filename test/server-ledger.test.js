@@ -8,6 +8,7 @@ for (const suffix of ['', '-wal', '-shm']) {
 }
 process.env.DB_PATH = dbPath;
 process.env.PORT = '0';
+process.env.NODE_ENV = 'test';
 delete process.env.AUREX_ACCESS_USERNAME;
 delete process.env.AUREX_ACCESS_PASSWORD;
 
