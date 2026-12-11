@@ -1,12 +1,24 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import Database from 'better-sqlite3';
+
 
 const dbPath = '/tmp/aurex-ledger-integration-' + process.pid + '.sqlite';
 for (const suffix of ['', '-wal', '-shm']) {
   try { fs.rmSync(dbPath + suffix, { force: true }); } catch {}
 }
 process.env.DB_PATH = dbPath;
+const legacyDb = new Database(dbPath);
+legacyDb.exec(`CREATE TABLE ledger_accounts (
+  company_id TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
+  account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','expense')),
+  normal_balance TEXT NOT NULL CHECK(normal_balance IN ('debit','credit')),
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+  PRIMARY KEY(company_id,code)
+);
+INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES('demo-company','1000','Legacy cash account','asset','debit');`);
+legacyDb.close();
 process.env.PORT = '0';
 process.env.NODE_ENV = 'test';
 delete process.env.AUREX_ACCESS_USERNAME;
