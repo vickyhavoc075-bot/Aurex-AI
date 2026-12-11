@@ -544,7 +544,8 @@ $('recurring-add').addEventListener('click',function(){
  persistDemoState();renderRecurringFlows();render();
 });
 function txCategory(type){
- if(type==='tax'||type==='tax-paid')return'tax';\n if(type==='transfer'||type==='adjustment')return'transfers';
+ if(type==='tax'||type==='tax-paid')return'tax';
+ if(type==='transfer'||type==='adjustment')return'transfers';
  if(type==='paid'||type==='purchase')return'paid';
  if(type==='investor'||type==='capital'||type==='loan-in'||type==='loan-out')return'capital';
  if(type==='asset'||type==='asset-buy'||type==='asset-sale'||type==='investment')return'assets';
@@ -618,7 +619,8 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
    if(type!=='loan-out'){var payableMatches=S.pay.filter(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});if(payableMatches.length!==1){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent=payableMatches.length?'More than one open supplier / tax record matches. Enter the exact invoice or liability reference.':'No matching open bill or tax liability with sufficient balance and the supplied reference was found. The document was not retained and nothing changed.';return}var idx2=S.pay.indexOf(payableMatches[0]);settledRecordId=S.pay[idx2].id||null;S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt<=0.005)S.pay.splice(idx2,1)}
   }
   if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate})}
-  if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;\n  if(completed&&type==='adjustment'&&$('tx-adjustment-direction').value==='increase')S.cash=Math.round((S.cash+entry.amount)*100)/100;
+  if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
+  if(completed&&type==='adjustment'&&$('tx-adjustment-direction').value==='increase')S.cash=Math.round((S.cash+entry.amount)*100)/100;
   if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'||type==='purchase'||type==='tax'||type==='asset-buy'||type==='investment'||(type==='adjustment'&&$('tx-adjustment-direction').value==='decrease'))){
    if(S.cash<entry.amount){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was recorded or changed.';return}
    S.cash=Math.round((S.cash-entry.amount)*100)/100;
