@@ -8,14 +8,21 @@ export function cleanSnapshot(s) {
   const arr = (v, name) => {
     if (!Array.isArray(v) || v.length > 500) throw new Error(`Invalid ${name}.`);
     return v.map(x => {
+      if (!x || typeof x !== 'object') throw new Error(`Invalid ${name} entry.`);
       const amount = number(x.amount,'amount');
-      if (amount < 0) throw new Error(`Invalid ${name} amount: values cannot be negative.`);
+      const dueInDays = number(x.dueInDays,'due date');
+      const expectedInDays = number(x.expectedInDays ?? x.paymentInDays ?? x.dueInDays,'expected date');
+      const delayDays = number(x.delayDays ?? x.earlyDays ?? 0,'delay');
+      if (amount <= 0) throw new Error(`Invalid ${name} amount: values must be greater than zero.`);
+      for (const [label, days] of [['due date',dueInDays],['expected date',expectedInDays],['delay',delayDays]]) {
+        if (!Number.isInteger(days) || days < 0 || days > 365) throw new Error(`Invalid ${name} ${label}: use whole days from 0 to 365.`);
+      }
       return {
         name: String(x.customer || x.supplier || 'Unspecified').slice(0,120),
         amount,
-        dueInDays: number(x.dueInDays,'due date'),
-        expectedInDays: number(x.expectedInDays ?? x.paymentInDays ?? x.dueInDays,'expected date'),
-        delayDays: number(x.delayDays ?? x.earlyDays ?? 0,'delay')
+        dueInDays,
+        expectedInDays,
+        delayDays
       };
     });
   };
@@ -33,11 +40,26 @@ export function cleanSnapshot(s) {
     rentAmount: assumptionNumber('rentAmount'),
     payrollAmount: assumptionNumber('payrollAmount')
   };
+  if (assumptions.dailyOperatingInflow < 0 || assumptions.rentAmount < 0 || assumptions.payrollAmount < 0) {
+    throw new Error('Forecast inflows and scheduled expense amounts cannot be negative.');
+  }
+  for (const key of ['rentDays','payrollDays']) {
+    const days = assumptions[key];
+    if (days.some(day => !Number.isInteger(day) || day < 1 || day > 365) || new Set(days).size !== days.length) {
+      throw new Error(`Invalid ${key}: use unique whole forecast days from 1 to 365.`);
+    }
+  }
+  const currency = String(s.currency || 'INR').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Currency must be a three-letter ISO currency code.');
+  const forecastDays = number(s.forecastDays || 60,'forecast days');
+  if (!Number.isInteger(forecastDays) || forecastDays < 1) throw new Error('Forecast days must be a whole number from 1 to 365.');
+  const minimumCashBuffer = number(s.minimumCashBuffer,'cash buffer');
+  if (minimumCashBuffer < 0) throw new Error('Cash buffer cannot be negative.');
   return {
-    currency: String(s.currency || 'INR').slice(0,8),
+    currency,
     cashToday: number(s.cashToday,'cash balance'),
-    minimumCashBuffer: number(s.minimumCashBuffer,'cash buffer'),
-    forecastDays: Math.min(365,Math.max(1,number(s.forecastDays || 60,'forecast days'))),
+    minimumCashBuffer,
+    forecastDays: Math.min(365,forecastDays),
     forecastEndCash: number(s.forecastEndCash,'ending cash'),
     lowestForecastCash: number(s.lowestForecastCash,'lowest cash'),
     lowestForecastDay: number(s.lowestForecastDay,'lowest cash day'),
