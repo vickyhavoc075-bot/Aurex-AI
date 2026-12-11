@@ -171,9 +171,16 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else if (type === 'refund-in') {
     const refundAccountCode=String(transaction.refundAccountCode||'');
     if (!['5000','5100','1200','1500'].includes(refundAccountCode)) throw new Error('Choose the original expense, inventory or fixed-asset account being refunded.');
+    if(!['recoverable','nonrecoverable'].includes(taxTreatment)) throw new Error('Choose the original supplier tax treatment for this refund.');
     sourceType='supplier_refund';
     description='Supplier refund received · '+party+(reference?' · '+reference:'');
-    lines=[{accountCode:'1000',debit:normalizedGross},{accountCode:refundAccountCode,credit:normalizedGross}];
+    lines=[{accountCode:'1000',debit:normalizedGross}];
+    if(taxMinor>0 && taxTreatment==='recoverable') {
+      lines.push({accountCode:refundAccountCode,credit:netAmount});
+      lines.push({accountCode:'1400',credit:normalizedTax});
+    } else {
+      lines.push({accountCode:refundAccountCode,credit:normalizedGross});
+    }
   } else if (type === 'investment') {
     sourceType='investment_purchase';
     description='Investment or fixed deposit placed · '+party+(reference?' · '+reference:'');
