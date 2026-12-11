@@ -820,6 +820,13 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
   }
 });
 
+app.get('/api/ledger/audit-events', (_req,res) => {
+  try {
+    const events=db.prepare('SELECT id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all('demo-company');
+    res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.details_json)}catch{return {}}})()}))});
+  } catch(err) { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
+});
+
 app.get('/api/ledger/reconciliations', (_req,res) => {
   try {
     const rows=db.prepare('SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at FROM bank_reconciliations WHERE company_id=? ORDER BY statement_end DESC,created_at DESC LIMIT 100').all('demo-company');
