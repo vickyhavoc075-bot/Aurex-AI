@@ -230,7 +230,11 @@ test('supplier advances are recorded as assets and applied against matching bill
   assert.equal(overApply.status,409);
   const advanceBalance=db.prepare("SELECT SUM(debit_minor-credit_minor) AS amount FROM journal_lines WHERE company_id='demo-company' AND account_code='1300'").get().amount;
   assert.equal(advanceBalance,0);
-  const payableBalance=db.prepare("SELECT SUM(credit_minor-debit_minor) AS amount FROM journal_lines WHERE company_id='demo-company' AND account_code='2000'").get().amount;
+  const payableBalance=db.prepare(`SELECT SUM(l.credit_minor-l.debit_minor) AS amount FROM journal_lines l
+    WHERE l.company_id='demo-company' AND l.account_code='2000'
+      AND l.journal_entry_id IN (SELECT id FROM journal_entries WHERE source_id='int-advance-bill' OR source_type='supplier_advance_application')`).get().amount;
   assert.equal(payableBalance,40000);
+  const applicationJournal=db.prepare("SELECT id FROM journal_entries WHERE source_type='supplier_advance_application'").get().id;
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM journal_lines WHERE journal_entry_id=? AND account_code IN ('1000','1010','1020')").get(applicationJournal).n,0,'applying an advance must not create a second cash movement');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='supplier_advance_applied'").get().n,1);
 });
