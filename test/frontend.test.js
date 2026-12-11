@@ -8,7 +8,7 @@ test('all inline browser scripts parse before deployment', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length >= 3, 'expected the app scripts to be present');
   scripts.forEach((match, index) => {
-    assert.doesNotThrow(() => new Function(match[1]), \`inline script \${index + 1} must parse\`);
+    assert.doesNotThrow(() => new Function(match[1]), 'inline script ' + (index + 1) + ' must parse');
   });
 });
 
