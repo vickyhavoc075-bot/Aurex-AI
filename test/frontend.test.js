@@ -110,6 +110,8 @@ test('GST and TDS workflows expose classifications, withholding and separate dep
   assert.match(html,/id="tx-gst-type"/);
   assert.match(html,/id="tx-tds"/);
   assert.match(html,/value="tds-paid"/);
+  assert.match(html,/value="gst-paid"/);
+  assert.match(html,/id="tx-gst-credit"/);
   assert.match(html,/GST output tax payable/);
   assert.match(html,/TDS receivable/);
 });
