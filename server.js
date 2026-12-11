@@ -108,6 +108,17 @@ CREATE TABLE IF NOT EXISTS ledger_supplier_advance_applications (
 );
 CREATE INDEX IF NOT EXISTS idx_supplier_advance_application_advance ON ledger_supplier_advance_applications(company_id,advance_journal_entry_id);
 CREATE INDEX IF NOT EXISTS idx_supplier_advance_application_bill ON ledger_supplier_advance_applications(company_id,bill_journal_entry_id);
+CREATE TABLE IF NOT EXISTS ledger_customer_advance_applications (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, advance_journal_entry_id TEXT NOT NULL,
+ invoice_journal_entry_id TEXT NOT NULL, application_journal_entry_id TEXT NOT NULL UNIQUE,
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>0), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(advance_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(invoice_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(application_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_customer_advance_application_advance ON ledger_customer_advance_applications(company_id,advance_journal_entry_id);
+CREATE INDEX IF NOT EXISTS idx_customer_advance_application_invoice ON ledger_customer_advance_applications(company_id,invoice_journal_entry_id);
+
 
 CREATE TABLE IF NOT EXISTS ledger_movements (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, source_type TEXT NOT NULL,
@@ -476,7 +487,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
         .get('loan_received',companyId,journal.counterparty.toLowerCase(),'loan_received','loan_repayment')?.principal_minor || 0;
       if (principalMinor > loanMovements) return res.status(409).json({error:'The loan principal repayment exceeds the amount of principal recorded as received from this lender.'});
     }
-    if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance'].includes(journal.sourceType)) {
+    if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance'].includes(journal.sourceType)) {
       const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
         .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
       if (duplicateReference) return res.status(409).json({error:'An invoice or supplier bill with this reference is already recorded for this party.',journalId:duplicateReference.journal_entry_id});
@@ -511,7 +522,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       VALUES(?,?,?,?,?,?,?)`);
     const post = db.transaction(() => {
       insertEntry.run(journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor);
-      if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance'].includes(journal.sourceType)) {
+      if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance'].includes(journal.sourceType)) {
         db.prepare('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id) VALUES(?,?,?,?,?)')
           .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId);
       }
@@ -659,6 +670,49 @@ app.post('/api/ledger/apply-supplier-advance', supplierAdvanceLimiter, (req,res)
   } catch(err) {
     if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Supplier advance application conflicts with an existing ledger record.'});
     res.status(400).json({error:err?.message||'Supplier advance could not be applied.'});
+  }
+});
+
+const customerAdvanceLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+app.post('/api/ledger/apply-customer-advance', customerAdvanceLimiter, (req,res) => {
+  const companyId='demo-company';
+  try {
+    const party=String(req.body?.party||'').trim().toLowerCase();
+    const advanceReference=String(req.body?.advanceReference||'').trim().toLowerCase();
+    const invoiceReference=String(req.body?.invoiceReference||'').trim().toLowerCase();
+    const date=String(req.body?.date||'');
+    if(!party||!advanceReference||!invoiceReference) return res.status(400).json({error:'Customer name, advance reference and sales invoice reference are required.'});
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) return res.status(400).json({error:'Enter a valid application date.'});
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    const amountMinor=toMinorUnits(req.body?.amount,company.base_currency);
+    const advance=db.prepare("SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type='customer_advance' AND party_key=? AND external_reference=?").get(companyId,party,advanceReference);
+    const invoice=db.prepare("SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type='customer_invoice' AND party_key=? AND external_reference=?").get(companyId,party,invoiceReference);
+    if(!advance||!invoice) return res.status(404).json({error:'The matching customer advance and sales invoice must both exist for this customer.'});
+    const advanceOriginal=db.prepare("SELECT COALESCE(SUM(credit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=? AND company_id=? AND account_code='2200'").get(advance.journal_entry_id,companyId).amount;
+    const advanceApplied=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_customer_advance_applications WHERE company_id=? AND advance_journal_entry_id=?').get(companyId,advance.journal_entry_id).amount;
+    const invoiceOriginal=db.prepare("SELECT COALESCE(SUM(debit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=? AND company_id=? AND account_code='1100'").get(invoice.journal_entry_id,companyId).amount;
+    const invoiceReceived=db.prepare("SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=? AND settlement_type='customer_receipt'").get(companyId,invoice.journal_entry_id).amount;
+    const invoiceAdvanced=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_customer_advance_applications WHERE company_id=? AND invoice_journal_entry_id=?').get(companyId,invoice.journal_entry_id).amount;
+    if(amountMinor>advanceOriginal-advanceApplied) return res.status(409).json({error:'Application exceeds the unapplied customer advance balance.'});
+    if(amountMinor>invoiceOriginal-invoiceReceived-invoiceAdvanced) return res.status(409).json({error:'Application exceeds the outstanding sales invoice balance.'});
+    const journalId=crypto.randomUUID(),applicationId=crypto.randomUUID();
+    const insert=db.transaction(()=>{
+      db.prepare(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(journalId,companyId,date,company.base_currency,'customer_advance_application',applicationId,'Customer advance applied · '+party+' · '+advanceReference+' → '+invoiceReference,amountMinor,amountMinor);
+      db.prepare(`INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+        VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,1,'2200',amountMinor,0,'Recognise customer advance against earned invoice');
+      db.prepare(`INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+        VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,2,'1100',0,amountMinor,'Reduce customer receivable');
+      db.prepare('INSERT INTO ledger_customer_advance_applications(id,company_id,advance_journal_entry_id,invoice_journal_entry_id,application_journal_entry_id,amount_minor) VALUES(?,?,?,?,?,?)')
+        .run(applicationId,companyId,advance.journal_entry_id,invoice.journal_entry_id,journalId,amountMinor);
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'customer_advance_applied',journalId,JSON.stringify({customer:party,advanceReference,invoiceReference,amountMinor,advanceJournalId:advance.journal_entry_id,invoiceJournalId:invoice.journal_entry_id}));
+    });
+    insert();
+    res.status(201).json({applied:true,journalId,amountMinor,remainingAdvanceMinor:advanceOriginal-advanceApplied-amountMinor,remainingInvoiceMinor:invoiceOriginal-invoiceReceived-invoiceAdvanced-amountMinor});
+  } catch(err) {
+    if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Customer advance application conflicts with an existing ledger record.'});
+    res.status(400).json({error:err?.message||'Customer advance could not be applied.'});
   }
 });
 
