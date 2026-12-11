@@ -334,12 +334,12 @@ function recordTransaction(e){
  var incoming=['received','advance','investor','capital','loan-in','income','refund-in'].indexOf(type)>=0;
  if(type==='sales'){S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});}
  else if(type==='purchase'||type==='tax'){S.pay.push({id:id,who:party,amt:entry.amount,due:due,early:Math.max(0,due-expected)});}
- else if(type==='received'){
+ else if(type==='received'&&entry.status!=='pending'){
    var idx=S.recv.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
    if(idx<0){$('tx-status').textContent='No matching open receivable with sufficient balance was found. Create the sales invoice first; nothing changed.';return}
    S.recv[idx].amt=Math.round((S.recv[idx].amt-entry.amount)*100)/100;if(S.recv[idx].amt===0)S.recv.splice(idx,1);
  }
- else if(type==='paid'||type==='tax-paid'||type==='loan-out'){
+ else if((type==='paid'||type==='tax-paid'||type==='loan-out')&&entry.status!=='pending'){
    if(type==='loan-out'){if(S.cash<entry.amount){$('tx-status').textContent='Insufficient recorded cash. Nothing changed.';return}}
    else {var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});if(idx2<0){$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. Record it first; nothing changed.';return}S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1)}
  }
