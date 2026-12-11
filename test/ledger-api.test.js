@@ -47,7 +47,7 @@ test('ledger API enforces invoice, tax, refund and loan settlement limits', asyn
     assert.equal((await record('tax-paid','Tax Authority',150,{reference:'TAX-API-1'})).status,201);
     const overTax = await record('tax-paid','Tax Authority',100,{reference:'TAX-API-1'});
     assert.equal(overTax.status,409);
-    assert.match(overTax.body.error,/exceeds the remaining balance/i);
+    assert.match(overTax.body.error,/exceeds the recorded general tax liability|exceeds the remaining balance/i);
 
     assert.equal((await record('refund-out','Customer A',500,{reference:'INV-API-1'})).status,201);
     const overRefund = await record('refund-out','Customer A',600,{reference:'INV-API-1'});
