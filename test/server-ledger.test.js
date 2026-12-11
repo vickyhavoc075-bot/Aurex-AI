@@ -1,0 +1,88 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const dbPath = '/tmp/aurex-ledger-integration-' + process.pid + '.sqlite';
+for (const suffix of ['', '-wal', '-shm']) {
+  try { fs.rmSync(dbPath + suffix, { force: true }); } catch {}
+}
+process.env.DB_PATH = dbPath;
+process.env.PORT = '0';
+delete process.env.AUREX_ACCESS_USERNAME;
+delete process.env.AUREX_ACCESS_PASSWORD;
+
+const { server, db } = await import('../server.js');
+await new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve));
+const baseUrl = 'http://127.0.0.1:' + server.address().port;
+
+after(async () => {
+  await new Promise(resolve => server.close(resolve));
+  db.close();
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.rmSync(dbPath + suffix, { force: true }); } catch {}
+  }
+});
+
+async function post(transaction) {
+  const response = await fetch(baseUrl + '/api/ledger/post-transaction', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transaction: { date: '2026-12-12', currency: 'INR', ...transaction } })
+  });
+  return { status: response.status, data: await response.json() };
+}
+
+test('server enforces refund, loan, GST, TDS and tax settlement controls end to end', async () => {
+  let result = await post({ id:'int-capital', type:'investor', party:'Integration Owner', amount:5000, status:'completed' });
+  assert.equal(result.status, 201);
+
+  result = await post({ id:'int-customer-invoice', type:'sales', party:'Customer Integration', amount:1180, taxAmount:180, gstType:'intra', reference:'INT-C-001', status:'pending' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-customer-receipt', type:'received', party:'Customer Integration', amount:1180, reference:'INT-C-001', status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-customer-refund', type:'refund-out', party:'Customer Integration', amount:1180, taxAmount:180, gstType:'intra', reference:'INT-C-001', status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-customer-overrefund', type:'refund-out', party:'Customer Integration', amount:1, reference:'INT-C-001', status:'completed' });
+  assert.equal(result.status, 409);
+
+  result = await post({ id:'int-supplier-bill', type:'purchase', party:'Supplier Integration', amount:1180, taxAmount:180, gstType:'inter', taxTreatment:'recoverable', purchaseAccountCode:'5100', reference:'INT-S-001', status:'pending' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-supplier-payment', type:'paid', party:'Supplier Integration', amount:1180, tdsAmount:180, tdsSection:'194C', reference:'INT-S-001', status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-supplier-overrefund', type:'refund-in', party:'Supplier Integration', amount:1180, taxAmount:180, gstType:'inter', taxTreatment:'recoverable', refundAccountCode:'5100', reference:'INT-S-001', status:'completed' });
+  assert.equal(result.status, 409, 'supplier refund cannot exceed net cash actually paid after TDS');
+  result = await post({ id:'int-supplier-refund', type:'refund-in', party:'Supplier Integration', amount:1000, taxAmount:180, gstType:'inter', taxTreatment:'recoverable', refundAccountCode:'5100', reference:'INT-S-001', status:'completed' });
+  assert.equal(result.status, 201);
+
+  result = await post({ id:'int-tds-deposit', type:'tds-paid', party:'Income Tax Department', amount:180, status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-tds-overdeposit', type:'tds-paid', party:'Income Tax Department', amount:1, status:'completed' });
+  assert.equal(result.status, 409);
+
+  result = await post({ id:'int-gst-sale', type:'sales', party:'GST Customer', amount:1180, taxAmount:180, gstType:'inter', reference:'INT-GST-SALE', status:'pending' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-gst-purchase', type:'purchase', party:'GST Supplier', amount:1180, taxAmount:180, gstType:'inter', taxTreatment:'recoverable', purchaseAccountCode:'5100', reference:'INT-GST-BILL', status:'pending' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-gst-settlement', type:'gst-paid', party:'GST Authority', amount:180, gstOutputAccountCode:'2130', gstInputAccountCode:'1430', gstCreditUsed:80, status:'completed' });
+  assert.equal(result.status, 201);
+
+  result = await post({ id:'int-tax-liability', type:'tax', party:'Tax Authority', amount:100, reference:'INT-TAX-2026-12', status:'pending' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-tax-payment', type:'tax-paid', party:'Tax Authority', amount:100, reference:'INT-TAX-2026-12', status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-tax-overpayment', type:'tax-paid', party:'Tax Authority', amount:1, reference:'INT-TAX-2026-12', status:'completed' });
+  assert.equal(result.status, 409);
+
+  result = await post({ id:'int-loan-received', type:'loan-in', party:'Integration Bank', amount:1000, status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-loan-repayment', type:'loan-out', party:'Integration Bank', amount:500, interestAmount:50, status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-loan-overpayment', type:'loan-out', party:'Integration Bank', amount:651, interestAmount:50, status:'completed' });
+  assert.equal(result.status, 409);
+
+  const trial = await fetch(baseUrl + '/api/ledger/trial-balance');
+  const trialData = await trial.json();
+  assert.equal(trial.status, 200);
+  assert.equal(trialData.balanced, true);
+  assert.equal(trialData.totalDebits, trialData.totalCredits);
+});
