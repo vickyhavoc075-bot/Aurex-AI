@@ -206,3 +206,9 @@ test('posts receipts and payments to the selected cash or bank account', () => {
   assert.equal(payment.lines[1].accountCode,'1020');
   assert.throws(()=>buildTransactionJournal({id:'tx-invalid-cash',type:'income',party:'Other',amount:50,date:'2026-12-12',status:'completed',cashAccountCode:'9999'},'INR'),/valid cash or bank account/i);
 });
+
+
+test('maps customer refunds to sales returns, output-tax reversal and the selected cash account', () => {
+  const journal=buildTransactionJournal({id:'tx-customer-refund',type:'refund-out',party:'Customer R',amount:1180,taxAmount:180,date:'2026-12-12',status:'completed',cashAccountCode:'1010'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['4050',100000,0],['2100',18000,0],['1010',0,118000]]);
+});
