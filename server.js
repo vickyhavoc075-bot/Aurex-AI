@@ -531,7 +531,7 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
       return res.status(409).json({error:'Opening balances can only be entered before any other ledger journal. Use a reviewed adjustment journal after bookkeeping has started.'});
     }
     const date = String(req.body?.date || '');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) {
       return res.status(400).json({error:'Enter a valid opening balance date in YYYY-MM-DD format.'});
     }
     const input = req.body?.lines;
@@ -574,7 +574,7 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
     if(!['1000','1010'].includes(accountCode)) return res.status(400).json({error:'Select a supported cash or bank ledger account.'});
     const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     const start=String(req.body?.statementStart||''), end=String(req.body?.statementEnd||'');
-    const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+    const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
     if(!validDate(start)||!validDate(end)||start>end) return res.status(400).json({error:'Enter a valid statement date range.'});
     const statementClosing=toMinorUnits(req.body?.statementClosingBalance,company.base_currency);
     const input=req.body?.matchedEntries;
