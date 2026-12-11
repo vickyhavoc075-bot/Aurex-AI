@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 CREATE INDEX IF NOT EXISTS idx_support_created ON support_tickets(created_at);
 CREATE TABLE IF NOT EXISTS ledger_accounts (
  company_id TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
- account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','expense')),
+ account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','contra_income','expense')),
  normal_balance TEXT NOT NULL CHECK(normal_balance IN ('debit','credit')),
  is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
  PRIMARY KEY(company_id,code), FOREIGN KEY(company_id) REFERENCES companies(id)
@@ -108,6 +108,31 @@ CREATE TABLE IF NOT EXISTS ledger_movements (
 CREATE INDEX IF NOT EXISTS idx_ledger_movements_lookup ON ledger_movements(company_id,source_type,party_key,external_reference);
 
 `);
+const ledgerAccountsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='ledger_accounts'").get()?.sql || '';
+if (!ledgerAccountsSchema.includes("'contra_income'")) {
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE ledger_accounts_new (
+        company_id TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
+        account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','contra_income','expense')),
+        normal_balance TEXT NOT NULL CHECK(normal_balance IN ('debit','credit')),
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+        PRIMARY KEY(company_id,code), FOREIGN KEY(company_id) REFERENCES companies(id)
+      );
+      INSERT INTO ledger_accounts_new(company_id,code,name,account_type,normal_balance,is_active)
+        SELECT company_id,code,name,account_type,normal_balance,is_active FROM ledger_accounts;
+      DROP TABLE ledger_accounts;
+      ALTER TABLE ledger_accounts_new RENAME TO ledger_accounts;
+      COMMIT;`);
+  } catch (migrationError) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw migrationError;
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'INR');
 const seedLedgerAccount = db.prepare(`INSERT OR IGNORE INTO ledger_accounts
