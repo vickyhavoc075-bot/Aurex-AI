@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS fixed_assets (
  FOREIGN KEY(acquisition_journal_id,company_id) REFERENCES journal_entries(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_fixed_assets_company_status ON fixed_assets(company_id,status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fixed_assets_acquisition_once ON fixed_assets(company_id,acquisition_journal_id);
 CREATE TABLE IF NOT EXISTS bank_reconciliations (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, account_code TEXT NOT NULL,
  statement_start TEXT NOT NULL, statement_end TEXT NOT NULL, statement_closing_minor INTEGER NOT NULL,
