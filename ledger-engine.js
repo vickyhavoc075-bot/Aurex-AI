@@ -72,3 +72,41 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
   { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' }
 ]);
+
+
+export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
+  if (!transaction || typeof transaction !== 'object') throw new Error('A transaction is required.');
+  const type = String(transaction.type || '');
+  const amount = Number(transaction.amount);
+  const date = String(transaction.date || '').slice(0,10);
+  const party = String(transaction.party || '').trim().slice(0,120);
+  const sourceId = String(transaction.id || '').trim().slice(0,120);
+  const currency = String(transaction.currency || companyCurrency || 'INR').toUpperCase();
+  const reference = String(transaction.reference || '').trim();
+  if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
+  let sourceType, description, lines;
+  if (type === 'sales') {
+    if (transaction.status !== 'pending') throw new Error('A customer invoice must remain pending until a separate receipt is recorded.');
+    sourceType = 'customer_invoice';
+    description = 'Customer invoice · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1100',debit:amount},{accountCode:'4000',credit:amount}];
+  } else if (type === 'purchase') {
+    if (transaction.status !== 'pending') throw new Error('A supplier bill must remain pending until a separate payment is recorded.');
+    sourceType = 'supplier_bill';
+    description = 'Supplier bill · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'5100',debit:amount},{accountCode:'2000',credit:amount}];
+  } else if (type === 'received') {
+    if (transaction.status !== 'completed') throw new Error('A customer receipt must be confirmed before posting.');
+    sourceType = 'customer_receipt';
+    description = 'Customer receipt · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'1000',debit:amount},{accountCode:'1100',credit:amount}];
+  } else if (type === 'paid') {
+    if (transaction.status !== 'completed') throw new Error('A supplier payment must be confirmed before posting.');
+    sourceType = 'supplier_payment';
+    description = 'Supplier payment · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:'2000',debit:amount},{accountCode:'1000',credit:amount}];
+  } else {
+    throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
+  }
+  return validateJournalEntry({date,currency,sourceType,sourceId,description,lines});
+}
