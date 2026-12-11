@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --check server.js && node --check finance-engine.js && node --test"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
