@@ -77,6 +77,45 @@ function cleanSnapshot(s) {
   };
 }
 
+function calculateSnapshot(s) {
+  // Authoritative arithmetic lives on the server; the language model only explains it.
+  const assumptions = s.assumptions || {};
+  const dailyInflow = Number(assumptions.dailyOperatingInflow ?? 0);
+  const rentDays = Array.isArray(assumptions.rentDays) ? assumptions.rentDays.map(Number) : [];
+  const payrollDays = Array.isArray(assumptions.payrollDays) ? assumptions.payrollDays.map(Number) : [];
+  const rentAmount = Number(assumptions.rentAmount ?? 0);
+  const payrollAmount = Number(assumptions.payrollAmount ?? 0);
+  const receipts = s.receivables;
+  const payments = s.payables;
+  let balance = s.cashToday;
+  let lowest = { balance, day: 0 };
+  for (let day = 1; day <= s.forecastDays; day++) {
+    balance += dailyInflow;
+    for (const item of receipts) if (item.expectedInDays === day) balance += item.amount;
+    for (const item of payments) if (item.expectedInDays === day) balance -= item.amount;
+    if (rentDays.includes(day)) balance -= rentAmount;
+    if (payrollDays.includes(day)) balance -= payrollAmount;
+    if (balance < lowest.balance) lowest = { balance, day };
+  }
+  return {
+    ...s,
+    forecastEndCash: Math.round(balance * 100) / 100,
+    lowestForecastCash: Math.round(lowest.balance * 100) / 100,
+    lowestForecastDay: lowest.day,
+    verifiedCalculations: {
+      method: 'Deterministic server-side daily cash-flow simulation',
+      forecastDays: s.forecastDays,
+      forecastEndCash: Math.round(balance * 100) / 100,
+      lowestForecastCash: Math.round(lowest.balance * 100) / 100,
+      lowestForecastDay: lowest.day,
+      totalReceivables: Math.round(receipts.reduce((sum, x) => sum + x.amount, 0) * 100) / 100,
+      totalPayables: Math.round(payments.reduce((sum, x) => sum + x.amount, 0) * 100) / 100,
+      minimumCashBuffer: s.minimumCashBuffer,
+      bufferShortfall: Math.max(0, Math.round((s.minimumCashBuffer - lowest.balance) * 100) / 100)
+    }
+  };
+}
+
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
@@ -89,14 +128,14 @@ app.post('/api/ai/ask', aiLimiter, async (req,res) => {
     if (!openai) return res.status(503).json({error:'AI is not configured. Add OPENAI_API_KEY to your .env file and restart AUREX.'});
     const question = String(req.body?.question || '').trim();
     if (!question || question.length > 1500) return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
-    const snapshot = cleanSnapshot(req.body?.snapshot);
+    const snapshot = calculateSnapshot(cleanSnapshot(req.body?.snapshot));
     const companyId = 'demo-company'; // Replace with authenticated tenant identity before production.
     db.prepare('INSERT INTO ai_conversations(company_id,role,content) VALUES(?,?,?)').run(companyId,'user',question);
 
     const system = `You are AUREX, a rigorous financial intelligence analyst inside a business finance application.
 Use only the supplied financial snapshot for company-specific facts. Never invent transactions, balances, dates, causes, forecasts, or integrations.
-The dashboard forecast is a simplified demonstration model with sample data and assumptions. Explicitly say so when conclusions depend on it.
-Separate: (1) verified figures present in the snapshot, (2) calculations you derive transparently, and (3) estimates or assumptions.
+The dashboard forecast is a simplified demonstration model with sample data and assumptions. Explicitly say so when conclusions depend on it. Server-side deterministic calculations override any client-supplied forecast totals.
+Treat verifiedCalculations as the sole source of derived financial figures. Never perform mental arithmetic, recalculate, interpolate, or invent a number. Quote calculated values exactly from verifiedCalculations. You may explain what they mean, but if a requested figure is not supplied there, say it is not currently calculated and do not estimate it.
 If information is missing, say what is missing. Do not claim to have accessed a bank, accounting system, email, or external data.
 Do not provide regulated investment, tax, legal, or lending advice. Do not execute or claim to execute payments, transfers, reminders, or other external actions.
 For recommendations, explain the expected benefit, risk, assumptions, and what a human should verify before acting.
