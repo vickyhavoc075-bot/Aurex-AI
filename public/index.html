@@ -309,15 +309,17 @@ function flashRows(o){var rows=document.querySelectorAll('#recv tr,#pay tr');if(
 function forecast(){
   var out=[],bal=S.cash;
   for(var d=0;d<=DAYS;d++){
+    var movement=0;
     if(d>0){
-      bal+=RUN;
-      S.recv.forEach(function(r){if(recvDay(r)===d)bal+=r.amt});
-      S.pay.forEach(function(p){if(payDay(p)===d)bal-=p.amt});
-      if(RENT.indexOf(d)>-1)bal-=18000;
-      if(PAYROLL.indexOf(d)>-1)bal-=31000;
+      movement+=RUN;
+      S.recv.forEach(function(r){if(recvDay(r)===d)movement+=r.amt});
+      S.pay.forEach(function(p){if(payDay(p)===d)movement-=p.amt});
+      if(RENT.indexOf(d)>-1)movement-=18000;
+      if(PAYROLL.indexOf(d)>-1)movement-=31000;
+      bal+=movement;
     }
     var sd=2500*Math.sqrt(d);
-    out.push({d:d,base:bal,lo:bal-sd,hi:bal+sd});
+    out.push({d:d,base:bal,lo:bal-sd,hi:bal+sd,movement:movement});
   }
   return out;
 }
@@ -327,14 +329,28 @@ function chart(f){
   var all=f.map(function(p){return p.lo}).concat(f.map(function(p){return p.hi}),[S.buffer]);
   var mn=Math.min.apply(null,all),mx=Math.max.apply(null,all),pad=(mx-mn)*.08;mn-=pad;mx+=pad;
   var x=function(d){return L+(W-L-R)*d/DAYS},y=function(v){return T+(H-T-B)*(1-(v-mn)/(mx-mn))};
-  var line=function(k){return f.map(function(p,i){return(i?'L':'M')+x(p.d).toFixed(1)+' '+y(p[k]).toFixed(1)}).join('')};
+  // Cash forecasts are event-driven: hold the balance between dates, then show a sharp vertical move when a dated receipt/payment occurs.
+  var line=function(k){
+    var path='';
+    f.forEach(function(p,i){
+      var px=x(p.d).toFixed(1),py=y(p[k]).toFixed(1);
+      if(!i)path='M'+px+' '+py;
+      else{
+        var previous=y(f[i-1][k]).toFixed(1);
+        path+='L'+px+' '+previous+'L'+px+' '+py;
+      }
+    });
+    return path;
+  };
   var area=line('hi')+f.slice().reverse().map(function(p){return'L'+x(p.d).toFixed(1)+' '+y(p.lo).toFixed(1)}).join('')+'Z';
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Cash forecast chart" style="min-width:520px">';
   for(var i=0;i<=4;i++){var v=mn+(mx-mn)*i/4;s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--mute)">'+new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency(),notation:'compact',maximumFractionDigits:1}).format(v)+'</text>'}
   [0,15,30,45,60].forEach(function(d){s+='<text x="'+x(d)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(d?dstr(d):'Today')+'</text>'});
   s+='<path d="'+area+'" fill="var(--band)"/>';
   s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(S.buffer)+'" y2="'+y(S.buffer)+'" stroke="var(--warn)" stroke-dasharray="5 4"/>';
-  s+='<path d="'+line('base')+'" fill="none" stroke="var(--chart)" stroke-width="2.5"/></svg>';
+  s+='<path d="'+line('base')+'" fill="none" stroke="var(--chart)" stroke-width="2.8" stroke-linejoin="round"/>';
+  var eventCount=f.filter(function(p){return p.movement!==0}).length;
+  s+='<text x="'+L+'" y="'+(H-34)+'" font-size="10" fill="var(--mute)">'+(eventCount?eventCount+' dated cash movement'+(eventCount===1?'':'s')+' · vertical spikes show receipts and payments':'No dated cash movements yet · add invoices, bills or scheduled cash flows to create forecast spikes')+'</text></svg>';
   $('chart').innerHTML=s;CUR={f:f,x:x,y:y,W:W,H:H,L:L,R:R};hoverDraw();
 }
 
@@ -342,9 +358,18 @@ function analyse(f){
   var min=f[0];f.forEach(function(p){if(p.base<min.base)min=p});
   var ins=[];
   if(min.base<S.buffer){
-    ins.push({t:'bad',h:'Cash dips below your buffer',p:'Balance falls to '+money(min.base)+' around '+dstr(min.d)+', '+money(S.buffer-min.base)+' under your '+money(S.buffer)+' buffer. The actions below can close this gap.'});
+    ins.push({t:'bad',group:'risk',h:'Cash dips below your buffer',p:'Balance falls to '+money(min.base)+' around '+dstr(min.d)+', '+money(S.buffer-min.base)+' under your '+money(S.buffer)+' buffer. Review collections and non-critical payment timing.'});
   }else{
-    ins.push({t:'good',h:'Cash stays above your buffer',p:'Lowest point is '+money(min.base)+' around '+dstr(min.d)+'. No shortfall expected in the next '+DAYS+' days.'});
+    ins.push({t:'good',group:'risk',h:'No cash-buffer breach detected',p:'The lowest projected balance is '+money(min.base)+' around '+dstr(min.d)+', remaining '+money(min.base-S.buffer)+' above your minimum buffer.'});
+  }
+  var headroom=Math.max(0,min.base-S.buffer);
+  if(headroom>0){
+    ins.push({t:'good',group:'benefit',h:'Available cash headroom',p:money(headroom)+' is projected above your minimum buffer at the lowest point. This provides operating flexibility; retain the buffer before committing funds elsewhere.'});
+  }else if(S.recv.length){
+    var collectible=S.recv.reduce(function(total,r){return total+r.amt},0);
+    ins.push({t:'warn',group:'benefit',h:'Collection opportunity',p:money(collectible)+' in customer receivables could improve liquidity when collected. Confirm expected payment dates and follow up on overdue invoices.'});
+  }else{
+    ins.push({t:'neutral',group:'benefit',h:'Benefits not yet quantifiable',p:'Add dated customer receipts, supplier payments and operating cash-flow assumptions. AUREX will then identify measurable cash headroom and timing opportunities without inventing gains.'});
   }
   var late=S.recv.filter(function(r){return r.delay>7});
   if(late.length){
@@ -467,7 +492,9 @@ function render(){
   kpiUpdate(_k,[S.cash,end.base,a.min.base,owed,due],a.min.base<S.buffer);
   tweenChart(f);
   var _ih=a.ins.map(function(i,idx){
-    return'<div class="ins"><div><span class="tag '+i.t+'">'+(i.t==='bad'?'Risk':i.t==='warn'?'Opportunity':'Good')+'</span><b>'+i.h+'</b></div><p>'+i.p+'</p>'+
+    var badge=i.group==='risk'?'Risk':i.group==='benefit'?'Benefit':i.t==='warn'?'Opportunity':i.t==='bad'?'Risk':'Opportunity';
+    var tone=i.t==='bad'?'bad':i.t==='warn'?'warn':'good';
+    return'<div class="ins"><div><span class="tag '+tone+'">'+badge+'</span><b>'+i.h+'</b></div><p>'+i.p+'</p>'+
     (i.draft?'<details><summary>Preview reminder email</summary><pre>'+i.draft.replace(/</g,'&lt;')+'</pre></details>':'')+
     (i.act?'<button class="btn" onclick="__act(\''+i.act+'\','+(i.idle||0)+')">'+i.label+'</button>':'')+'</div>'}).join('');
   setHTML('ins',_ih,a.ins.map(function(i){return i.h}).join('|'));
