@@ -893,18 +893,20 @@ function refreshReportCompanies(){
 function reportRows(type){
  var data=reportRowsBase(type),company=$('report-company')?$('report-company').value:'all';
  var from=$('report-from')?$('report-from').value:'',to=$('report-to')?$('report-to').value:'';
- if(type==='financial-summary'&&company!=='all'){
-  var tx=(S.transactions||[]).filter(function(t){return String(t.party||'').toLowerCase()===company.toLowerCase()}).filter(function(t){var d=t.transactionDate||t.date||'';return(!from&&!to)||(d&&(!from||d>=from)&&(!to||d<=to))});
-  var ar=(S.recv||[]).filter(function(r){return String(r.who||'').toLowerCase()===company.toLowerCase()});
-  var ap=(S.pay||[]).filter(function(p){return String(p.who||'').toLowerCase()===company.toLowerCase()});
+ if(type==='financial-summary'){
+  var tx=(S.transactions||[]).filter(function(t){return company==='all'||String(t.party||'').toLowerCase()===company.toLowerCase()}).filter(function(t){var d=String(t.transactionDate||t.date||'').slice(0,10);return(!from&&!to)||(d&&(!from||d>=from)&&(!to||d<=to))});
+  var ar=(S.recv||[]).filter(function(r){var match=company==='all'||String(r.who||'').toLowerCase()===company.toLowerCase(),d=String(r.invoiceDate||r.date||r.createdAt||'').slice(0,10);return match&&(!from&&!to||(d&&(!from||d>=from)&&(!to||d<=to)))});
+  var ap=(S.pay||[]).filter(function(p){var match=company==='all'||String(p.who||'').toLowerCase()===company.toLowerCase(),d=String(p.invoiceDate||p.date||p.createdAt||'').slice(0,10);return match&&(!from&&!to||(d&&(!from||d>=from)&&(!to||d<=to)))});
   var arTotal=ar.reduce(function(n,x){return n+Number(x.amt||0)},0),apTotal=ap.reduce(function(n,x){return n+Number(x.amt||0)},0);
-  data={title:'Financial position summary · '+company,rows:[
-   {metric:'Company',value:company},{metric:'Transactions in selected date range',value:tx.length},
+  data={title:'Financial position summary'+(company==='all'?'':' · '+company),rows:[
+   {metric:'Company scope',value:company==='all'?'All companies':company},
+   {metric:'Transactions in selected date range',value:tx.length},
    {metric:'Transaction value in selected date range',value:tx.reduce(function(n,x){return n+Number(x.amount||0)},0),currency:currentCurrency()},
-   {metric:'Outstanding receivables',value:arTotal,currency:currentCurrency()},
-   {metric:'Outstanding payables',value:apTotal,currency:currentCurrency()},
+   {metric:'Outstanding receivables matching selected company/date',value:arTotal,currency:currentCurrency()},
+   {metric:'Outstanding payables matching selected company/date',value:apTotal,currency:currentCurrency()},
    {metric:'Net receivable position',value:arTotal-apTotal,currency:currentCurrency()}
   ]};
+  if(company==='all')data.rows.splice(1,0,{metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace-wide balance; not historical'});
  }
  if(type==='cash-position'&&company!=='all'){
   data={title:'Cash position & forecast assumptions · '+company,rows:[
