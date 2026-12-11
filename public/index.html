@@ -985,7 +985,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   document.querySelectorAll('main>section').forEach(el=>{el.hidden=el!==panel});
   menu.open=false;panel.hidden=false;panel.scrollIntoView({behavior:'smooth',block:'start'});
  }
- function back(){userPanel.hidden=true;passwordPanel.hidden=true;document.querySelectorAll('main>section').forEach(el=>{if(!['account-users-panel','account-password-panel'].includes(el.id))el.hidden=false;});}
+ function back(){userPanel.hidden=true;passwordPanel.hidden=true;document.querySelectorAll('main>section').forEach(el=>{el.hidden=el.id==='account-users-panel'||el.id==='account-password-panel';});}
  $('account-users-open').addEventListener('click',()=>{showPanel(userPanel);loadUsers()});
  $('account-password-open').addEventListener('click',()=>showPanel(passwordPanel));
  $('account-users-back').addEventListener('click',back);
