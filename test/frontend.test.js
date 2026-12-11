@@ -104,3 +104,21 @@ test('cash forecast uses integer currency units and does not invent a confidence
   assert.match(html,/resolvedOptions\(\)\.maximumFractionDigits/);
   assert.match(html,/no unsupported confidence band is invented/);
 });
+
+
+test('GST and TDS workflows expose classifications, withholding and separate deposit controls', () => {
+  assert.match(html,/id="tx-gst-type"/);
+  assert.match(html,/id="tx-tds"/);
+  assert.match(html,/value="tds-paid"/);
+  assert.match(html,/GST output tax payable/);
+  assert.match(html,/TDS receivable/);
+});
+
+test('reports validate date ranges and include company/date filters in CSV exports', () => {
+  assert.match(html,/report-from/);
+  assert.match(html,/report-to/);
+  assert.match(html,/The From date must be on or before the To date/);
+  assert.match(html,/reportCsv\(data\.rows,data\.filters\)/);
+  assert.match(html,/Report filters/);
+  assert.match(html,/\^\[=\+@/);
+});
