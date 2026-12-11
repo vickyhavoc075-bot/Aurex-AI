@@ -429,7 +429,7 @@ function forecast(){
       movementMinor+=Math.round(Number(RUN||0)*scale);
       S.recv.forEach(function(r){if(recvDay(r)===d)movementMinor+=Math.round(Number(r.amt||0)*scale)});
       S.pay.forEach(function(p){if(payDay(p)===d)movementMinor-=Math.round(Number(p.amt||0)*scale)});
-      var forecastDate=new Date();forecastDate.setHours(0,0,0,0);forecastDate.setDate(forecastDate.getDate()+d);
+      var forecastDate=new Date(base);forecastDate.setHours(0,0,0,0);forecastDate.setDate(forecastDate.getDate()+d);
       var forecastDay=Date.UTC(forecastDate.getFullYear(),forecastDate.getMonth(),forecastDate.getDate());
       (S.recurringFlows||[]).forEach(function(flow){
         var first=new Date(String(flow.startDate||'')+'T00:00:00');
