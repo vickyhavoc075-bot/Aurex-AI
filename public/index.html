@@ -405,6 +405,19 @@ body.demo-locked main{display:none}
     <p class="sub" id="fa-depreciation-status" role="status"></p>
     <div id="fixed-asset-register" class="scroll"></div>
     <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+      <h3>Customer advance recognition</h3>
+      <p class="sub">Recognise a customer advance only against an earned sales invoice. This reduces the customer advance liability and receivable without recording another cash receipt.</p>
+      <form id="customer-advance-apply-form" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+        <label>Customer name<input id="ca-party" required maxlength="120"></label>
+        <label>Advance reference<input id="ca-advance-reference" required maxlength="120"></label>
+        <label>Sales invoice reference<input id="ca-invoice-reference" required maxlength="120"></label>
+        <label>Amount to recognise<input id="ca-amount" type="number" min="0.01" step="0.01" required></label>
+        <label>Recognition date<input id="ca-date" type="date" required></label>
+        <div style="display:flex;align-items:end"><button class="btn" type="submit">Recognise earned advance</button></div>
+      </form>
+      <p class="sub" id="ca-status" role="status"></p>
+    </div>
+    <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
       <h3>Supplier advance application</h3>
       <p class="sub">Apply a previously paid supplier advance to the same supplier's outstanding bill. This reduces the advance asset and payable without recording another cash payment.</p>
       <form id="supplier-advance-apply-form" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
@@ -694,7 +707,7 @@ if(type==='loan-out'&&(!Number.isFinite(interestAmount)||interestAmount<0||inter
 if(type==='loan-out'){var loanBalance=(S.capital||[]).filter(function(x){return String(x.party||'').toLowerCase()===party.toLowerCase()&&['loan-in','loan-out'].includes(x.type)}).reduce(function(n,x){return n+(x.type==='loan-in'?Number(x.amount||0):-Number(x.amount||0))},0);if(loanBalance<(amount-interestAmount)){$('tx-status').textContent='The recorded outstanding loan principal is insufficient for this repayment. Record the loan received first or verify the balance.';return}}
 var category=txCategory(type);if(!category){$('tx-status').textContent='This transaction type is not supported safely yet. Nothing was saved or changed.';return}if(['sales','purchase','tax','received','paid','tax-paid','tds-paid','gst-paid','advance','supplier-advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','refund-out','asset-sale','investment','transfer','adjustment'].indexOf(type)<0){$('tx-status').textContent='This transaction type is temporarily unavailable until its accounting treatment is mapped and tested in the ledger. No document or financial figures were saved or changed.';return}if(type==='sales'&&status==='completed'){$('tx-status').textContent='A sales invoice creates a customer receivable; it does not mean cash has been received. Record it as Pending, then enter a separate Payment received transaction when the customer pays.';return}if(status==='part-paid'){$('tx-status').textContent='Partial settlements are not supported yet. Nothing was saved or changed.';return}if(status==='pending'&&['sales','purchase','tax'].indexOf(type)<0){$('tx-status').textContent='Pending status is only supported for sales invoices, supplier bills and tax liabilities. Record a payment or receipt only when it is completed and verified.';return}var categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
  // Server settlement controls require an exact source reference to prevent over-settlement.
- if(['received','paid','tax-paid','supplier-advance'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
+ if(['received','paid','tax-paid','supplier-advance','advance'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
  // Validate settlement targets and local cash BEFORE the server posts the journal.
  if(type==='received'){
   var preReceivableMatches=(S.recv||[]).filter(function(x){return String(x.who||'').toLowerCase()===party.toLowerCase()&&Number(x.amt||0)+0.005>=amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});
@@ -1315,6 +1328,18 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const lines=Array.from(document.querySelectorAll('.ledger-opening-row')).map(function(row){const fields=row.querySelectorAll('input');return {accountCode:row.querySelector('select').value,debit:fields[0].value||0,credit:fields[1].value||0}}).filter(function(line){return Number(line.debit)>0||Number(line.credit)>0});
   try{const response=await fetch('/api/ledger/opening-balances',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('ledger-opening-date').value,lines})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Opening balances were not posted.');output.textContent='Opening balances posted and audit logged. Total debits and credits: '+money(result.totalDebitMinor,result.currency);await load();}
   catch(err){output.textContent=err.message;}
+ });
+ $('ca-date').value=new Date().toISOString().slice(0,10);
+ $('customer-advance-apply-form').addEventListener('submit',async function(event){
+  event.preventDefault();const output=$('ca-status');output.textContent='Recognising customer advance against the earned invoice…';
+  try{
+   const response=await fetch('/api/ledger/apply-customer-advance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({party:$('ca-party').value,advanceReference:$('ca-advance-reference').value,invoiceReference:$('ca-invoice-reference').value,amount:$('ca-amount').value,date:$('ca-date').value})});
+   const result=await response.json();if(!response.ok)throw new Error(result.error||'Customer advance could not be recognised.');
+   output.textContent='Recognised '+money(result.amountMinor,lastCurrency)+'. Remaining customer advance: '+money(result.remainingAdvanceMinor,lastCurrency)+'. Remaining invoice receivable: '+money(result.remainingInvoiceMinor,lastCurrency)+'.';
+   var localInvoice=(S.recv||[]).find(function(x){return String(x.who||'').toLowerCase()===$('ca-party').value.trim().toLowerCase()&&String(x.reference||'').toLowerCase()===$('ca-invoice-reference').value.trim().toLowerCase()});
+   if(localInvoice){localInvoice.amt=Math.max(0,Math.round((Number(localInvoice.amt||0)-Number($('ca-amount').value))*100)/100);if(localInvoice.amt<=0.005)S.recv.splice(S.recv.indexOf(localInvoice),1);persistDemoState();render()}
+   await load();
+  }catch(err){output.textContent=err.message;}
  });
  $('sa-date').value=new Date().toISOString().slice(0,10);
  $('supplier-advance-apply-form').addEventListener('submit',async function(event){
