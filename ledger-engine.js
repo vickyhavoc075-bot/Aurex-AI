@@ -90,6 +90,8 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const currency = baseCurrency;
   const taxAmount = transaction.taxAmount == null || transaction.taxAmount === '' ? 0 : Number(transaction.taxAmount);
   const reference = String(transaction.reference || '').trim();
+  const purchaseAccountCode = String(transaction.purchaseAccountCode || '');
+  const taxTreatment = String(transaction.taxTreatment || 'nonrecoverable');
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
   if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error('Tax amount must be zero or a positive amount.');
   const grossMinor = toMinorUnits(amount,currency);
@@ -108,10 +110,13 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     if (taxMinor > 0) lines.push({accountCode:'2100',credit:normalizedTax});
   } else if (type === 'purchase') {
     if (transaction.status !== 'pending') throw new Error('A supplier bill must remain pending until a separate payment is recorded.');
+    if (!['5100','1200','1500'].includes(purchaseAccountCode)) throw new Error('Choose whether this supplier bill is an operating expense, inventory or fixed asset.');
+    if (!['recoverable','nonrecoverable'].includes(taxTreatment)) throw new Error('Choose a valid supplier tax treatment.');
     sourceType = 'supplier_bill';
     description = 'Supplier bill · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'5100',debit:netAmount},{accountCode:'2000',credit:normalizedGross}];
-    if (taxMinor > 0) lines.push({accountCode:'1400',debit:normalizedTax});
+    const purchaseDebit = taxMinor > 0 && taxTreatment === 'recoverable' ? netAmount : normalizedGross;
+    lines = [{accountCode:purchaseAccountCode,debit:purchaseDebit},{accountCode:'2000',credit:normalizedGross}];
+    if (taxMinor > 0 && taxTreatment === 'recoverable') lines.push({accountCode:'1400',debit:normalizedTax});
   } else if (type === 'received') {
     if (transaction.status !== 'completed') throw new Error('A customer receipt must be confirmed before posting.');
     sourceType = 'customer_receipt';
