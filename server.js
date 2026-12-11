@@ -50,13 +50,31 @@ function cleanSnapshot(s) {
   };
   const arr = (v, name) => {
     if (!Array.isArray(v) || v.length > 500) throw new Error(`Invalid ${name}.`);
-    return v.map(x => ({
-      name: String(x.customer || x.supplier || 'Unspecified').slice(0,120),
-      amount: number(x.amount,'amount'),
-      dueInDays: number(x.dueInDays,'due date'),
-      expectedInDays: number(x.expectedInDays ?? x.paymentInDays ?? x.dueInDays,'expected date'),
-      delayDays: number(x.delayDays ?? x.earlyDays ?? 0,'delay')
-    }));
+    return v.map(x => {
+      const amount = number(x.amount,'amount');
+      if (amount < 0) throw new Error(`Invalid ${name} amount: values cannot be negative.`);
+      return {
+        name: String(x.customer || x.supplier || 'Unspecified').slice(0,120),
+        amount,
+        dueInDays: number(x.dueInDays,'due date'),
+        expectedInDays: number(x.expectedInDays ?? x.paymentInDays ?? x.dueInDays,'expected date'),
+        delayDays: number(x.delayDays ?? x.earlyDays ?? 0,'delay')
+      };
+    });
+  };
+  const rawAssumptions = s.assumptions && typeof s.assumptions === 'object' ? s.assumptions : {};
+  const assumptionNumber = (key) => rawAssumptions[key] == null ? 0 : number(rawAssumptions[key],key);
+  const assumptionDays = (key) => {
+    const values = rawAssumptions[key] == null ? [] : rawAssumptions[key];
+    if (!Array.isArray(values) || values.length > 100) throw new Error(`Invalid ${key}.`);
+    return values.map(v => number(v,key));
+  };
+  const assumptions = {
+    dailyOperatingInflow: assumptionNumber('dailyOperatingInflow'),
+    rentDays: assumptionDays('rentDays'),
+    payrollDays: assumptionDays('payrollDays'),
+    rentAmount: assumptionNumber('rentAmount'),
+    payrollAmount: assumptionNumber('payrollAmount')
   };
   return {
     currency: String(s.currency || 'USD').slice(0,8),
@@ -68,7 +86,7 @@ function cleanSnapshot(s) {
     lowestForecastDay: number(s.lowestForecastDay,'lowest cash day'),
     receivables: arr(s.receivables || [],'receivables'),
     payables: arr(s.payables || [],'payables'),
-    assumptions: s.assumptions || {},
+    assumptions,
     insights: Array.isArray(s.insights) ? s.insights.slice(0,12).map(i=>({
       severity:String(i.severity||'info').slice(0,20),
       title:String(i.title||'').slice(0,160),
