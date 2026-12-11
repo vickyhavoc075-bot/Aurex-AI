@@ -644,7 +644,8 @@ $('transaction-form').addEventListener('submit',recordTransaction);
 $('tx-date').value=new Date().toISOString().slice(0,10);
 $('tx-type').addEventListener('change',function(){
  var show=function(id,visible){$(id).hidden=!visible;};
- show('tx-refund-account-wrap',this.value==='refund-in');\n $('tx-tax-treatment-wrap').hidden=!(this.value==='purchase'||this.value==='refund-in');
+ show('tx-refund-account-wrap',this.value==='refund-in');
+ $('tx-tax-treatment-wrap').hidden=!(this.value==='purchase'||this.value==='refund-in');
  show('tx-asset-cost-wrap',this.value==='asset-sale');show('tx-asset-dep-wrap',this.value==='asset-sale');
  show('tx-transfer-from-wrap',this.value==='transfer');show('tx-transfer-to-wrap',this.value==='transfer');
  show('tx-adjustment-account-wrap',this.value==='adjustment');show('tx-adjustment-direction-wrap',this.value==='adjustment');show('tx-adjustment-reason-wrap',this.value==='adjustment');
