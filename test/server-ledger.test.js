@@ -163,4 +163,7 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   assert.equal(trial.status, 200);
   assert.equal(trialData.balanced, true);
   assert.equal(trialData.totalDebits, trialData.totalCredits);
+  const postedCount=db.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE source_type<>'opening_balance'").get().n;
+  const auditedCount=db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='journal_posted'").get().n;
+  assert.equal(auditedCount,postedCount,'every posted journal must have an audit event');
 });
