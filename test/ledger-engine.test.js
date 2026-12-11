@@ -83,7 +83,9 @@ test('maps customer receipts and supplier payments to cash and control accounts'
 });
 
 test('refuses unsupported or incorrectly staged transaction types', () => {
-  assert.throws(() => buildTransactionJournal({id:'tx-5',type:'tax',party:'Tax Office',amount:100,date:'2026-12-12',status:'pending'}),/does not have an approved ledger mapping/i);
+  const tax = buildTransactionJournal({id:'tx-5',type:'tax',party:'Tax Office',amount:100,date:'2026-12-12',status:'pending'});
+  assert.equal(tax.sourceType,'tax_liability');
+  assert.deepEqual(tax.lines.map(x=>x.accountCode),['5200','2100']);
   assert.throws(() => buildTransactionJournal({id:'tx-6',type:'sales',party:'Customer A',amount:100,date:'2026-12-12',status:'completed'}),/must remain pending/i);
 });
 
