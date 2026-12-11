@@ -32,6 +32,19 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
   FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE INDEX IF NOT EXISTS idx_ai_company_time ON ai_conversations(company_id, created_at);
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL,
+  issue TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  description TEXT NOT NULL,
+  reply_email TEXT NOT NULL,
+  screenshot_name TEXT,
+  screenshot_mime TEXT,
+  screenshot_data BLOB,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_support_created ON support_tickets(created_at);
 `);
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'INR');
@@ -78,6 +91,67 @@ app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:fals
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
+
+const supportLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
+const supportMailerReady = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+let supportTransport = null;
+if (supportMailerReady) {
+  const nodemailer = (await import('nodemailer')).default;
+  supportTransport = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: String(process.env.SMTP_SECURE || 'false') === 'true',
+    auth: {user: process.env.SMTP_USER, pass: process.env.SMTP_PASS}
+  });
+}
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'vickyhavoc075@gmail.com';
+
+app.post('/api/support/tickets', supportLimiter, async (req,res) => {
+  try {
+    const body = req.body || {};
+    const category = String(body.category || '').trim().slice(0,100);
+    const issue = String(body.issue || '').trim().slice(0,160);
+    const subject = String(body.subject || '').trim().slice(0,140);
+    const description = String(body.description || '').trim().slice(0,5000);
+    const replyEmail = String(body.replyEmail || '').trim().slice(0,180);
+    if (!category || !issue || !subject || !description || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(replyEmail)) {
+      return res.status(400).json({error:'Complete the category, issue, subject, description and a valid reply email.'});
+    }
+    let screenshotBuffer = null, screenshotName = null, screenshotMime = null;
+    if (body.screenshot) {
+      screenshotMime = String(body.screenshot.mimeType || '');
+      screenshotName = String(body.screenshot.name || 'screenshot').replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,160);
+      const encoded = body.screenshot.dataBase64;
+      if (!['image/png','image/jpeg','image/webp'].includes(screenshotMime) || typeof encoded !== 'string' || encoded.length > 7*1024*1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+        return res.status(400).json({error:'Screenshot must be PNG, JPG or WEBP and no larger than 5 MB.'});
+      }
+      screenshotBuffer = Buffer.from(encoded,'base64');
+      if (!screenshotBuffer.length || screenshotBuffer.length > 5*1024*1024) return res.status(413).json({error:'Screenshot must be 5 MB or smaller.'});
+      const valid = screenshotMime==='image/png' ? screenshotBuffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : screenshotMime==='image/jpeg' ? screenshotBuffer[0]===0xff && screenshotBuffer[1]===0xd8 && screenshotBuffer[2]===0xff : screenshotBuffer.subarray(0,4).toString('ascii')==='RIFF' && screenshotBuffer.subarray(8,12).toString('ascii')==='WEBP';
+      if (!valid) return res.status(415).json({error:'Screenshot content does not match its file type.'});
+    }
+    const ticketId = 'AUX-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    db.prepare(`INSERT INTO support_tickets(id,category,issue,subject,description,reply_email,screenshot_name,screenshot_mime,screenshot_data)
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(ticketId,category,issue,subject,description,replyEmail,screenshotName,screenshotMime,screenshotBuffer);
+    let emailSent = false;
+    if (supportTransport) {
+      const attachments = screenshotBuffer ? [{filename:screenshotName,content:screenshotBuffer,contentType:screenshotMime}] : [];
+      await supportTransport.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: SUPPORT_EMAIL,
+        replyTo: replyEmail,
+        subject: '[AUREX Support ' + ticketId + '] ' + subject,
+        text: 'Ticket: ' + ticketId + '\\nCategory: ' + category + '\\nIssue: ' + issue + '\\nReply email: ' + replyEmail + '\\n\\n' + description,
+        attachments
+      });
+      emailSent = true;
+    }
+    res.status(201).json({ticketId,emailSent,stored:true});
+  } catch (err) {
+    console.error('AUREX support ticket error:',err?.message||err);
+    res.status(500).json({error:'Support request could not be completed. Please retry.'});
+  }
+});
 
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
