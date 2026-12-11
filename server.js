@@ -57,41 +57,13 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false
 }));
 
-// Prototype access is fail-closed: configure both values in Render before opening the site.
-const accessUsername = process.env.AUREX_ACCESS_USERNAME || '';
-const accessPassword = process.env.AUREX_ACCESS_PASSWORD || '';
-const authLimiter = rateLimit({windowMs:15*60_000,limit:30,standardHeaders:true,legacyHeaders:false,message:{error:'Too many authentication attempts. Try again later.'}});
-function safeEqual(a,b) {
-  const left = Buffer.from(String(a));
-  const right = Buffer.from(String(b));
-  return left.length === right.length && crypto.timingSafeEqual(left,right);
-}
+// Temporary prototype mode: no server-side sign-in. The UI provides a demo employee entry screen.
+// Do not use this public preview with real or confidential company data.
 app.use((req,res,next) => {
   if (process.env.NODE_ENV === 'production' && !req.secure) return res.redirect(308, 'https://' + req.get('host') + req.originalUrl);
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Pragma','no-cache');
   res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
-  if (!accessUsername || accessPassword.length < 24) {
-    return res.status(503).type('text').send('AUREX preview is locked. Configure AUREX_ACCESS_USERNAME and a strong AUREX_ACCESS_PASSWORD (at least 24 characters) in the server environment.');
-  }
-  const header = req.headers.authorization || '';
-  const match = /^Basic\s+([A-Za-z0-9+/=]+)$/.exec(header);
-  let suppliedUser = '', suppliedPassword = '';
-  if (match) {
-    try {
-      const decoded = Buffer.from(match[1],'base64').toString('utf8');
-      const split = decoded.indexOf(':');
-      if (split >= 0) { suppliedUser = decoded.slice(0,split); suppliedPassword = decoded.slice(split+1); }
-    } catch {}
-  }
-  const valid = safeEqual(suppliedUser,accessUsername) & safeEqual(suppliedPassword,accessPassword);
-  if (!valid) {
-    authLimiter(req,res,() => {
-      res.setHeader('WWW-Authenticate','Basic realm="AUREX Private Preview", charset="UTF-8"');
-      res.status(401).type('text').send('Authentication required.');
-    });
-    return;
-  }
   if (['POST','PUT','PATCH','DELETE'].includes(req.method) && req.headers.origin) {
     const expectedOrigin = `${req.protocol}://${req.get('host')}`;
     if (req.headers.origin !== expectedOrigin) return res.status(403).json({error:'Cross-origin request blocked.'});
