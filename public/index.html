@@ -925,15 +925,15 @@ function reportRowsBase(type){
  var pay=(S.pay||[]).map(function(p){return{date:p.invoiceDate||p.date||p.createdAt||'',company:p.who||'',supplier:p.who||'',recordId:p.id||'',amountOutstanding:p.amt||0,dueInDays:p.due||'',scheduledPaymentInDays:payDay(p),reference:p.reference||'',status:p.status||'Open'}});
  var recurring=(S.recurringFlows||[]).map(function(x){return{description:x.label||'',direction:x.direction||'',amount:x.amount||0,firstOccurrence:x.startDate||'',intervalDays:x.intervalDays||''}});
  var companies={};try{companies=JSON.parse(localStorage.getItem('aurex-company-profiles-v1')||'{}')}catch(e){}
- var companyRows=Object.keys(companies).map(function(k){var p=companies[k]||{};return{name:p.name||k,relationship:p.type||'',contact:p.contact||'',email:p.email||'',phone:p.phone||'',website:p.website||'',industry:p.industry||'',taxOrRegistrationId:p.taxId||'',address:p.address||''}});
+ var companyRows=Object.keys(companies).map(function(k){var p=companies[k]||{};return{name:p.name||k,relationship:p.type||'',contact:p.contact||'',email:p.email||'',phone:p.phone||'',website:p.website||'',industry:p.industry||'',taxOrRegistrationId:p.taxId||'',address:p.address||'',scope:'Current profile; no historical effective date'}});
  if(type==='transactions')return{title:'Transaction register',rows:transactions};
  if(type==='receivables')return{title:'Accounts receivable',rows:recv};
  if(type==='payables')return{title:'Accounts payable',rows:pay};
  if(type==='recurring')return{title:'Recurring cash-flow assumptions',rows:recurring};
  if(type==='companies')return{title:'Customer and supplier directory',rows:companyRows};
  if(type==='cash-position')return{title:'Cash position and forecast assumptions',rows:[
-  {metric:'Available cash balance',value:S.cash,currency:currentCurrency()},
-  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
+  {metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace snapshot; date filters do not create historical balances'},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency(),scope:'Current workspace setting; not a historical balance'},
   {metric:'Outstanding receivables',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
   {metric:'Outstanding payables',value:(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
   {metric:'Net outstanding position (receivables less payables)',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0)-(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
