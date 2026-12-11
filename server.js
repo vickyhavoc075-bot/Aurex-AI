@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 import { cleanSnapshot, calculateSnapshot } from './finance-engine.js';
-import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal } from './ledger-engine.js';
+import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal, toMinorUnits } from './ledger-engine.js';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -517,6 +517,51 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
   } catch (err) {
     if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.',...(process.env.NODE_ENV==='test'?{diagnostic:err.message,code:err.code}: {})});
     res.status(400).json({error:err?.message||'The transaction could not be posted to the ledger.'});
+  }
+});
+
+const openingBalanceLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
+app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
+  const companyId = 'demo-company'; // Demo tenant until authenticated company identity is implemented.
+  try {
+    const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    if (!company) return res.status(404).json({error:'Company ledger was not found.'});
+    if (db.prepare('SELECT 1 FROM journal_entries WHERE company_id=? LIMIT 1').get(companyId)) {
+      return res.status(409).json({error:'Opening balances can only be entered before any other ledger journal. Use a reviewed adjustment journal after bookkeeping has started.'});
+    }
+    const date = String(req.body?.date || '');
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) {
+      return res.status(400).json({error:'Enter a valid opening balance date in YYYY-MM-DD format.'});
+    }
+    const input = req.body?.lines;
+    if (!Array.isArray(input) || input.length<2 || input.length>100) return res.status(400).json({error:'Enter between 2 and 100 opening balance account lines.'});
+    let debitTotal=0,creditTotal=0;
+    const lines=input.map((line,index)=>{
+      const code=String(line?.accountCode||'').trim();
+      const account=db.prepare('SELECT code,account_type FROM ledger_accounts WHERE company_id=? AND code=? AND is_active=1').get(companyId,code);
+      if(!account) throw new Error('Opening balance line '+(index+1)+' uses an inactive or unknown account.');
+      if(['income','expense'].includes(account.account_type)) throw new Error('Opening balances must use balance-sheet accounts, not income or expense accounts.');
+      const debit=line?.debit==null||line.debit===''?0:toMinorUnits(line.debit,company.base_currency);
+      const credit=line?.credit==null||line.credit===''?0:toMinorUnits(line.credit,company.base_currency);
+      if((debit>0)===(credit>0)) throw new Error('Each opening balance line must contain either a debit or a credit amount.');
+      debitTotal+=debit; creditTotal+=credit;
+      return {accountCode:code,debitMinor:debit,creditMinor:credit,memo:String(line.memo||'Opening balance').slice(0,240)};
+    });
+    if(debitTotal<=0||debitTotal!==creditTotal) return res.status(400).json({error:'Opening balances must balance exactly. Total debits must equal total credits.'});
+    const journalId=crypto.randomUUID();
+    const insert=db.transaction(()=>{
+      db.prepare(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(journalId,companyId,date,company.base_currency,'opening_balance','opening-'+date,'Verified opening balances',debitTotal,creditTotal);
+      const addLine=db.prepare('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES(?,?,?,?,?,?,?)');
+      lines.forEach((line,index)=>addLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'opening_balances_posted',journalId,JSON.stringify({date,currency:company.base_currency,lineCount:lines.length,totalDebitMinor:debitTotal,totalCreditMinor:creditTotal}));
+    });
+    insert();
+    return res.status(201).json({posted:true,journalId,date,currency:company.base_currency,totalDebitMinor:debitTotal,totalCreditMinor:creditTotal});
+  } catch(err) {
+    if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Opening balances conflict with an existing ledger record.'});
+    return res.status(400).json({error:err?.message||'Opening balances could not be posted.'});
   }
 });
 
