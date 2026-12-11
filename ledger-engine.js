@@ -55,25 +55,31 @@ export function validateJournalEntry(entry) {
 }
 
 export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
-  { code: '1000', name: 'Cash and bank control', type: 'asset', normalBalance: 'debit' },\n  { code: '1010', name: 'Current bank account', type: 'asset', normalBalance: 'debit' },\n  { code: '1020', name: 'Cash in hand', type: 'asset', normalBalance: 'debit' },
+  { code: '1000', name: 'Cash and bank control', type: 'asset', normalBalance: 'debit' },
+  { code: '1010', name: 'Current bank account', type: 'asset', normalBalance: 'debit' },
+  { code: '1020', name: 'Cash in hand', type: 'asset', normalBalance: 'debit' },
   { code: '1100', name: 'Accounts receivable', type: 'asset', normalBalance: 'debit' },
   { code: '1200', name: 'Inventory', type: 'asset', normalBalance: 'debit' },
   { code: '1300', name: 'Supplier advances', type: 'asset', normalBalance: 'debit' },
   { code: '1400', name: 'Input tax recoverable', type: 'asset', normalBalance: 'debit' },
-  { code: '1500', name: 'Fixed assets', type: 'asset', normalBalance: 'debit' },\n  { code: '1600', name: 'Investments and fixed deposits', type: 'asset', normalBalance: 'debit' },
+  { code: '1500', name: 'Fixed assets', type: 'asset', normalBalance: 'debit' },
+  { code: '1600', name: 'Investments and fixed deposits', type: 'asset', normalBalance: 'debit' },
   { code: '1590', name: 'Accumulated depreciation', type: 'contra_asset', normalBalance: 'credit' },
   { code: '2000', name: 'Accounts payable', type: 'liability', normalBalance: 'credit' },
   { code: '2100', name: 'Tax payable', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Customer advances', type: 'liability', normalBalance: 'credit' },
   { code: '2300', name: 'Loans payable', type: 'liability', normalBalance: 'credit' },
-  { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },\n  { code: '3200', name: 'Investor capital', type: 'equity', normalBalance: 'credit' },
+  { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },
+  { code: '3200', name: 'Investor capital', type: 'equity', normalBalance: 'credit' },
   { code: '3100', name: 'Retained earnings', type: 'equity', normalBalance: 'credit' },
   { code: '4000', name: 'Sales revenue', type: 'income', normalBalance: 'credit' },
-  { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },\n  { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
+  { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },
+  { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
   { code: '5000', name: 'Cost of goods sold', type: 'expense', normalBalance: 'debit' },
   { code: '5100', name: 'Operating expenses', type: 'expense', normalBalance: 'debit' },
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
-  { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },\n  { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' }
+  { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },
+  { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' }
 ]);
 
 
