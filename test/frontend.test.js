@@ -72,7 +72,7 @@ test('general ledger panel displays server trial balance and journal history', (
 
 
 test('expanded transaction types require their accounting classifications', () => {
-  for (const type of ['refund-in','asset-sale','investment','transfer','adjustment']) assert.match(html,new RegExp('value="' + type + '"'));
+  for (const type of ['refund-in','refund-out','asset-sale','investment','transfer','adjustment']) assert.match(html,new RegExp('value="' + type + '"'));
   for (const field of ['tx-refund-account','tx-asset-cost','tx-transfer-from','tx-adjustment-reason','tx-loan-interest','tx-cash-account']) assert.match(html,new RegExp('id="' + field + '"'));
   assert.match(html,/cashAccountCode:entry\.cashAccountCode/);
   assert.match(html,/interestAmount:entry\.interestAmount/);
