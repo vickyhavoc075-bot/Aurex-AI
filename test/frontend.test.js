@@ -39,3 +39,19 @@ test('static dashboard element references resolve and IDs are unique', () => {
   const missing = [...new Set(references.filter(id => !idSet.has(id)))];
   assert.deepEqual(missing, [], 'every static JavaScript element reference must exist');
 });
+
+test('core transactions post to the server ledger before local balance updates', () => {
+  assert.match(html, /fetch\('\/api\/ledger\/post-transaction'/);
+  assert.match(html, /entry\.journalId=ledgerResult\.journalId/);
+  assert.match(html, /Ledger posting failed:/);
+});
+
+test('unsupported transaction types are blocked until ledger mappings exist', () => {
+  assert.match(html, /temporarily unavailable until its accounting treatment is mapped/);
+});
+
+test('invoice settlement matching is checked before a ledger posting request', () => {
+  const validation = html.indexOf("var preReceiptMatches=");
+  const posting = html.indexOf("fetch('/api/ledger/post-transaction'");
+  assert.ok(validation >= 0 && posting > validation);
+});
