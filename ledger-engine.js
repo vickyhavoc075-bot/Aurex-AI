@@ -73,6 +73,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '3200', name: 'Investor capital', type: 'equity', normalBalance: 'credit' },
   { code: '3100', name: 'Retained earnings', type: 'equity', normalBalance: 'credit' },
   { code: '4000', name: 'Sales revenue', type: 'income', normalBalance: 'credit' },
+  { code: '4050', name: 'Sales returns and allowances', type: 'contra_income', normalBalance: 'debit' },
   { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },
   { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
   { code: '5000', name: 'Cost of goods sold', type: 'expense', normalBalance: 'debit' },
@@ -116,11 +117,11 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   let sourceType, description, lines;
   const completed = transaction.status === 'completed';
   const pending = transaction.status === 'pending';
-  const settlementOnly = ['received','paid','tax-paid'].includes(type);
+  const settlementOnly = ['received','paid','tax-paid','refund-out'].includes(type);
   if (settlementOnly && !completed) throw new Error('A receipt or payment must be confirmed before posting.');
   if (['sales','purchase','tax'].includes(type) && !pending) throw new Error('Invoices, supplier bills and tax liabilities must remain pending until separately settled.');
   if (!settlementOnly && !['sales','purchase','tax'].includes(type) && !completed) throw new Error('This transaction must be completed and verified before posting.');
-  if (settlementOnly && taxMinor > 0) throw new Error('Tax breakdown belongs on the original invoice or bill, not on its settlement.');
+  if (settlementOnly && taxMinor > 0 && type !== 'refund-out') throw new Error('Tax breakdown belongs on the original invoice or bill, not on its settlement.');
   if (type === 'loan-out' && taxMinor > 0) throw new Error('Loan repayment tax must be recorded separately from principal and interest.');
   if (type === 'sales') {
     sourceType = 'customer_invoice';
@@ -179,6 +180,12 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     sourceType = 'fixed_asset_purchase';
     description = 'Fixed asset purchase · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'1500',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
+  } else if (type === 'refund-out') {
+    sourceType='customer_refund';
+    description='Customer refund paid · '+party+(reference?' · '+reference:'');
+    lines=[{accountCode:'4050',debit:netAmount}];
+    if(taxMinor>0) lines.push({accountCode:'2100',debit:normalizedTax});
+    lines.push({accountCode:cashAccountCode,credit:normalizedGross});
   } else if (type === 'refund-in') {
     const refundAccountCode=String(transaction.refundAccountCode||'');
     if (!['5000','5100','1200','1500'].includes(refundAccountCode)) throw new Error('Choose the original expense, inventory or fixed-asset account being refunded.');
