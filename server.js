@@ -512,6 +512,8 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
         db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES(?,?,?,?,?)')
           .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType);
       }
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''}));
     });
     post();
     res.status(201).json({posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency});
