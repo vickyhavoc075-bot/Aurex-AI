@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 import Database from 'better-sqlite3';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,9 +35,71 @@ CREATE INDEX IF NOT EXISTS idx_ai_company_time ON ai_conversations(company_id, c
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'USD');
 
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({limit:'22mb'}));
-app.use(express.static(path.join(__dirname,'public')));
+// Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
+app.set('trust proxy', 1);
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'"],
+      fontSrc: ["'self'", 'data:'],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      frameAncestors: ["'none'"],
+      formAction: ["'self'"]
+    }
+  },
+  referrerPolicy: { policy: 'no-referrer' },
+  crossOriginEmbedderPolicy: false
+}));
+
+// Prototype access is fail-closed: configure both values in Render before opening the site.
+const accessUsername = process.env.AUREX_ACCESS_USERNAME || '';
+const accessPassword = process.env.AUREX_ACCESS_PASSWORD || '';
+const authLimiter = rateLimit({windowMs:15*60_000,limit:30,standardHeaders:true,legacyHeaders:false,message:{error:'Too many authentication attempts. Try again later.'}});
+function safeEqual(a,b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && crypto.timingSafeEqual(left,right);
+}
+app.use((req,res,next) => {
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Pragma','no-cache');
+  res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
+  if (!accessUsername || accessPassword.length < 24) {
+    return res.status(503).type('text').send('AUREX preview is locked. Configure AUREX_ACCESS_USERNAME and a strong AUREX_ACCESS_PASSWORD (at least 24 characters) in the server environment.');
+  }
+  const header = req.headers.authorization || '';
+  const match = /^Basic\\s+([A-Za-z0-9+/=]+)$/.exec(header);
+  let suppliedUser = '', suppliedPassword = '';
+  if (match) {
+    try {
+      const decoded = Buffer.from(match[1],'base64').toString('utf8');
+      const split = decoded.indexOf(':');
+      if (split >= 0) { suppliedUser = decoded.slice(0,split); suppliedPassword = decoded.slice(split+1); }
+    } catch {}
+  }
+  const valid = safeEqual(suppliedUser,accessUsername) & safeEqual(suppliedPassword,accessPassword);
+  if (!valid) {
+    authLimiter(req,res,() => {
+      res.setHeader('WWW-Authenticate','Basic realm="AUREX Private Preview", charset="UTF-8"');
+      res.status(401).type('text').send('Authentication required.');
+    });
+    return;
+  }
+  if (['POST','PUT','PATCH','DELETE'].includes(req.method) && req.headers.origin) {
+    const expectedOrigin = `${req.protocol}://${req.get('host')}`;
+    if (req.headers.origin !== expectedOrigin) return res.status(403).json({error:'Cross-origin request blocked.'});
+  }
+  next();
+});
+
+app.use(express.json({limit:'22mb',strict:true}));
+app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
@@ -154,6 +217,14 @@ app.post('/api/documents/extract', documentLimiter, async (req,res) => {
     }
     const bytes = Buffer.from(dataBase64,'base64');
     if (!bytes.length || bytes.length > 15*1024*1024) return res.status(413).json({error:'File must be 15 MB or smaller.'});
+    // Do not trust the browser-supplied MIME type; verify the file signature.
+    const signatures = {
+      'application/pdf': bytes.subarray(0,5).toString('ascii') === '%PDF-',
+      'image/jpeg': bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+      'image/png': bytes.length >= 8 && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+      'image/webp': bytes.length >= 12 && bytes.subarray(0,4).toString('ascii') === 'RIFF' && bytes.subarray(8,12).toString('ascii') === 'WEBP'
+    };
+    if (!signatures[mimeType]) return res.status(415).json({error:'The file content does not match its declared format.'});
     const isPdf = mimeType === 'application/pdf';
     const dataUrl = `data:${mimeType};base64,${dataBase64}`;
     const content = isPdf
