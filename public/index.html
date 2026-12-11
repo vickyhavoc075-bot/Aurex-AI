@@ -418,26 +418,26 @@ function setHTML(id,html,sig){var el=$(id),ch=sig!==LSIG[id];LSIG[id]=sig;el.inn
 function snap(){return Array.prototype.map.call(document.querySelectorAll('#recv tr,#pay tr'),function(r){return r.textContent})}
 function flashRows(o){var rows=document.querySelectorAll('#recv tr,#pay tr');if(o.length===rows.length)Array.prototype.forEach.call(rows,function(r,i){if(r.textContent!==o[i])r.classList.add('chg')});var li=$('log').lastElementChild;if(S.log.length>LL&&li)li.className='new';LL=S.log.length}
 function forecast(){
-  var out=[],bal=S.cash;
+  var out=[],digits=new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency()}).resolvedOptions().maximumFractionDigits,scale=Math.pow(10,digits),balanceMinor=Math.round(Number(S.cash||0)*scale);
   for(var d=0;d<=DAYS;d++){
-    var movement=0;
+    var movementMinor=0;
     if(d>0){
-      movement+=RUN;
-      S.recv.forEach(function(r){if(recvDay(r)===d)movement+=r.amt});
-      S.pay.forEach(function(p){if(payDay(p)===d)movement-=p.amt});
+      movementMinor+=Math.round(Number(RUN||0)*scale);
+      S.recv.forEach(function(r){if(recvDay(r)===d)movementMinor+=Math.round(Number(r.amt||0)*scale)});
+      S.pay.forEach(function(p){if(payDay(p)===d)movementMinor-=Math.round(Number(p.amt||0)*scale)});
       var forecastDate=new Date();forecastDate.setHours(0,0,0,0);forecastDate.setDate(forecastDate.getDate()+d);
       var forecastDay=Date.UTC(forecastDate.getFullYear(),forecastDate.getMonth(),forecastDate.getDate());
       (S.recurringFlows||[]).forEach(function(flow){
         var first=new Date(String(flow.startDate||'')+'T00:00:00');
         if(!Number.isFinite(first.getTime()))return;
-        var firstDay=Date.UTC(first.getFullYear(),first.getMonth(),first.getDate());
-        var elapsed=Math.round((forecastDay-firstDay)/86400000),interval=Number(flow.intervalDays);
-        if(elapsed>=0&&Number.isInteger(interval)&&interval>0&&elapsed%interval===0)movement+=(flow.direction==='inflow'?1:-1)*Number(flow.amount||0);
+        var firstDay=Date.UTC(first.getFullYear(),first.getMonth(),first.getDate()),elapsed=Math.round((forecastDay-firstDay)/86400000),interval=Number(flow.intervalDays);
+        if(elapsed>=0&&Number.isInteger(interval)&&interval>0&&elapsed%interval===0)movementMinor+=(flow.direction==='inflow'?1:-1)*Math.round(Number(flow.amount||0)*scale);
       });
-      bal+=movement;
+      balanceMinor+=movementMinor;
     }
-    var sd=2500*Math.sqrt(d);
-    out.push({d:d,base:bal,lo:bal-sd,hi:bal+sd,movement:movement});
+    var balance=balanceMinor/scale;
+    // The forecast is deterministic from recorded dates and assumptions; no unsupported confidence band is invented.
+    out.push({d:d,base:balance,lo:balance,hi:balance,movement:movementMinor/scale});
   }
   return out;
 }
