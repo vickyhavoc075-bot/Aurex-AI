@@ -56,14 +56,16 @@ export function cleanSnapshot(s) {
   const currency = String(s.currency || 'INR').toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Currency must be a three-letter ISO currency code.');
   const forecastDays = number(s.forecastDays || 60,'forecast days');
-  if (!Number.isInteger(forecastDays) || forecastDays < 1) throw new Error('Forecast days must be a whole number from 1 to 365.');
+  if (!Number.isInteger(forecastDays) || forecastDays < 1 || forecastDays > 365) throw new Error('Forecast days must be a whole number from 1 to 365.');
+  const forecastStartDate=validISODate(s.forecastStartDate || new Date().toISOString().slice(0,10),'Forecast start date');
   const minimumCashBuffer = number(s.minimumCashBuffer,'cash buffer');
   if (minimumCashBuffer < 0) throw new Error('Cash buffer cannot be negative.');
   return {
     currency,
     cashToday: number(s.cashToday,'cash balance'),
     minimumCashBuffer,
-    forecastDays,\n    forecastStartDate,
+    forecastDays,
+    forecastStartDate,
     forecastEndCash: number(s.forecastEndCash,'ending cash'),
     lowestForecastCash: number(s.lowestForecastCash,'lowest cash'),
     lowestForecastDay: number(s.lowestForecastDay,'lowest cash day'),
