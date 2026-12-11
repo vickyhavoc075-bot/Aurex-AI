@@ -490,7 +490,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
   }
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
   S.transactions=S.transactions||[];if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
-  persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value='';
+  persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-tax').value='0';$('tx-reference').value='';$('tx-file').value='';
  }).catch(function(){$('tx-status').textContent='The document could not be saved. No transaction or financial figures were changed. Please try again.'});
 }
 $('transaction-form').addEventListener('submit',recordTransaction);
@@ -498,7 +498,7 @@ $('tx-date').value=new Date().toISOString().slice(0,10);
 $('tx-type').addEventListener('change',function(){
  var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out'||t==='transfer'||t==='adjustment';
  $('tx-due').disabled=paid;$('tx-expected').disabled=paid;
- $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';
+ $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';if(['sales','purchase'].indexOf(t)<0)$('tx-tax').value='0';
  if(['sales','purchase','tax'].indexOf(t)>=0)$('tx-status-type').value='pending';else $('tx-status-type').value='completed';
  $('tx-reference').placeholder=['received','paid','tax-paid'].indexOf(t)>=0?'Exact invoice / bill reference (recommended)':'Reference / invoice / bank ID';
 });
@@ -720,6 +720,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    else document.getElementById('tx-type').value=type;
    document.getElementById('tx-party').value=d.party_name||'';
    var postingAmount=d.payment_status==='part_paid'&&d.balance_due!==null&&Number.isFinite(Number(d.balance_due))?d.balance_due:d.total_amount;document.getElementById('tx-amount').value=Number.isFinite(Number(postingAmount))&&postingAmount!==null?postingAmount:'';
+   document.getElementById('tx-tax').value=Number.isFinite(Number(d.tax_amount))&&d.tax_amount!==null?d.tax_amount:0;
    document.getElementById('tx-date').value=d.document_date||new Date().toISOString().slice(0,10);
    document.getElementById('tx-reference').value=d.document_number||'';
    document.getElementById('tx-status-type').value=d.payment_status==='paid'?'completed':'pending';
