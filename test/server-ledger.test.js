@@ -27,6 +27,8 @@ delete process.env.AUREX_ACCESS_PASSWORD;
 const { server, db } = await import('../server.js');
 await new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve));
 const baseUrl = 'http://127.0.0.1:' + server.address().port;
+assert.deepEqual(db.prepare("SELECT name,account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='1000'").get(),{name:'Legacy cash account',account_type:'asset'});
+assert.equal(db.prepare("SELECT account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='4050'").get()?.account_type,'contra_income');
 
 after(async () => {
   await new Promise(resolve => server.close(resolve));
