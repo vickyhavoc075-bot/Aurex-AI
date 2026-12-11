@@ -147,7 +147,7 @@ main{position:relative;z-index:1}
   <h2>Invoices, payments & tax transactions</h2>
   <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
   <form id="transaction-form" class="settings-grid">
-    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option><option value="asset-buy">Asset purchase</option><option value="asset-sale">Asset sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Approved adjustment</option></select></label>
+    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option><option value="asset-buy">Asset purchase</option><option value="asset-sale">Asset sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option></select></label>
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
     <label>Due in (days)<input id="tx-due" type="number" min="0" max="365" step="1" value="14"></label>
@@ -343,7 +343,7 @@ function recordTransaction(e){
  var id='tx-'+Date.now(),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset-buy'?'Asset purchase recorded':type==='asset-sale'?'Asset sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
  var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in','sales','asset-sale'].indexOf(type)>=0;
  // Save the source file first. No financial state is changed unless this succeeds.
- var saveSource=file?addCompanyDoc('AUREX Demo Company',file,'transaction-files'):Promise.resolve(null);
+ var saveSource=file?addCompanyDoc(party,file,'transaction-files'):Promise.resolve(null);
  saveSource.then(function(docId){
   if(file){entry.attachmentId=docId}
   if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});
@@ -362,7 +362,6 @@ function recordTransaction(e){
    if(S.cash<entry.amount){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was recorded or changed.';return}
    S.cash=Math.round((S.cash-entry.amount)*100)/100;
   }
-  if(completed&&type==='asset-sale')S.cash=Math.round((S.cash+entry.amount)*100)/100;
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
   S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
   persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value='';
@@ -435,6 +434,7 @@ function renderCompany(){
   {id:'sales-invoices',title:'Sales invoices',desc:'RECURRING · Priority 2 · Upload invoices issued and credit notes as transactions occur',accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'},
   {id:'purchase-invoices',title:'Purchase invoices & bills',desc:'RECURRING · Priority 3 · Upload supplier invoices, expense bills and receipts as received',accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'},
   {id:'bank',title:'Bank statements & financial reports',desc:'RECURRING · Priority 4 · Upload each statement period and updated financial reports',accept:'.pdf,.xls,.xlsx,.csv,.jpg,.png'},
+  {id:'transaction-files',title:'Transaction supporting documents',desc:'RECURRING · Automatically linked to the related customer, supplier or authority record',accept:'.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx'},
   {id:'purchase-orders',title:'Purchase orders & delivery records',desc:'RECURRING · Priority 5 · Upload purchase orders, delivery notes and goods-received records',accept:'.pdf,.doc,.docx,.jpg,.png'},
   {id:'insurance',title:'Insurance & licences',desc:'RECURRING · Priority 6 · Upload renewals and updated permits or licences when issued',accept:'.pdf,.jpg,.jpeg,.png'},
   {id:'registration',title:'Company registration documents',desc:'ONE-TIME / AS-CHANGED · Incorporation certificate, business registration and constitutional documents',accept:'.pdf,.jpg,.jpeg,.png'},
@@ -520,7 +520,7 @@ render();
    if(!type){status.textContent='AUREX extracted the document, but its type does not map safely to a transaction. Review it and choose the correct transaction type manually.'}
    else document.getElementById('tx-type').value=type;
    document.getElementById('tx-party').value=d.party_name||'';
-   document.getElementById('tx-amount').value=Number.isFinite(Number(d.total_amount))&&d.total_amount!==null?d.total_amount:'';
+   var postingAmount=d.payment_status==='part_paid'&&d.balance_due!==null&&Number.isFinite(Number(d.balance_due))?d.balance_due:d.total_amount;document.getElementById('tx-amount').value=Number.isFinite(Number(postingAmount))&&postingAmount!==null?postingAmount:'';
    document.getElementById('tx-date').value=d.document_date||new Date().toISOString().slice(0,10);
    document.getElementById('tx-reference').value=d.document_number||'';
    document.getElementById('tx-status-type').value=d.payment_status==='paid'?'completed':'pending';
