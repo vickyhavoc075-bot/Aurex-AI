@@ -167,3 +167,44 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   const auditedCount=db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='journal_posted'").get().n;
   assert.equal(auditedCount,postedCount,'every posted journal must have an audit event');
 });
+
+
+test('fixed asset register posts depreciation with residual-value and audit controls', async () => {
+  const purchase=await post({id:'int-fixed-asset-purchase',type:'asset-buy',party:'Asset Vendor',amount:120000,cashAccountCode:'1010',status:'completed',reference:'FA-INV-001'});
+  assert.equal(purchase.status,201,JSON.stringify(purchase));
+  const journalRows=(await (await fetch(baseUrl+'/api/ledger/journals')).json()).journals;
+  const acquisition=journalRows.find(row=>row.source_id==='int-fixed-asset-purchase');
+  assert.ok(acquisition);
+  const registration=await fetch(baseUrl+'/api/ledger/fixed-assets',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({acquisitionJournalId:acquisition.id,asset:{
+      name:'Office laptop',reference:'FA-LAPTOP-001',cost:120000,residualValue:12000,
+      usefulLifeMonths:36,method:'straight_line',acquisitionDate:'2026-12-12',inServiceDate:'2026-12-15'
+    }})
+  });
+  assert.equal(registration.status,201,await registration.clone().text());
+  const assetId=(await registration.json()).assetId;
+  const beforeService=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({throughDate:'2026-12-14'})
+  });
+  assert.equal(beforeService.status,400);
+  const depreciation=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({throughDate:'2027-02-28'})
+  });
+  assert.equal(depreciation.status,201,await depreciation.clone().text());
+  const depData=await depreciation.json();
+  assert.equal(depData.depreciationMinor,600000);
+  assert.equal(depData.accumulatedDepreciationMinor,600000);
+  const duplicate=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({throughDate:'2027-02-28'})
+  });
+  assert.equal(duplicate.status,409);
+  const assets=await (await fetch(baseUrl+'/api/ledger/fixed-assets')).json();
+  assert.equal(assets.assets.length,1);
+  assert.equal(assets.assets[0].accumulated_depreciation_minor,600000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_registered'").get().n,1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_depreciation_posted'").get().n,1);
+});
