@@ -199,7 +199,19 @@ body.demo-locked main{display:none}
   </form>
   <div id="support-ticket-result" class="company-empty" hidden></div>
 </section>
-<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub">AUREX CONFIGURATION</div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Base currency<select id="cfg-currency"><option>USD</option><option>INR</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Autonomy policy<select id="cfg-policy"><option value="approval">Require human approval</option><option value="recommend">Recommendations only</option></select></label></div><p class="sub">These are browser-local demo preferences. Authentication, team permissions and live integrations are not implemented yet.</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span></section><section class="kpis" id="kpis"></section>
+<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub">AUREX CONFIGURATION</div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Base currency<select id="cfg-currency"><option>USD</option><option>INR</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Autonomy policy<select id="cfg-policy"><option value="approval">Require human approval</option><option value="recommend">Recommendations only</option></select></label></div><p class="sub">These are browser-local demo preferences. Authentication, team permissions and live integrations are not implemented yet.</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
+<div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px">
+<h2>Recurring cash-flow assumptions</h2><p class="sub">Add known recurring inflows or outflows to improve the cash forecast. These are planning assumptions, not confirmed bank transactions.</p>
+<div class="settings-grid">
+<label>Description<input id="recurring-label" maxlength="80" placeholder="e.g. Office rent"></label>
+<label>Cash movement<select id="recurring-direction"><option value="outflow">Cash outflow</option><option value="inflow">Cash inflow</option></select></label>
+<label>Amount<input id="recurring-amount" type="number" min="0.01" step="0.01" placeholder="Amount"></label>
+<label>First occurrence<input id="recurring-start" type="date"></label>
+<label>Repeat every<select id="recurring-interval"><option value="7">7 days</option><option value="14">14 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">365 days</option></select></label>
+</div>
+<div class="company-action-row"><button class="btn" id="recurring-add" type="button">Add recurring flow</button><span class="sub" id="recurring-status" role="status"></span></div>
+<div id="recurring-list" class="company-empty">No recurring cash-flow assumptions added.</div>
+</div></section><section class="kpis" id="kpis"></section>
 
 <div class="grid">
   <section class="card chart-card">
@@ -290,7 +302,7 @@ var HORIZONS=[30,60,90,180,365],DAYS=60,RUN=0;
 try{var savedHorizon=Number(localStorage.getItem('aurex-forecast-horizon'));if(HORIZONS.indexOf(savedHorizon)>=0)DAYS=savedHorizon}catch(e){}
 var RENT=[], PAYROLL=[];
 function fresh(){return{
-  cash:0,buffer:0,speed:0,swept:0,log:[],transactions:[],advances:[],capital:[],recv:[],pay:[]
+  cash:0,buffer:0,speed:0,swept:0,log:[],transactions:[],advances:[],capital:[],recv:[],pay:[],recurringFlows:[]
 };}
 var S=fresh();
 var DEMO_STATE_KEY='aurex-demo-state-v1';
@@ -308,6 +320,7 @@ try{
     if(Array.isArray(savedState.transactions))defaults.transactions=savedState.transactions;
     if(Array.isArray(savedState.advances))defaults.advances=savedState.advances;
     if(Array.isArray(savedState.capital))defaults.capital=savedState.capital;
+    if(Array.isArray(savedState.recurringFlows))defaults.recurringFlows=savedState.recurringFlows;
     S=defaults;
     (S.transactions||[]).forEach(function(t){if(!t.category)t.category=txCategory(t.type)});
   }
@@ -343,8 +356,15 @@ function forecast(){
       movement+=RUN;
       S.recv.forEach(function(r){if(recvDay(r)===d)movement+=r.amt});
       S.pay.forEach(function(p){if(payDay(p)===d)movement-=p.amt});
-      if(RENT.indexOf(d)>-1)movement-=18000;
-      if(PAYROLL.indexOf(d)>-1)movement-=31000;
+      var forecastDate=new Date();forecastDate.setHours(0,0,0,0);forecastDate.setDate(forecastDate.getDate()+d);
+      var forecastDay=Date.UTC(forecastDate.getFullYear(),forecastDate.getMonth(),forecastDate.getDate());
+      (S.recurringFlows||[]).forEach(function(flow){
+        var first=new Date(String(flow.startDate||'')+'T00:00:00');
+        if(!Number.isFinite(first.getTime()))return;
+        var firstDay=Date.UTC(first.getFullYear(),first.getMonth(),first.getDate());
+        var elapsed=Math.round((forecastDay-firstDay)/86400000),interval=Number(flow.intervalDays);
+        if(elapsed>=0&&Number.isInteger(interval)&&interval>0&&elapsed%interval===0)movement+=(flow.direction==='inflow'?1:-1)*Number(flow.amount||0);
+      });
       bal+=movement;
     }
     var sd=2500*Math.sqrt(d);
@@ -437,11 +457,25 @@ window.__aurexSnapshot=function(){
     lowestForecastDay:a.min.d,
     receivables:S.recv.map(function(r){return {customer:r.who,amount:r.amt,dueInDays:daysUntil(r.dueDate,r.due),expectedInDays:recvDay(r),delayDays:r.delay};}),
     payables:S.pay.map(function(p){return {supplier:p.who,amount:p.amt,dueInDays:daysUntil(p.dueDate,p.due),paymentInDays:payDay(p),earlyDays:p.early};}),
-    assumptions:{dailyOperatingInflow:RUN,rentDays:RENT,payrollDays:PAYROLL,rentAmount:0,payrollAmount:0},
+    assumptions:{dailyOperatingInflow:RUN,recurringFlows:(S.recurringFlows||[]).map(function(x){return {description:x.label,direction:x.direction,amount:x.amount,startDate:x.startDate,intervalDays:x.intervalDays};}),rentDays:[],payrollDays:[],rentAmount:0,payrollAmount:0},
     insights:a.ins.map(function(i){return {severity:i.t,title:i.h,detail:i.p};})
   };
 };
 
+function renderRecurringFlows(){
+ var host=$('recurring-list');if(!host)return;
+ var rows=S.recurringFlows||[];
+ host.innerHTML=rows.length?rows.map(function(x){return '<div class="company-activity-row"><span><b>'+escHTML(x.label)+'</b><br><small class="sub">'+(x.direction==='inflow'?'Inflow':'Outflow')+' · '+money(x.amount)+' · Every '+x.intervalDays+' days · From '+escHTML(x.startDate)+'</small></span><button class="btn ghost" type="button" data-remove-recurring="'+escHTML(x.id)+'">Remove</button></div>'}).join(''):'<div class="company-empty">No recurring cash-flow assumptions added.</div>';
+ host.querySelectorAll('[data-remove-recurring]').forEach(function(button){button.addEventListener('click',function(){var id=this.getAttribute('data-remove-recurring');if(!confirm('Remove this recurring forecast assumption? No transaction or bank record will be deleted.'))return;S.recurringFlows=S.recurringFlows.filter(function(x){return x.id!==id});persistDemoState();renderRecurringFlows();render();});});
+}
+$('recurring-add').addEventListener('click',function(){
+ var label=$('recurring-label').value.trim(),direction=$('recurring-direction').value,amount=Number($('recurring-amount').value),startDate=$('recurring-start').value,intervalDays=Number($('recurring-interval').value);
+ if(!label||!Number.isFinite(amount)||amount<=0||amount>1e12||!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||![7,14,30,90,365].includes(intervalDays)){ $('recurring-status').textContent='Enter a description, positive amount and valid first date. Nothing was added.';return; }
+ var dateCheck=new Date(startDate+'T00:00:00');if(!Number.isFinite(dateCheck.getTime())){$('recurring-status').textContent='Choose a valid first occurrence date.';return;}
+ S.recurringFlows=S.recurringFlows||[];S.recurringFlows.push({id:'rf-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),label:label,direction:direction,amount:amount,startDate:startDate,intervalDays:intervalDays});
+ $('recurring-label').value='';$('recurring-amount').value='';$('recurring-status').textContent='Forecast assumption added. No payment or receipt was executed.';
+ persistDemoState();renderRecurringFlows();render();
+});
 function txCategory(type){
  if(type==='tax'||type==='tax-paid')return'tax';
  if(type==='paid'||type==='purchase')return'paid';
@@ -617,6 +651,7 @@ $('settings-open').addEventListener('click',function(){
  closeAccountMenu();
  var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}
  $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';
+ renderRecurringFlows();
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='settings-panel'});
  $('settings-panel').hidden=false;
 });
