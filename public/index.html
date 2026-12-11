@@ -151,7 +151,7 @@ main{position:relative;z-index:1}
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
     <label>Due in (days)<input id="tx-due" type="number" min="0" max="365" step="1" value="14"></label>
-    <label>Expected payment / receipt in (days)<input id="tx-expected" type="number" min="0" max="365" step="1" value="14"></label><label>Transaction date<input id="tx-date" type="date" required></label><label>Reference / invoice / bank ID<input id="tx-reference" maxlength="120" placeholder="Optional reference"></label><label>Record status<select id="tx-status-type"><option value="completed">Paid / received</option><option value="pending">Pending</option><option value="part-paid">Part-paid</option></select></label><label>Upload supporting document<input id="tx-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"></label>
+    <label>Expected payment / receipt in (days)<input id="tx-expected" type="number" min="0" max="365" step="1" value="14"></label><label>Transaction date<input id="tx-date" type="date" required></label><label>Reference / invoice / bank ID<input id="tx-reference" maxlength="120" placeholder="Optional reference"></label><label>Record status<select id="tx-status-type"><option value="completed">Paid / received</option><option value="pending">Pending</option></select></label><label>Upload supporting document<input id="tx-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"></label>
     <div style="display:flex;align-items:end"><button class="btn" type="submit">Record transaction</button></div>
   </form>
   <div class="sub" id="tx-status" role="status"></div>
@@ -178,26 +178,10 @@ main{position:relative;z-index:1}
 
 <script>
 (function(){
-var DAYS=60, RUN=1300;
-var RENT=[5,35], PAYROLL=[12,27,42,57];
+var DAYS=60, RUN=0;
+var RENT=[], PAYROLL=[];
 function fresh(){return{
-  cash:240000,buffer:100000,speed:0,swept:0,log:[],transactions:[],advances:[],capital:[],
-  recv:[
-    {id:'r1',who:'Northwind Retail',amt:84000,due:-12,delay:18},
-    {id:'r2',who:'Atlas Foods',amt:46500,due:-5,delay:14},
-    {id:'r3',who:'Helios Solar',amt:120000,due:9,delay:12},
-    {id:'r4',who:'Brightline Co',amt:38200,due:14,delay:3},
-    {id:'r5',who:'Orbit Logistics',amt:67800,due:21,delay:16},
-    {id:'r6',who:'Kestrel Health',amt:52000,due:28,delay:6},
-    {id:'r7',who:'Vanta Labs',amt:91000,due:40,delay:20}],
-  pay:[
-    {id:'p1',who:'CloudHost',amt:24800,due:4,early:0},
-    {id:'p2',who:'Steelworks Ltd',amt:96000,due:10,early:8},
-    {id:'p3',who:'PackRight',amt:31400,due:16,early:9},
-    {id:'p4',who:'Metro Energy',amt:18900,due:20,early:0},
-    {id:'p5',who:'Apex Components',amt:78500,due:26,early:10},
-    {id:'p6',who:'Freight Partners',amt:42300,due:33,early:0},
-    {id:'p7',who:'Insure Co',amt:29000,due:47,early:0}]
+  cash:0,buffer:0,speed:0,swept:0,log:[],transactions:[],advances:[],capital:[],recv:[],pay:[]
 };}
 var S=fresh();
 var DEMO_STATE_KEY='aurex-demo-state-v1';
@@ -224,7 +208,8 @@ function persistDemoState(){
   catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
 }
 var $=function(id){return document.getElementById(id)};
-var money=function(n){return (n<0?'-':'')+'$'+Math.abs(Math.round(n)).toLocaleString('en-US')};
+function currentCurrency(){try{var s=JSON.parse(localStorage.getItem('aurex-settings')||'{}');return /^[A-Z]{3}$/.test(s.currency||'')?s.currency:'INR'}catch(e){return'INR'}}
+var money=function(n){try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency(),maximumFractionDigits:2}).format(Number(n)||0)}catch(e){return currentCurrency()+' '+(Number(n)||0).toFixed(2)}};
 var base=new Date();
 var dstr=function(d){var x=new Date(base);x.setDate(x.getDate()+d);return x.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
 function recvDay(r){return Math.max(1,r.due+Math.max(0,r.delay-S.speed))}
@@ -326,8 +311,9 @@ function txCategory(type){
  if(type==='paid'||type==='purchase')return'paid';
  if(type==='investor'||type==='capital'||type==='loan-in'||type==='loan-out')return'capital';
  if(type==='asset'||type==='investment')return'assets';
-  if(type==='transfer'||type==='adjustment')return'transfers';
- return'received';
+ if(type==='transfer')return'transfers';
+ if(['sales','received','advance','income','refund-in'].indexOf(type)>=0)return'received';
+ return null;
 }
 function renderTransactionTabs(){
  var host=$('transaction-tab-content'),active=document.querySelector('[data-tx-tab].active'),tab=active?active.getAttribute('data-tx-tab'):'all';
@@ -351,11 +337,11 @@ function recordTransaction(e){
  if(file&&file.size>15*1024*1024){$('tx-status').textContent='File is larger than 15 MB. Choose a smaller source document.';return}
  var duplicate=(S.transactions||[]).some(function(x){return reference&&x.reference&&x.reference.toLowerCase()===reference.toLowerCase()&&Math.abs(Number(x.amount)-amount)<0.005&&String(x.party||'').toLowerCase()===party.toLowerCase()});
  if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Nothing was recorded or saved.';return}
- var category=txCategory(type),categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
+ var category=txCategory(type);if(!category){$('tx-status').textContent='This transaction type is not supported safely yet. Nothing was saved or changed.';return}if(status==='part-paid'){$('tx-status').textContent='Partial settlements are not supported yet. Nothing was saved or changed.';return}var categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
  var review='Please verify before AUREX saves the document or updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nAmount: '+amount.toFixed(2)+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
  if(!window.confirm(review)){$('tx-status').textContent='Not confirmed. The document was not saved and no financial figures or records were changed.';return}
  var id='tx-'+Date.now(),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset'?'Asset purchase / sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
- var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in'].indexOf(type)>=0;
+ var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in','sales'].indexOf(type)>=0;
  // Save the source file first. No financial state is changed unless this succeeds.
  var saveSource=file?addCompanyDoc('AUREX Demo Company',file,'transaction-files'):Promise.resolve(null);
  saveSource.then(function(docId){
@@ -372,7 +358,12 @@ function recordTransaction(e){
   }
   if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate})}
   if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
-  if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'))S.cash=Math.round((S.cash-entry.amount)*100)/100;
+  if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'||type==='purchase'||type==='tax'||type==='asset'||type==='investment')){
+   if(S.cash<entry.amount){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was recorded or changed.';return}
+   S.cash=Math.round((S.cash-entry.amount)*100)/100;
+  }
+  if(completed&&type==='sales')S.cash=Math.round((S.cash+entry.amount)*100)/100;
+  if(completed&&type==='asset-sale')S.cash=Math.round((S.cash+entry.amount)*100)/100;
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
   S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
   persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value='';
