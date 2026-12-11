@@ -56,7 +56,7 @@ test('rejects invalid dates and missing source identity', () => {
 test('default chart of accounts has unique codes and valid account types', () => {
   const codes = DEFAULT_CHART_OF_ACCOUNTS.map(account => account.code);
   assert.equal(new Set(codes).size, codes.length);
-  assert.ok(DEFAULT_CHART_OF_ACCOUNTS.every(account => ['asset','contra_asset','liability','equity','income','expense'].includes(account.type)));
+  assert.ok(DEFAULT_CHART_OF_ACCOUNTS.every(account => ['asset','contra_asset','liability','equity','income','contra_income','expense'].includes(account.type)));
 });
 
 test('maps a pending customer invoice to receivables and revenue', () => {
