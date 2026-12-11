@@ -64,6 +64,7 @@ The preview includes configurable recurring forecast assumptions (7, 14, 30, 90 
 - Cash receipts and payments can be assigned to the cash control, current bank or cash-in-hand account. Transfers require two distinct cash/bank accounts and are rejected if the posted source-account balance is insufficient.
 - Loan repayments split principal reduction from interest expense; only the principal portion reduces the recorded loan liability.
 - The ledger panel compares dashboard cash, receivables and payables with the server-posted cash, AR, AP and tax control balances and flags differences.
+- Forecasts use deterministic daily cash movements, expected receipt/payment dates, recurring cash-flow assumptions and integer currency minor units; unsupported statistical confidence bands are not presented.
 - Dashboard balances remain browser-local demo state while journals are server-side; reconciliation detects differences but does not provide authenticated company isolation or automatic bank-statement reconciliation.
 - Tax amounts are user-entered; country-specific GST/VAT/TDS rules, withholding, multi-currency ledger posting and full asset-register depreciation schedules are not yet implemented.
 - Customer invoices and supplier bills remain outstanding until separately settled.
