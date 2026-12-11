@@ -62,3 +62,10 @@ test('invoice form captures tax and supplier account treatment before posting', 
   assert.match(html, /id="tx-tax-treatment"/);
   assert.match(html, /purchaseAccountCode:entry\.purchaseAccountCode/);
 });
+
+test('general ledger panel displays server trial balance and journal history', () => {
+  assert.match(html, /id="ledger-panel"/);
+  assert.match(html, /fetch\('\/api\/ledger\/trial-balance'/);
+  assert.match(html, /fetch\('\/api\/ledger\/journals'/);
+  assert.match(html, /aurex-ledger-updated/);
+});
