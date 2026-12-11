@@ -1333,7 +1333,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    const tb=await results[0].json(),jh=await results[1].json(),rh=await results[2].json(),ah=await results[3].json();
    if(!results[0].ok)throw new Error(tb.error||'Trial balance unavailable.');
    if(!results[1].ok)throw new Error(jh.error||'Journal history unavailable.');
-   if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');\n   if(!results[3].ok)throw new Error(ah.error||'Fixed asset register unavailable.');
+   if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');
+   if(!results[3].ok)throw new Error(ah.error||'Fixed asset register unavailable.');
    lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';lastAssets=ah.assets||[];renderBankMatches();
    const journalSelect=$('fa-journal'),selectedJournal=journalSelect.value;journalSelect.replaceChildren(node('option','Select posted fixed-asset purchase'));journalSelect.firstChild.value='';
    lastJournals.filter(function(j){return j.source_type==='fixed_asset_purchase'&&(j.lines||[]).some(function(line){return line.account_code==='1500'&&Number(line.debit_minor)>0})}).forEach(function(j){const opt=node('option',j.entry_date+' · '+j.description+' · '+money(j.total_debit_minor,lastCurrency));opt.value=j.id;journalSelect.append(opt)});
