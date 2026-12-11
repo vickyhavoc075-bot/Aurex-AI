@@ -22,6 +22,17 @@ DB_PATH=/var/data/aurex.sqlite
 
 Do not use the default application-directory database for business records on an ephemeral filesystem. Without a persistent disk, database changes can be lost when the service restarts or redeploys. A persistent disk is not automatically created by this repository.
 
+### Preview access gate
+
+The server supports an HTTP Basic Access gate. Set both of these as private Render environment variables to protect the preview site and API:
+
+```text
+AUREX_ACCESS_USERNAME=<choose a private username>
+AUREX_ACCESS_PASSWORD=<choose a long unique password>
+```
+
+The browser will request these credentials when opening the preview. Leave neither variable unset in a shared preview. This is a single shared preview gate, not employee accounts, role permissions, or tenant isolation. Do not reuse an important personal password.
+
 ### Document extraction
 
 Set `OPENAI_API_KEY` using a server-side secret in Render. Optionally set `OPENAI_DOCUMENT_MODEL`; if unset, the server defaults to `gpt-4.1-nano`. OpenAI API billing is separate from a ChatGPT subscription. Extraction will not work while the API project has no available credits or billing capacity.
