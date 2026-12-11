@@ -4,6 +4,9 @@
   "private": true,
   "description": "AUREX Finance Intelligence - AI-enabled finance dashboard starter",
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0 <23"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
