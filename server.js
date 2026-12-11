@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const db = new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
+export const db = new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -618,7 +618,7 @@ app.use((req,res,next) => {
   next();
 });
 
-app.listen(PORT, () => {
+export const server = app.listen(PORT, () => {
   console.log(`AUREX Finance Intelligence running at http://localhost:${PORT}`);
   console.log(`AI configured: ${Boolean(openai)}`);
 });
