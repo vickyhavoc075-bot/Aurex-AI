@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toMinorUnits, validateJournalEntry, DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
+import { toMinorUnits, validateJournalEntry, buildTransactionJournal, DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
 
 const entry = {
   date: '2026-12-12',
@@ -57,4 +57,32 @@ test('default chart of accounts has unique codes and valid account types', () =>
   const codes = DEFAULT_CHART_OF_ACCOUNTS.map(account => account.code);
   assert.equal(new Set(codes).size, codes.length);
   assert.ok(DEFAULT_CHART_OF_ACCOUNTS.every(account => ['asset','contra_asset','liability','equity','income','expense'].includes(account.type)));
+});
+
+test('maps a pending customer invoice to receivables and revenue', () => {
+  const journal = buildTransactionJournal({id:'tx-1',type:'sales',party:'Customer A',amount:1000,date:'2026-12-12',status:'pending',reference:'INV-1'},'INR');
+  assert.equal(journal.sourceType,'customer_invoice');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
+    ['1100',100000,0],['4000',0,100000]
+  ]);
+});
+
+test('maps a pending supplier bill to expense and payables', () => {
+  const journal = buildTransactionJournal({id:'tx-2',type:'purchase',party:'Supplier A',amount:500,date:'2026-12-12',status:'pending'},'INR');
+  assert.equal(journal.sourceType,'supplier_bill');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
+    ['5100',50000,0],['2000',0,50000]
+  ]);
+});
+
+test('maps customer receipts and supplier payments to cash and control accounts', () => {
+  const receipt = buildTransactionJournal({id:'tx-3',type:'received',party:'Customer A',amount:250,date:'2026-12-12',status:'completed'},'INR');
+  const payment = buildTransactionJournal({id:'tx-4',type:'paid',party:'Supplier A',amount:125,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(receipt.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',25000,0],['1100',0,25000]]);
+  assert.deepEqual(payment.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2000',12500,0],['1000',0,12500]]);
+});
+
+test('refuses unsupported or incorrectly staged transaction types', () => {
+  assert.throws(() => buildTransactionJournal({id:'tx-5',type:'tax',party:'Tax Office',amount:100,date:'2026-12-12',status:'pending'}),/does not have an approved ledger mapping/i);
+  assert.throws(() => buildTransactionJournal({id:'tx-6',type:'sales',party:'Customer A',amount:100,date:'2026-12-12',status:'completed'}),/must remain pending/i);
 });
