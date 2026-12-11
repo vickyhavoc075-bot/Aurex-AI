@@ -266,3 +266,15 @@ test('customer advances remain liabilities until applied against earned sales in
   assert.equal(advanceLiability,0);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='customer_advance_applied'").get().n,1);
 });
+
+
+test('audit history endpoint returns traceable company ledger events', async () => {
+  const response=await fetch(baseUrl+'/api/ledger/audit-events');
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.ok(Array.isArray(data.events));
+  assert.ok(data.events.length>0);
+  assert.ok(data.events.some(event=>event.event_type==='supplier_advance_applied'));
+  assert.ok(data.events.some(event=>event.event_type==='customer_advance_applied'));
+  assert.ok(data.events.every(event=>event.details&&typeof event.details==='object'));
+});
