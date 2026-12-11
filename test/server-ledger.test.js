@@ -60,6 +60,14 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   result = await post({ id:'int-customer-overrefund', type:'refund-out', party:'Customer Integration', amount:1, reference:'INT-C-001', status:'completed' });
   assert.equal(result.status, 409);
 
+  result = await post({ id:'int-tds-customer-invoice', type:'sales', party:'Customer TDS', amount:1180, taxAmount:180, gstType:'intra', reference:'INT-C-TDS', status:'pending' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-tds-customer-receipt', type:'received', party:'Customer TDS', amount:1180, tdsAmount:180, tdsSection:'194C', reference:'INT-C-TDS', status:'completed' });
+  assert.equal(result.status, 201);
+  result = await post({ id:'int-tds-customer-overrefund', type:'refund-out', party:'Customer TDS', amount:1001, taxAmount:180, gstType:'intra', reference:'INT-C-TDS', status:'completed' });
+  assert.equal(result.status, 409, 'customer refund cannot exceed net cash received after TDS');
+  assert.match(result.data.error,/cash actually received/i);
+
   result = await post({ id:'int-supplier-bill', type:'purchase', party:'Supplier Integration', amount:1180, taxAmount:180, gstType:'inter', taxTreatment:'recoverable', purchaseAccountCode:'5100', reference:'INT-S-001', status:'pending' });
   assert.equal(result.status, 201);
   result = await post({ id:'int-supplier-payment', type:'paid', party:'Supplier Integration', amount:1180, tdsAmount:180, tdsSection:'194C', reference:'INT-S-001', status:'completed' });
