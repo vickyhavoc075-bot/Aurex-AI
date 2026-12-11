@@ -31,6 +31,18 @@ export function cleanSnapshot(s) {
     });
   };
   const rawAssumptions = s.assumptions && typeof s.assumptions === 'object' ? s.assumptions : {};
+  const rawRecurring = rawAssumptions.recurringFlows == null ? [] : rawAssumptions.recurringFlows;
+  if (!Array.isArray(rawRecurring) || rawRecurring.length > 100) throw new Error('Invalid recurring cash-flow assumptions.');
+  const recurringFlows = rawRecurring.map((flow,index) => {
+    if (!flow || typeof flow !== 'object' || Array.isArray(flow)) throw new Error(`Invalid recurring cash-flow assumption ${index+1}.`);
+    const direction=String(flow.direction||'');
+    if (!['inflow','outflow'].includes(direction)) throw new Error(`Invalid recurring cash-flow direction on item ${index+1}.`);
+    const amount=number(flow.amount,`recurring cash-flow amount ${index+1}`);
+    if (amount<=0) throw new Error(`Recurring cash-flow amount ${index+1} must be greater than zero.`);
+    const intervalDays=number(flow.intervalDays,`recurring interval ${index+1}`);
+    if (![7,14,30,90,365].includes(intervalDays)) throw new Error(`Recurring cash-flow interval ${index+1} must be 7, 14, 30, 90 or 365 days.`);
+    return {description:String(flow.description||flow.label||'Recurring cash flow').slice(0,160),direction,amount,startDate:validISODate(flow.startDate,`Recurring start date ${index+1}`),intervalDays};
+  });
   const assumptionNumber = (key) => rawAssumptions[key] == null ? 0 : number(rawAssumptions[key],key);
   const assumptionDays = (key) => {
     const values = rawAssumptions[key] == null ? [] : rawAssumptions[key];
@@ -42,7 +54,8 @@ export function cleanSnapshot(s) {
     rentDays: assumptionDays('rentDays'),
     payrollDays: assumptionDays('payrollDays'),
     rentAmount: assumptionNumber('rentAmount'),
-    payrollAmount: assumptionNumber('payrollAmount')
+    payrollAmount: assumptionNumber('payrollAmount'),
+    recurringFlows
   };
   if (assumptions.dailyOperatingInflow < 0 || assumptions.rentAmount < 0 || assumptions.payrollAmount < 0) {
     throw new Error('Forecast inflows and scheduled expense amounts cannot be negative.');
