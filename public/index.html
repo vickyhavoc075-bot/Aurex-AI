@@ -978,15 +978,15 @@ function reportRows(type){
    {metric:'Company scope',value:company==='all'?'All companies':company},
    {metric:'Transactions in selected date range',value:tx.length},
    {metric:'Transaction value in selected date range',value:tx.reduce(function(n,x){return n+Number(x.amount||0)},0),currency:currentCurrency()},
-   {metric:'Outstanding receivables matching selected company/date',value:arTotal,currency:currentCurrency()},
-   {metric:'Outstanding payables matching selected company/date',value:apTotal,currency:currentCurrency()},
+   {metric:'Current outstanding receivables for invoices in selected company/date range',value:arTotal,currency:currentCurrency()},
+   {metric:'Current outstanding payables for bills in selected company/date range',value:apTotal,currency:currentCurrency()},
    {metric:'Net receivable position',value:arTotal-apTotal,currency:currentCurrency()}
   ]};
   if(company==='all')data.rows.splice(1,0,{metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace-wide balance; not historical'});
  }
  if(type==='cash-position'&&company!=='all'){
   data={title:'Cash position & forecast assumptions · '+company,rows:[
-   {metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Workspace-wide; not allocated by company'},
+   {metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace snapshot; not allocated by company or historical date range'},
    {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency(),scope:'Workspace-wide; not allocated by company'},
    {metric:'Company receivables',value:(S.recv||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
    {metric:'Company payables',value:(S.pay||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()}
@@ -1022,6 +1022,7 @@ function reportDownload(name,content,mime,extension){
 function renderReportPreview(){
  var type=$('report-type').value,data=reportRows(type),host=$('report-preview');
  host.innerHTML='<h3>'+escHTML(data.title)+'</h3><div class="sub">'+data.rows.length+' record(s) available for export.</div>';
+ var filterNote=document.createElement('p');filterNote.className='sub';filterNote.textContent='Filters · Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');host.append(filterNote);
  if(data.error){host.innerHTML+='<div class="company-empty">'+escHTML(data.error)+'</div>';return}
  if(!data.rows.length){host.innerHTML+='<div class="company-empty">No records are currently available in this report.</div>';return}
  var keys=Object.keys(data.rows[0]);
