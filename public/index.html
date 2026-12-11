@@ -6,9 +6,9 @@
 <meta name="claude:search" content="A cash and working-capital dashboard prototype called AUREX. It forecasts 60 days of cash from invoices, bills and payroll, flags cash dips, late payers and early supplier payments, and lets you approve actions that update the forecast. Similar to a treasury or cash-flow forecasting tool. Uses sample data.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root{--bg:#ffffff;--surface:#ffffff;--ink:#14201b;--mute:#5d6b64;--line:#e2e8f0;--accent:#0f766e;--chart:#2563eb;--accent-ink:#ffffff;--warn:#b45309;--bad:#b91c1c;--good:#0f766e;--band:rgba(37,99,235,.13);
+:root{--bg:#ffffff;--surface:#ffffff;--ink:#14201b;--mute:#5d6b64;--line:#e2e8f0;--accent:#0f766e;--chart:#2563eb;--link:#2563eb;--accent-ink:#ffffff;--warn:#b45309;--bad:#b91c1c;--good:#0f766e;--band:rgba(37,99,235,.13);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-:root[data-theme="dark"]{--bg:#0f1714;--surface:#16211d;--ink:#e8efe9;--mute:#97a89f;--line:#2a3a33;--accent:#43c59a;--accent-ink:#07130e;--warn:#e8934f;--bad:#f0877f;--good:#43c59a;--band:rgba(67,197,154,.18)}
+:root[data-theme="dark"]{--bg:#0f1714;--surface:#16211d;--ink:#e8efe9;--mute:#97a89f;--line:#2a3a33;--accent:#43c59a;--accent-ink:#07130e;--link:#8abaff;--chart:#73a9ff;--warn:#e8934f;--bad:#f0877f;--good:#43c59a;--band:rgba(67,197,154,.18)}
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background-color:var(--bg);background-image:radial-gradient(ellipse at 8% 12%,rgba(96,165,250,.16),transparent 32%),radial-gradient(ellipse at 92% 18%,rgba(167,139,250,.13),transparent 30%),radial-gradient(ellipse at 55% 92%,rgba(45,212,191,.10),transparent 34%);background-attachment:fixed;color:var(--ink);font:15px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
@@ -81,7 +81,7 @@ main{position:relative;z-index:1}
 .chart-card{background:color-mix(in srgb,var(--surface) 76%,transparent);backdrop-filter:blur(5px);border-color:rgba(100,116,139,.34);box-shadow:0 8px 28px rgba(15,23,42,.07)}
 #chart{background:transparent}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.client-link{color:#2563eb;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.client-link{color:var(--link);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}.settings-grid label{display:grid;gap:6px;font-size:13px;color:var(--mute)}.settings-grid input,.settings-grid select{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 
 .company-workspace{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;background:var(--surface)}.company-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.company-tabs{display:flex;gap:7px;overflow:auto;padding:12px 0;border-bottom:1px solid var(--line)}.company-tabs button{white-space:nowrap}.company-tabs button.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.company-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:14px 0}.company-fields label{display:grid;gap:5px;font-size:12px;color:var(--mute)}.company-fields input,.company-fields textarea,.company-fields select{width:100%;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}.company-fields textarea{min-height:85px;resize:vertical}.company-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}.company-stat{border:1px solid var(--line);border-radius:9px;padding:12px}.company-stat span{display:block;color:var(--mute);font-size:12px}.company-stat b{font:600 19px Georgia,serif}.company-doc-row,.company-activity-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.company-doc-row:last-child,.company-activity-row:last-child{border-bottom:0}.company-empty{color:var(--mute);font-size:13px;padding:16px 0}.company-action-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
@@ -106,6 +106,26 @@ body.demo-locked main{display:none}
 .demo-temporary{font-size:11px!important;text-align:center;margin-top:14px}
 
 </style>
+<script>
+(function(){
+  function readTheme(){try{return(JSON.parse(localStorage.getItem('aurex-settings')||'{}').theme)||'system'}catch(e){return'system'}}
+  function applyTheme(choice){
+    var selected=choice||readTheme();
+    var dark=selected==='dark'||(selected==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+    if(dark)document.documentElement.setAttribute('data-theme','dark');
+    else document.documentElement.removeAttribute('data-theme');
+    document.documentElement.style.colorScheme=dark?'dark':'light';
+  }
+  window.applyAurexTheme=applyTheme;
+  applyTheme();
+  if(window.matchMedia){
+    var media=window.matchMedia('(prefers-color-scheme: dark)');
+    var update=function(){if(readTheme()==='system')applyTheme('system')};
+    if(media.addEventListener)media.addEventListener('change',update);
+    else if(media.addListener)media.addListener(update);
+  }
+})();
+</script>
 </head>
 <body class="demo-locked">
 
@@ -434,7 +454,7 @@ $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
 $('reset').addEventListener('click',function(){S=fresh();render()});$('account-support').addEventListener('click',function(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;var panel=$('aurex-ai');if(panel){panel.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450)}});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
 $('settings-back').addEventListener('click',function(){$('settings-panel').hidden=true;document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=false})});
-$('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));if(c.theme==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
+$('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
 
 function escHTML(s){return String(s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
 
