@@ -149,7 +149,7 @@ body.demo-locked main{display:none}
 <div class="ambient-backdrop" aria-hidden="true"></div>
 <main>
 <header class="app-header">
-  <div class="brand-block"><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
+  <div class="brand-block" id="aurex-home-link" role="link" tabindex="0" aria-label="AUREX Financial Intelligence home" title="Go to home"><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
   <div class="header-actions">
     <button class="btn ghost" id="clients-open" type="button">Clients</button>
     <button class="btn ghost" id="reports-open" type="button">Reports & exports</button>
@@ -748,6 +748,14 @@ function showClientDirectory(){
  $('client-directory').hidden=false;companyPanel().hidden=true;renderClientDirectory();$('client-directory').scrollIntoView({behavior:'smooth',block:'start'});
 }
 $('clients-open').addEventListener('click',showClientDirectory);
+function returnToAurexHome(){
+ document.querySelectorAll("main>section").forEach(function(el){el.hidden=el.id!=="kpis";});
+ document.querySelectorAll("main>div.grid").forEach(function(el){el.hidden=false;});
+ var homeLink=$("aurex-home-link");if(homeLink)homeLink.blur();
+ window.scrollTo({top:0,behavior:"smooth"});
+}
+var aurexHomeLink=$("aurex-home-link");if(aurexHomeLink){aurexHomeLink.style.cursor="pointer";aurexHomeLink.addEventListener("click",returnToAurexHome);aurexHomeLink.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();returnToAurexHome();}});}
+
 $('client-search').addEventListener('input',renderClientDirectory);
 
 try{companyProfiles=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}')||{}}catch(e){companyProfiles={}}
