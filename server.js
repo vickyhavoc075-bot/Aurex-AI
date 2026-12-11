@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS journal_entries (
  currency TEXT NOT NULL CHECK(length(currency)=3), source_type TEXT NOT NULL, source_id TEXT NOT NULL,
  description TEXT NOT NULL, total_debit_minor INTEGER NOT NULL CHECK(total_debit_minor > 0),
  total_credit_minor INTEGER NOT NULL CHECK(total_credit_minor > 0 AND total_credit_minor=total_debit_minor),
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(company_id,source_type,source_id),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(company_id,source_type,source_id), UNIQUE(id,company_id),
  FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE TABLE IF NOT EXISTS journal_lines (
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS journal_lines (
  line_number INTEGER NOT NULL CHECK(line_number > 0), account_code TEXT NOT NULL,
  debit_minor INTEGER NOT NULL DEFAULT 0 CHECK(debit_minor >= 0), credit_minor INTEGER NOT NULL DEFAULT 0 CHECK(credit_minor >= 0),
  memo TEXT NOT NULL DEFAULT '', CHECK((debit_minor > 0 AND credit_minor = 0) OR (credit_minor > 0 AND debit_minor = 0)),
- UNIQUE(journal_entry_id,line_number), FOREIGN KEY(journal_entry_id) REFERENCES journal_entries(id) ON DELETE RESTRICT,
+ UNIQUE(journal_entry_id,line_number), FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
  FOREIGN KEY(company_id,account_code) REFERENCES ledger_accounts(company_id,code)
 );
 CREATE INDEX IF NOT EXISTS idx_journal_company_date ON journal_entries(company_id,entry_date);
