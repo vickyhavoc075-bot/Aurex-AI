@@ -265,7 +265,7 @@ test('end-to-end journal sequence reconciles customer, supplier, cash and TDS co
   for(const entry of entries)for(const line of entry.lines)balances[line.accountCode]=(balances[line.accountCode]||0)+line.debitMinor-line.creditMinor;
   assert.equal(balances['1100']||0,0,'customer receivable clears');
   assert.equal(balances['2000']||0,0,'supplier payable clears');
-  assert.equal(balances['1000']||0,0,'net cash receipt and payment offset');
+  assert.equal(balances['1000']||0,-18000,'cash reflects the separately deposited supplier TDS while customer TDS remains receivable');
   assert.equal(balances['1450']||0,18000,'customer TDS is retained as receivable');
   assert.equal(balances['2150']||0,0,'supplier TDS payable clears on deposit');
   assert.equal(entries.reduce((n,x)=>n+x.totalDebitMinor,0),entries.reduce((n,x)=>n+x.totalCreditMinor,0),'all journals remain balanced');
