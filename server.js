@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 import { cleanSnapshot, calculateSnapshot } from './finance-engine.js';
 import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal, toMinorUnits } from './ledger-engine.js';
+import { normalizeFixedAsset, calculateStraightLineDepreciation } from './fixed-asset-engine.js';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -113,6 +114,18 @@ CREATE TABLE IF NOT EXISTS ledger_audit_events (
  FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_audit_company_time ON ledger_audit_events(company_id,created_at);
+CREATE TABLE IF NOT EXISTS fixed_assets (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, reference TEXT NOT NULL,
+ cost_minor INTEGER NOT NULL CHECK(cost_minor>0), residual_minor INTEGER NOT NULL CHECK(residual_minor>=0 AND residual_minor<cost_minor),
+ useful_life_months INTEGER NOT NULL CHECK(useful_life_months BETWEEN 1 AND 1200), method TEXT NOT NULL CHECK(method='straight_line'),
+ acquisition_date TEXT NOT NULL, in_service_date TEXT NOT NULL, acquisition_journal_id TEXT NOT NULL,
+ accumulated_depreciation_minor INTEGER NOT NULL DEFAULT 0 CHECK(accumulated_depreciation_minor>=0),
+ last_depreciation_date TEXT, status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disposed')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(company_id,reference),
+ FOREIGN KEY(company_id) REFERENCES companies(id),
+ FOREIGN KEY(acquisition_journal_id,company_id) REFERENCES journal_entries(id,company_id)
+);
+CREATE INDEX IF NOT EXISTS idx_fixed_assets_company_status ON fixed_assets(company_id,status);
 CREATE TABLE IF NOT EXISTS bank_reconciliations (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, account_code TEXT NOT NULL,
  statement_start TEXT NOT NULL, statement_end TEXT NOT NULL, statement_closing_minor INTEGER NOT NULL,
@@ -520,6 +533,78 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
   } catch (err) {
     if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.',...(process.env.NODE_ENV==='test'?{diagnostic:err.message,code:err.code}: {})});
     res.status(400).json({error:err?.message||'The transaction could not be posted to the ledger.'});
+  }
+});
+
+const fixedAssetLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+app.get('/api/ledger/fixed-assets', (_req,res) => {
+  try {
+    const rows=db.prepare(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
+      JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
+      WHERE a.company_id=? ORDER BY a.created_at DESC`).all('demo-company');
+    res.json({assets:rows});
+  } catch(err) { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
+});
+app.post('/api/ledger/fixed-assets', fixedAssetLimiter, (req,res) => {
+  const companyId='demo-company';
+  try {
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    const asset=normalizeFixedAsset(req.body?.asset,company.base_currency);
+    const journalId=String(req.body?.acquisitionJournalId||'').trim();
+    const journal=db.prepare("SELECT id,entry_date,source_type FROM journal_entries WHERE id=? AND company_id=?").get(journalId,companyId);
+    if(!journal || journal.source_type!=='fixed_asset_purchase') return res.status(409).json({error:'Register the asset against a posted fixed-asset acquisition journal.'});
+    const fixedAssetDebit=db.prepare("SELECT COALESCE(SUM(debit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=? AND company_id=? AND account_code='1500'").get(journalId,companyId).amount;
+    const scale=10**(new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]).get(company.base_currency)??2);
+    const costMinor=Math.round((asset.cost+Number.EPSILON)*scale),residualMinor=Math.round((asset.residualValue+Number.EPSILON)*scale);
+    if(fixedAssetDebit!==costMinor) return res.status(409).json({error:'Asset cost must exactly match the fixed-asset acquisition journal debit.'});
+    if(asset.acquisitionDate!==journal.entry_date) return res.status(400).json({error:'Acquisition date must match the posted acquisition journal date.'});
+    const id=crypto.randomUUID();
+    const insert=db.transaction(()=>{
+      db.prepare(`INSERT INTO fixed_assets(id,company_id,name,reference,cost_minor,residual_minor,useful_life_months,method,acquisition_date,in_service_date,acquisition_journal_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,companyId,asset.name,asset.reference,costMinor,residualMinor,asset.usefulLifeMonths,asset.method,asset.acquisitionDate,asset.inServiceDate,journalId);
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId}));
+    });
+    insert();
+    res.status(201).json({registered:true,assetId:id});
+  } catch(err) {
+    if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Asset reference is already registered or conflicts with the ledger.'});
+    res.status(400).json({error:err?.message||'Fixed asset could not be registered.'});
+  }
+});
+app.post('/api/ledger/fixed-assets/:id/depreciate', fixedAssetLimiter, (req,res) => {
+  const companyId='demo-company';
+  try {
+    const assetRow=db.prepare("SELECT * FROM fixed_assets WHERE id=? AND company_id=?").get(String(req.params.id||''),companyId);
+    if(!assetRow) return res.status(404).json({error:'Fixed asset was not found.'});
+    if(assetRow.status!=='active') return res.status(409).json({error:'Disposed assets cannot be depreciated.'});
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    const scale=10**(new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]).get(company.base_currency)??2);
+    const amount=n=>n/scale;
+    const throughDate=String(req.body?.throughDate||'');
+    if(assetRow.last_depreciation_date && throughDate<=assetRow.last_depreciation_date) return res.status(409).json({error:'Depreciation date must be later than the last posted depreciation date.'});
+    const asset={name:assetRow.name,reference:assetRow.reference,cost:amount(assetRow.cost_minor),residualValue:amount(assetRow.residual_minor),usefulLifeMonths:assetRow.useful_life_months,method:assetRow.method,acquisitionDate:assetRow.acquisition_date,inServiceDate:assetRow.in_service_date,currency:company.base_currency};
+    const calc=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:amount(assetRow.accumulated_depreciation_minor)});
+    if(calc.depreciationMinor<=0) return res.status(409).json({error:'No additional depreciation is due for this date; the asset may have reached its residual value or useful life.'});
+    const journalId=crypto.randomUUID(),sourceId=assetRow.id+':'+throughDate;
+    const description='Depreciation · '+assetRow.name+' · '+assetRow.reference;
+    const insert=db.transaction(()=>{
+      db.prepare(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(journalId,companyId,throughDate,company.base_currency,'fixed_asset_depreciation',sourceId,description,calc.depreciationMinor,calc.depreciationMinor);
+      db.prepare(`INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+        VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,1,'5300',calc.depreciationMinor,0,'Depreciation expense');
+      db.prepare(`INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+        VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,2,'1590',0,calc.depreciationMinor,'Accumulated depreciation');
+      db.prepare('UPDATE fixed_assets SET accumulated_depreciation_minor=?,last_depreciation_date=? WHERE id=? AND company_id=?')
+        .run(calc.accumulatedAfterMinor,throughDate,assetRow.id,companyId);
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
+        .run(companyId,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:assetRow.id,throughDate,depreciationMinor:calc.depreciationMinor,accumulatedAfterMinor:calc.accumulatedAfterMinor}));
+    });
+    insert();
+    res.status(201).json({posted:true,journalId,depreciationMinor:calc.depreciationMinor,accumulatedDepreciationMinor:calc.accumulatedAfterMinor,remainingDepreciableMinor:calc.remainingDepreciableMinor});
+  } catch(err) {
+    if(String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'Depreciation journal already exists or conflicts with the ledger.'});
+    res.status(400).json({error:err?.message||'Depreciation could not be posted.'});
   }
 });
 
