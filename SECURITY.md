@@ -1,0 +1,34 @@
+# AUREX prototype security notes
+
+## Private preview access
+
+The preview server uses HTTP Basic Authentication as a temporary prototype gate. Before deploying this branch, configure these Render environment variables:
+
+- `AUREX_ACCESS_USERNAME`: a private username.
+- `AUREX_ACCESS_PASSWORD`: a unique random password with at least 24 characters.
+
+If either value is missing, or the password is shorter than 24 characters, the server fails closed and returns HTTP 503. Do not put real credentials in Git, source code, screenshots, chat messages, or the `.env.example` file. Use the hosting provider's private environment-variable settings.
+
+Render should serve the site over HTTPS. Production-mode requests arriving without HTTPS are redirected before authentication. Browsers will show a native username/password prompt. To sign out, close the browser session and clear saved credentials for the site; HTTP Basic Authentication does not provide a polished application logout flow.
+
+## Controls added
+
+- Authentication gate applies before static website files and all API routes, including health and AI history.
+- Failed authentication attempts are rate-limited.
+- Constant-time comparison is used for supplied credentials.
+- Requests are marked no-store and noindex.
+- Helmet security headers and a restrictive baseline Content Security Policy are enabled. Inline scripts remain allowed because the current prototype uses inline JavaScript; this is a known limitation.
+- Cross-origin state-changing requests with a mismatched Origin header are rejected.
+- JSON request body size is limited.
+- OCR uploads are restricted by declared MIME type, 15 MB size and server-checked file signatures.
+- Static dotfiles are denied.
+
+## Important limitations — not ready for confidential company data
+
+This is a temporary access gate, not production identity management. It does not provide individual user accounts, MFA, role-based permissions, account recovery, session revocation, or per-company tenant isolation.
+
+Company profiles, financial records and uploaded company documents are still stored in browser localStorage/IndexedDB. They are not encrypted by AUREX and are not synchronized to a protected server database. Anyone with access to an already-unlocked browser profile or the device may be able to view that local data. Do not use real confidential financial, tax, employee, customer or supplier records yet.
+
+The OCR endpoint forwards uploaded content to the configured OpenAI API for extraction. Review the provider's data handling terms and use only test documents until the complete data-protection design is approved.
+
+Before production: implement proper account authentication (prefer a managed identity provider), MFA, server-side authorization on every resource, tenant-scoped database records, encrypted server-side file storage, audit logs, backups, dependency scanning, automated security tests, and an independent penetration test. Rotate any credentials or API keys that may have been exposed.
