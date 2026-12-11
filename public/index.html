@@ -281,7 +281,7 @@ var ARC=[[0,1,0],[1,2,.2],[2,4,.4],[5,3,.6],[6,0,.8],[8,2,.5],[7,1,.1]];
 function size(){W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0);R=Math.max(240,Math.min(560,Math.min(W,H)*.6));cx=W>820?W*.7:W*.5;cy=H*.5}
 function P(v,a,s){s=s||1;var x=v.x*s,y=v.y*s,z=v.z*s,x1=x*Math.cos(a)+z*Math.sin(a),z1=-x*Math.sin(a)+z*Math.cos(a),T=.4,y2=y*Math.cos(T)-z1*Math.sin(T),z2=y*Math.sin(T)+z1*Math.cos(T);return{x:cx+x1*R,y:cy-y2*R,z:z2}}
 function frame(t){
- if(t-lastc>1000){var v=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();if(v)col=v;lastc=t}
+ col='#111827';
  var a=rm?2.2:t*.00006+1.2;
  g.clearRect(0,0,W,H);g.fillStyle=col;g.strokeStyle=col;
  g.globalAlpha=.16;g.lineWidth=1;g.beginPath();g.arc(cx,cy,R,0,6.2832);g.stroke();
