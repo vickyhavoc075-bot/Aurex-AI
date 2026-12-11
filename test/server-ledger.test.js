@@ -41,7 +41,7 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   result = await post({ id:'int-customer-receipt', type:'received', party:'Customer Integration', amount:1180, reference:'INT-C-001', status:'completed' });
   assert.equal(result.status, 201);
   result = await post({ id:'int-customer-refund', type:'refund-out', party:'Customer Integration', amount:1180, taxAmount:180, gstType:'intra', reference:'INT-C-001', status:'completed' });
-  assert.equal(result.status, 201);
+  assert.equal(result.status, 201, JSON.stringify(result));
   result = await post({ id:'int-customer-overrefund', type:'refund-out', party:'Customer Integration', amount:1, reference:'INT-C-001', status:'completed' });
   assert.equal(result.status, 409);
 
