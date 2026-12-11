@@ -238,3 +238,31 @@ test('supplier advances are recorded as assets and applied against matching bill
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM journal_lines WHERE journal_entry_id=? AND account_code IN ('1000','1010','1020')").get(applicationJournal).n,0,'applying an advance must not create a second cash movement');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='supplier_advance_applied'").get().n,1);
 });
+
+
+test('customer advances remain liabilities until applied against earned sales invoices', async () => {
+  let result=await post({id:'int-customer-advance-invoice',type:'sales',party:'Advance Customer',amount:300,reference:'ADV-CUST-INV-001',status:'pending'});
+  assert.equal(result.status,201,JSON.stringify(result));
+  result=await post({id:'int-customer-advance-receipt',type:'advance',party:'Advance Customer',amount:100,reference:'ADV-CUST-PREPAY-001',cashAccountCode:'1010',status:'completed'});
+  assert.equal(result.status,201,JSON.stringify(result));
+  const apply=await fetch(baseUrl+'/api/ledger/apply-customer-advance',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({party:'Advance Customer',advanceReference:'ADV-CUST-PREPAY-001',invoiceReference:'ADV-CUST-INV-001',amount:100,date:'2026-12-12'})
+  });
+  assert.equal(apply.status,201,await apply.clone().text());
+  const applied=await apply.json();
+  assert.equal(applied.remainingAdvanceMinor,0);
+  assert.equal(applied.remainingInvoiceMinor,20000);
+  const overApply=await fetch(baseUrl+'/api/ledger/apply-customer-advance',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({party:'Advance Customer',advanceReference:'ADV-CUST-PREPAY-001',invoiceReference:'ADV-CUST-INV-001',amount:1,date:'2026-12-12'})
+  });
+  assert.equal(overApply.status,409);
+  const invoiceJournal=db.prepare("SELECT id FROM journal_entries WHERE source_id='int-customer-advance-invoice'").get().id;
+  const applicationJournal=db.prepare("SELECT id FROM journal_entries WHERE source_type='customer_advance_application'").get().id;
+  const invoiceRemaining=db.prepare("SELECT SUM(debit_minor-credit_minor) AS amount FROM journal_lines WHERE journal_entry_id IN (?,?) AND account_code='1100'").get(invoiceJournal,applicationJournal).amount;
+  assert.equal(invoiceRemaining,20000);
+  const advanceLiability=db.prepare("SELECT SUM(credit_minor-debit_minor) AS amount FROM journal_lines WHERE journal_entry_id IN (SELECT id FROM journal_entries WHERE source_type IN ('customer_advance','customer_advance_application')) AND account_code='2200'").get().amount;
+  assert.equal(advanceLiability,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='customer_advance_applied'").get().n,1);
+});
