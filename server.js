@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
   FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE INDEX IF NOT EXISTS idx_ai_company_time ON ai_conversations(company_id, created_at);
+CREATE TABLE IF NOT EXISTS app_users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  password_hash TEXT NOT NULL,
+  password_salt TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  email_verified INTEGER NOT NULL DEFAULT 0 CHECK(email_verified IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_app_users_active ON app_users(active);
 CREATE TABLE IF NOT EXISTS support_tickets (
   id TEXT PRIMARY KEY,
   category TEXT NOT NULL,
@@ -174,6 +185,73 @@ if (supportMailerReady) {
   });
 }
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'vickyhavoc075@gmail.com';
+
+// Finance workspace account provisioning. Protected by the preview-wide Basic Access gate.
+const selfRegistrationEnabled = false; // Deliberately disabled until a complete verified sign-in flow is released.
+const emailVerificationEnabled = false; // SMTP verification workflow is reserved for a later release.
+const userManagementLimiter = rateLimit({windowMs:60_000,limit:12,standardHeaders:true,legacyHeaders:false});
+const scryptAsync = (password,salt) => new Promise((resolve,reject) => crypto.scrypt(password,salt,64,(err,key)=>err?reject(err):resolve(key)));
+async function hashAccountPassword(password,salt=crypto.randomBytes(16).toString('hex')) {
+  const hash=await scryptAsync(password,salt);
+  return {salt,hash:hash.toString('hex')};
+}
+function accountManagementRequired(req,res,next) {
+  if (!accessGateEnabled) return res.status(503).json({error:'User management is locked until both AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured in the protected preview environment.'});
+  next();
+}
+app.get('/api/account/config', accountManagementRequired, (_req,res) => {
+  res.json({maxActiveUsers:3,selfRegistrationEnabled,emailVerificationEnabled,signInEnabled:false});
+});
+app.get('/api/account/users', accountManagementRequired, userManagementLimiter, (_req,res) => {
+  const users=db.prepare('SELECT id,email,active,email_verified,created_at FROM app_users ORDER BY created_at,id').all();
+  res.json({activeCount:users.filter(u=>u.active===1).length,users:users.map(u=>({id:u.id,email:u.email,active:u.active===1,emailVerified:u.email_verified===1,createdAt:u.created_at}))});
+});
+app.post('/api/account/users', accountManagementRequired, userManagementLimiter, async (req,res) => {
+  try {
+    const email=String(req.body?.email||'').trim().toLowerCase();
+    const password=String(req.body?.password||'');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
+    if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
+    if (db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
+    const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1').get().count;
+    if (activeCount>=3) return res.status(409).json({error:'The Finance workspace already has 3 active users. Disable an existing user before adding another.'});
+    const {salt,hash}=await hashAccountPassword(password);
+    const id=crypto.randomUUID();
+    db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified) VALUES(?,?,?,?,1,0)').run(id,email,hash,salt);
+    res.status(201).json({id,email,active:true,emailVerified:false,message:'User provisioned. Email verification and employee sign-in remain disabled until a later release.'});
+  } catch (err) {
+    if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'An account with that email already exists.'});
+    res.status(500).json({error:'The user account could not be created.'});
+  }
+});
+app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
+  const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1').run(String(req.params.id||''));
+  if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
+  res.json({disabled:true,message:'User access disabled. One Finance user seat is now available.'});
+});
+app.post('/api/account/change-password', accountManagementRequired, userManagementLimiter, async (req,res) => {
+  try {
+    const email=String(req.body?.email||'').trim().toLowerCase();
+    const currentPassword=String(req.body?.currentPassword||'');
+    const newPassword=String(req.body?.newPassword||'');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !currentPassword) return res.status(400).json({error:'Enter the company email and current password.'});
+    if (newPassword.length<12 || newPassword.length>128) return res.status(400).json({error:'The new password must be between 12 and 128 characters.'});
+    const user=db.prepare('SELECT id,password_hash,password_salt,active FROM app_users WHERE email=?').get(email);
+    if (!user || user.active!==1) return res.status(401).json({error:'The account email or current password is incorrect.'});
+    const currentHash=await scryptAsync(currentPassword,user.password_salt);
+    const expected=Buffer.from(user.password_hash,'hex');
+    if (expected.length!==currentHash.length || !crypto.timingSafeEqual(expected,currentHash)) return res.status(401).json({error:'The account email or current password is incorrect.'});
+    const {salt,hash}=await hashAccountPassword(newPassword);
+    db.prepare('UPDATE app_users SET password_hash=?,password_salt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(hash,salt,user.id);
+    res.json({updated:true,message:'Password updated in the protected account registry. Employee sign-in is not enabled yet.'});
+  } catch {
+    res.status(500).json({error:'The password could not be updated.'});
+  }
+});
+app.post('/api/auth/register', accountManagementRequired, (_req,res) => {
+  if (!selfRegistrationEnabled) return res.status(403).json({error:'First-time self-registration is currently disabled.'});
+  return res.status(501).json({error:'Registration is reserved for a future release and is not available yet.'});
+});
 
 app.post('/api/support/tickets', supportLimiter, async (req,res) => {
   try {
