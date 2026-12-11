@@ -205,8 +205,8 @@ body.demo-locked main{display:none}
 </div>
 
 <div class="grid">
-  <section class="card"><h2>Money owed to you</h2><div class="scroll"><table id="recv"></table></div></section>
-  <section class="card"><h2>Bills to pay</h2><div class="scroll"><table id="pay"></table></div></section>
+  <section class="card"><h2>Accounts Receivable</h2><div class="scroll"><table id="recv"></table></div></section>
+  <section class="card"><h2>Accounts Payable</h2><div class="scroll"><table id="pay"></table></div></section>
 </div>
 
 
@@ -486,10 +486,10 @@ function render(){
   var _snap=snap();var f=forecast(),a=analyse(f),end=f[DAYS];
   var owed=S.recv.reduce(function(s,r){return s+r.amt},0),due=S.pay.reduce(function(s,p){return s+p.amt},0);
   var _k=
-   '<div class="kpi"><span>Cash today</span><b>'+money(S.cash)+'</b></div>'+
-   '<div class="kpi"><span>Cash in <select id="forecast-horizon" aria-label="Cash forecast period" style="font:inherit;font-weight:600;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 5px">'+HORIZONS.map(function(days){return'<option value="'+days+'"'+(days===DAYS?' selected':'')+'>'+days+' days</option>'}).join('')+'</select></span><b>'+money(end.base)+'</b></div>'+
+   '<div class="kpi"><span>Current Cash Balance</span><b>'+money(S.cash)+'</b></div>'+
+   '<div class="kpi"><span>Projected Cash Balance · <select id="forecast-horizon" aria-label="Cash forecast period" style="font:inherit;font-weight:600;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 5px">'+HORIZONS.map(function(days){return'<option value="'+days+'"'+(days===DAYS?' selected':'')+'>'+days+' days</option>'}).join('')+'</select></span><b>'+money(end.base)+'</b></div>'+
    '<div class="kpi"><span>Lowest point</span><b style="color:var(--'+(a.min.base<S.buffer?'bad':'good')+')">'+money(a.min.base)+'</b></div>'+
-   '<div class="kpi"><span>Owed to you / you owe</span><b>'+money(owed)+' / '+money(due)+'</b></div>';
+   '<div class="kpi"><span>Receivables / Payables</span><b>'+money(owed)+' / '+money(due)+'</b></div>';
   kpiUpdate(_k,[S.cash,end.base,a.min.base,owed,due],a.min.base<S.buffer);
   tweenChart(f);
   var _ih=a.ins.map(function(i,idx){
