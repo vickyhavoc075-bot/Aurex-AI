@@ -465,7 +465,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     post();
     res.status(201).json({posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency});
   } catch (err) {
-    if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
+    if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.',...(process.env.NODE_ENV==='test'?{diagnostic:err.message,code:err.code}: {})});
     res.status(400).json({error:err?.message||'The transaction could not be posted to the ledger.'});
   }
 });
