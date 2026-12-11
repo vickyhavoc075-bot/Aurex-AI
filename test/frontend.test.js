@@ -153,7 +153,7 @@ test('journal history identifies the original invoice or liability settled by ea
 test('server enforces refund caps against original paid or received balances and tax', () => {
   assert.match(server, /CREATE TABLE IF NOT EXISTS ledger_movements/);
   assert.match(server, /refund exceeds the remaining original invoice or bill value/i);
-  assert.match(server, /refund exceeds the amount actually received from the customer or the net cash actually paid to the supplier/i);
+  assert.match(server, /refund exceeds the cash actually received from the customer or the net cash actually paid to the supplier/i);
   assert.match(server, /tax reversal exceeds the original tax amount remaining to be refunded/i);
   assert.match(server, /supplier refund must reverse the same expense, inventory or asset account/i);
 });
