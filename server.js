@@ -67,6 +67,7 @@ function safeEqual(a,b) {
   return left.length === right.length && crypto.timingSafeEqual(left,right);
 }
 app.use((req,res,next) => {
+  if (process.env.NODE_ENV === 'production' && !req.secure) return res.redirect(308, 'https://' + req.get('host') + req.originalUrl);
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Pragma','no-cache');
   res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
