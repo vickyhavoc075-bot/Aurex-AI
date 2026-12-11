@@ -68,7 +68,7 @@ export function cleanSnapshot(s) {
   }
   const currency = String(s.currency || 'INR').toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Currency must be a three-letter ISO currency code.');
-  const forecastDays = number(s.forecastDays || 60,'forecast days');
+  const forecastDays = number(s.forecastDays == null ? 60 : s.forecastDays,'forecast days');
   if (!Number.isInteger(forecastDays) || forecastDays < 1 || forecastDays > 365) throw new Error('Forecast days must be a whole number from 1 to 365.');
   const forecastStartDate=validISODate(s.forecastStartDate || new Date().toISOString().slice(0,10),'Forecast start date');
   const minimumCashBuffer = number(s.minimumCashBuffer,'cash buffer');
