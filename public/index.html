@@ -153,6 +153,25 @@ function fresh(){return{
     {id:'p7',who:'Insure Co',amt:29000,due:47,early:0}]
 };}
 var S=fresh();
+var DEMO_STATE_KEY='aurex-demo-state-v1';
+try{
+  var savedState=JSON.parse(localStorage.getItem(DEMO_STATE_KEY)||'null');
+  if(savedState&&typeof savedState==='object'){
+    var defaults=fresh();
+    if(typeof savedState.cash==='number')defaults.cash=savedState.cash;
+    if(typeof savedState.buffer==='number')defaults.buffer=savedState.buffer;
+    if(typeof savedState.speed==='number')defaults.speed=savedState.speed;
+    if(typeof savedState.swept==='number')defaults.swept=savedState.swept;
+    if(Array.isArray(savedState.recv))defaults.recv=savedState.recv;
+    if(Array.isArray(savedState.pay))defaults.pay=savedState.pay;
+    if(Array.isArray(savedState.log))defaults.log=savedState.log;
+    S=defaults;
+  }
+}catch(e){/* Keep the fresh demo if saved browser data is unavailable or invalid. */}
+function persistDemoState(){
+  try{localStorage.setItem(DEMO_STATE_KEY,JSON.stringify(S))}
+  catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
+}
 var $=function(id){return document.getElementById(id)};
 var money=function(n){return (n<0?'-':'')+'$'+Math.abs(Math.round(n)).toLocaleString('en-US')};
 var base=new Date();
@@ -272,7 +291,7 @@ function render(){
     S.pay.map(function(p){return'<tr><td><a href="#" class="client-link" data-client="'+p.who+'">'+p.who+'</a></td><td class="n">'+money(p.amt)+'</td><td class="n">'+dstr(p.due)+'</td><td class="n">'+dstr(payDay(p))+'</td></tr>'}).join('');
   $('log').innerHTML=S.log.length?S.log.map(function(l){return'<li>'+l+'</li>'}).join(''):'<li>No actions yet. Approve an insight above to see the forecast change.</li>';
   $('speedv').textContent=S.speed;$('bufv').textContent=money(S.buffer);
-  $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);
+  $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);persistDemoState();
 }
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
