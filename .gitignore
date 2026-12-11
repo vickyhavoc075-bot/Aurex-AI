@@ -1,0 +1,6 @@
+node_modules/
+.env
+aurex.sqlite
+aurex.sqlite-shm
+aurex.sqlite-wal
+.DS_Store
