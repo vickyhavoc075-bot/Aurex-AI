@@ -190,3 +190,10 @@ test('recognises output tax separately when disposing of a fixed asset', () => {
   const journal=buildTransactionJournal({id:'tx-asset-sale-tax',type:'asset-sale',party:'Buyer Tax',amount:1100,taxAmount:100,date:'2026-12-12',status:'completed',assetCost:800,accumulatedDepreciation:200},'INR');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['1000',110000,0],['1590',20000,0],['1500',0,80000],['2100',0,10000],['4200',0,40000]]);
 });
+
+
+test('splits loan repayment between principal liability and interest expense', () => {
+  const journal=buildTransactionJournal({id:'tx-loan-interest',type:'loan-out',party:'Bank',amount:250,interestAmount:50,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2300',20000,0],['5500',5000,0],['1000',0,25000]]);
+  assert.throws(()=>buildTransactionJournal({id:'tx-loan-interest-invalid',type:'loan-out',party:'Bank',amount:250,interestAmount:250,date:'2026-12-12',status:'completed'},'INR'),/interest must be less than/i);
+});
