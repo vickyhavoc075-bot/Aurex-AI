@@ -86,3 +86,22 @@ test('refuses unsupported or incorrectly staged transaction types', () => {
   assert.throws(() => buildTransactionJournal({id:'tx-5',type:'tax',party:'Tax Office',amount:100,date:'2026-12-12',status:'pending'}),/does not have an approved ledger mapping/i);
   assert.throws(() => buildTransactionJournal({id:'tx-6',type:'sales',party:'Customer A',amount:100,date:'2026-12-12',status:'completed'}),/must remain pending/i);
 });
+
+test('splits sales invoice total into net revenue and output tax', () => {
+  const journal = buildTransactionJournal({id:'tx-tax-sale',type:'sales',party:'Customer B',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
+    ['1100',118000,0],['4000',0,100000],['2100',0,18000]
+  ]);
+});
+
+test('splits supplier bill into expense, recoverable input tax and payable', () => {
+  const journal = buildTransactionJournal({id:'tx-tax-buy',type:'purchase',party:'Supplier B',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
+    ['5100',100000,0],['2000',0,118000],['1400',18000,0]
+  ]);
+});
+
+test('rejects invalid tax amounts and tax on settlement entries', () => {
+  assert.throws(() => buildTransactionJournal({id:'tx-tax-invalid',type:'sales',party:'Customer C',amount:100,taxAmount:100,date:'2026-12-12',status:'pending'}),/smaller than the total/i);
+  assert.throws(() => buildTransactionJournal({id:'tx-tax-receipt',type:'received',party:'Customer C',amount:100,taxAmount:10,date:'2026-12-12',status:'completed'}),/belongs on the original invoice/i);
+});
