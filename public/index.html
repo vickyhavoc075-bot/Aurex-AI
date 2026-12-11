@@ -72,8 +72,8 @@ body{position:relative;isolation:isolate}
 main{position:relative;z-index:1}
 :root[data-theme="dark"] body{background-image:radial-gradient(ellipse at 8% 12%,rgba(59,130,246,.18),transparent 34%),radial-gradient(ellipse at 92% 18%,rgba(139,92,246,.15),transparent 32%),radial-gradient(ellipse at 55% 92%,rgba(20,184,166,.10),transparent 36%)}
 :root[data-theme="dark"] .ambient-backdrop{background:linear-gradient(135deg,rgba(16,26,36,.12),rgba(17,25,35,.08) 52%,rgba(23,22,37,.12))}
-:root[data-theme="dark"] .ambient-backdrop::before{background:radial-gradient(ellipse at 18% 22%,rgba(59,130,246,.13),transparent 34%),radial-gradient(ellipse at 82% 28%,rgba(139,92,246,.11),transparent 32%),radial-gradient(ellipse at 58% 88%,rgba(20,184,166,.07),transparent 34%)}
-:root[data-theme="dark"] .ambient-backdrop::after{opacity:.12}
+:root[data-theme="dark"] .ambient-backdrop::before{background:radial-gradient(ellipse at 18% 22%,rgba(59,130,246,.20),transparent 34%),radial-gradient(ellipse at 82% 28%,rgba(139,92,246,.17),transparent 32%),radial-gradient(ellipse at 58% 88%,rgba(20,184,166,.12),transparent 34%);filter:blur(24px);animation:ambient-drift 52s ease-in-out infinite alternate}
+:root[data-theme="dark"] .ambient-backdrop::after{opacity:.19;animation:ambient-mesh 70s linear infinite alternate}
 @media(prefers-reduced-motion:reduce){.ambient-backdrop::before,.ambient-backdrop::after{animation:none!important}}
 
 main{position:relative;z-index:1}
