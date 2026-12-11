@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AUREX Finance Intelligence</title>
+<meta name="claude:search" content="A cash and working-capital dashboard prototype called AUREX. It forecasts 60 days of cash from invoices, bills and payroll, flags cash dips, late payers and early supplier payments, and lets you approve actions that update the forecast. Similar to a treasury or cash-flow forecasting tool. Uses sample data.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f4;--surface:#fff;--ink:#14201b;--mute:#5d6b64;--line:#dfe4de;--accent:#0b6b4f;--accent-ink:#fff;--warn:#b4531a;--bad:#b3261e;--good:#0b6b4f;--band:rgba(11,107,79,.14);
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1714;--surface:#16211d;--ink:#e8efe9;--mute:#97a89f;--line:#2a3a33;--accent:#43c59a;--accent-ink:#07130e;--warn:#e8934f;--bad:#f0877f;--good:#43c59a;--band:rgba(67,197,154,.18)}}
+:root[data-theme="dark"]{--bg:#0f1714;--surface:#16211d;--ink:#e8efe9;--mute:#97a89f;--line:#2a3a33;--accent:#43c59a;--accent-ink:#07130e;--warn:#e8934f;--bad:#f0877f;--good:#43c59a;--band:rgba(67,197,154,.18)}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
+main{max-width:1060px;margin:0 auto;padding:20px 16px 48px}
+h1{font:600 22px/1.2 Georgia,"Times New Roman",serif;margin:0}
+h2{font:600 16px/1.3 Georgia,serif;margin:0 0 10px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.sub{color:var(--mute);font-size:13px}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:8px 14px;font:600 13px inherit;font-family:inherit;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}
+.kpi,.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
+.kpi b{display:block;font:600 24px Georgia,serif;margin-top:2px}
+.kpi span{color:var(--mute);font-size:13px}
+.card{margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.ctl{display:flex;align-items:center;gap:10px;margin:8px 0 0;font-size:13px;color:var(--mute);flex-wrap:wrap}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--accent)}
+.scroll{overflow-x:auto}
+svg{width:100%;height:auto;display:block}
+.ins{border-top:1px solid var(--line);padding:12px 0}
+.ins:first-of-type{border-top:0;padding-top:0}
+.ins p{margin:2px 0 8px;color:var(--mute);font-size:13.5px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid currentColor;margin-right:6px}
+.tag.bad{color:var(--bad)}.tag.warn{color:var(--warn)}.tag.good{color:var(--good)}
+details{font-size:13px;margin:0 0 8px;color:var(--mute)}
+details pre{white-space:pre-wrap;font:inherit;background:var(--bg);padding:8px;border-radius:6px;margin:6px 0 0}
+table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:380px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.log{font-size:13px;color:var(--mute);margin:0;padding-left:18px}
+.btn{transition:transform .15s ease,box-shadow .25s ease,opacity .2s}
+.btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 8px 18px -8px var(--accent)}
+.btn:active{transform:scale(.95)}
+.kpi,.card{transition:border-color .3s}
+.kpi:hover,.card:hover{border-color:var(--accent)}
+.kpi,.card{animation:rise .8s cubic-bezier(.2,.7,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(18px) scale(.985)}to{opacity:1;transform:none}}
+.ins.in,.log li.new{animation:slide .6s cubic-bezier(.2,.7,.2,1) both}
+@keyframes slide{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+tr.chg td{animation:flash 1.6s ease-out}
+@keyframes flash{from{background:var(--band)}to{background:transparent}}
+.tag.bad{animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 6px rgba(179,38,30,.16)}}
+.sub::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:8px;animation:live 2s ease-out infinite}
+@keyframes live{0%{box-shadow:0 0 0 0 var(--band)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+#chart{cursor:crosshair}
+#globe{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+main{position:relative;z-index:1}
+.kpi,.card{background:color-mix(in srgb,var(--surface) 78%,transparent)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="globe" aria-hidden="true"></canvas>
+<main>
+<header>
+  <div><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
+  <button class="btn ghost" id="reset">Reset demo</button>
+</header>
+
+<section class="kpis" id="kpis"></section>
+
+<div class="grid">
+  <section class="card">
+    <h2>Cash forecast</h2>
+    <div class="scroll" id="chart"></div>
+    <div class="ctl"><label for="speed">Customers pay faster by <b id="speedv">0</b> days</label><input id="speed" type="range" min="0" max="15" value="0"></div>
+    <div class="ctl"><label for="buf">Minimum cash buffer <b id="bufv"></b></label><input id="buf" type="range" min="25000" max="250000" step="5000"></div>
+  </section>
+  <section class="card"><h2>AI insights</h2><div id="ins"></div></section>
+</div>
+
+<div class="grid">
+  <section class="card"><h2>Money owed to you</h2><div class="scroll"><table id="recv"></table></div></section>
+  <section class="card"><h2>Bills to pay</h2><div class="scroll"><table id="pay"></table></div></section>
+</div>
+
+<section class="card"><h2>Approved actions</h2><ul class="log" id="log"></ul></section>
+
+<section class="card" id="aurex-ai">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div><h2 style="margin-bottom:3px">AUREX Intelligence</h2><div class="sub">Ask questions about the financial data shown above</div></div>
+    <span class="tag good">AI connected through secure server</span>
+  </div>
+  <div id="ai-thread" aria-live="polite" style="display:grid;gap:10px;margin:16px 0;max-height:340px;overflow:auto">
+    <div class="ins"><b>AUREX Financial Analyst</b><p>Ask me to explain your cash position, identify risks, compare scenarios or suggest actions. I will distinguish calculated figures from estimates.</p></div>
+  </div>
+  <form id="ai-form" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input id="ai-question" type="text" required maxlength="1500" placeholder="e.g. Why is my cash position at risk?" style="flex:1;min-width:220px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
+    <button class="btn" id="ai-send" type="submit">Ask AUREX</button>
+  </form>
+  <p class="sub" id="ai-status" style="margin-top:8px">AI responses are advisory. Verify figures and approve all real-world actions separately.</p>
+</section>
+
+</main>
+
+<script>
+(function(){
+var DAYS=60, RUN=1300;
+var RENT=[5,35], PAYROLL=[12,27,42,57];
+function fresh(){return{
+  cash:240000,buffer:100000,speed:0,swept:0,log:[],
+  recv:[
+    {id:'r1',who:'Northwind Retail',amt:84000,due:-12,delay:18},
+    {id:'r2',who:'Atlas Foods',amt:46500,due:-5,delay:14},
+    {id:'r3',who:'Helios Solar',amt:120000,due:9,delay:12},
+    {id:'r4',who:'Brightline Co',amt:38200,due:14,delay:3},
+    {id:'r5',who:'Orbit Logistics',amt:67800,due:21,delay:16},
+    {id:'r6',who:'Kestrel Health',amt:52000,due:28,delay:6},
+    {id:'r7',who:'Vanta Labs',amt:91000,due:40,delay:20}],
+  pay:[
+    {id:'p1',who:'CloudHost',amt:24800,due:4,early:0},
+    {id:'p2',who:'Steelworks Ltd',amt:96000,due:10,early:8},
+    {id:'p3',who:'PackRight',amt:31400,due:16,early:9},
+    {id:'p4',who:'Metro Energy',amt:18900,due:20,early:0},
+    {id:'p5',who:'Apex Components',amt:78500,due:26,early:10},
+    {id:'p6',who:'Freight Partners',amt:42300,due:33,early:0},
+    {id:'p7',who:'Insure Co',amt:29000,due:47,early:0}]
+};}
+var S=fresh();
+var $=function(id){return document.getElementById(id)};
+var money=function(n){return (n<0?'-':'')+'$'+Math.abs(Math.round(n)).toLocaleString('en-US')};
+var base=new Date();
+var dstr=function(d){var x=new Date(base);x.setDate(x.getDate()+d);return x.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+function recvDay(r){return Math.max(1,r.due+Math.max(0,r.delay-S.speed))}
+function payDay(p){return Math.max(1,p.due-p.early)}
+
+var RM=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches,AF={},KP=[0,0,0,0,0],kpiBuilt=false,CUR=null,CURF=null,HOV=null,LL=0,LSIG={};
+function ease(t){return 1-Math.pow(1-t,3)}
+function anim(fn,ms,key){cancelAnimationFrame(AF[key]);if(RM){fn(1);return}var s=performance.now();(function step(n){var t=Math.min(1,(n-s)/ms);fn(ease(t));if(t<1)AF[key]=requestAnimationFrame(step)})(s)}
+function tweenChart(f){var from=CURF||f.map(function(){return{base:S.cash,lo:S.cash,hi:S.cash}});var first=!CURF;anim(function(t){CURF=f.map(function(p,i){var q=from[i];return{d:p.d,base:q.base+(p.base-q.base)*t,lo:q.lo+(p.lo-q.lo)*t,hi:q.hi+(p.hi-q.hi)*t}});chart(CURF)},first?1300:650,'chart')}
+function hoverDraw(){if(HOV==null||!CUR)return;var p=CUR.f[HOV],X=CUR.x(HOV),Y=CUR.y(p.base),svg=$('chart').firstChild,w=150,tx=Math.min(Math.max(X-w/2,CUR.L),CUR.W-CUR.R-w);svg.insertAdjacentHTML('beforeend','<line x1="'+X+'" x2="'+X+'" y1="10" y2="'+(CUR.H-26)+'" stroke="var(--mute)" stroke-dasharray="3 3"/><circle cx="'+X+'" cy="'+Y+'" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><g><rect x="'+tx+'" y="12" width="'+w+'" height="38" rx="6" fill="var(--surface)" stroke="var(--line)"/><text x="'+(tx+10)+'" y="28" font-size="11" fill="var(--mute)">'+(HOV?dstr(HOV):'Today')+'</text><text x="'+(tx+10)+'" y="43" font-size="13" font-weight="600" fill="var(--ink)">'+money(p.base)+'</text></g>')}
+function kpiUpdate(html,v,bad){var box=$('kpis');if(!kpiBuilt){box.innerHTML=html;kpiBuilt=true;Array.prototype.forEach.call(box.children,function(c,i){c.style.animationDelay=(i*80)+'ms'})}var b=box.querySelectorAll('b');b[2].style.color='var(--'+(bad?'bad':'good')+')';var from=KP.slice();KP=v.slice();anim(function(t){var c=v.map(function(x,i){return from[i]+(x-from[i])*t});b[0].textContent=money(c[0]);b[1].textContent=money(c[1]);b[2].textContent=money(c[2]);b[3].textContent=money(c[3])+' / '+money(c[4])},1100,'kpi')}
+function setHTML(id,html,sig){var el=$(id),ch=sig!==LSIG[id];LSIG[id]=sig;el.innerHTML=html;if(ch&&!RM)Array.prototype.forEach.call(el.children,function(c,i){c.classList.add('in');c.style.animationDelay=(i*90)+'ms'})}
+function snap(){return Array.prototype.map.call(document.querySelectorAll('#recv tr,#pay tr'),function(r){return r.textContent})}
+function flashRows(o){var rows=document.querySelectorAll('#recv tr,#pay tr');if(o.length===rows.length)Array.prototype.forEach.call(rows,function(r,i){if(r.textContent!==o[i])r.classList.add('chg')});var li=$('log').lastElementChild;if(S.log.length>LL&&li)li.className='new';LL=S.log.length}
+function forecast(){
+  var out=[],bal=S.cash;
+  for(var d=0;d<=DAYS;d++){
+    if(d>0){
+      bal+=RUN;
+      S.recv.forEach(function(r){if(recvDay(r)===d)bal+=r.amt});
+      S.pay.forEach(function(p){if(payDay(p)===d)bal-=p.amt});
+      if(RENT.indexOf(d)>-1)bal-=18000;
+      if(PAYROLL.indexOf(d)>-1)bal-=31000;
+    }
+    var sd=2500*Math.sqrt(d);
+    out.push({d:d,base:bal,lo:bal-sd,hi:bal+sd});
+  }
+  return out;
+}
+
+function chart(f){
+  var W=700,H=250,L=56,R=10,T=10,B=26;
+  var all=f.map(function(p){return p.lo}).concat(f.map(function(p){return p.hi}),[S.buffer]);
+  var mn=Math.min.apply(null,all),mx=Math.max.apply(null,all),pad=(mx-mn)*.08;mn-=pad;mx+=pad;
+  var x=function(d){return L+(W-L-R)*d/DAYS},y=function(v){return T+(H-T-B)*(1-(v-mn)/(mx-mn))};
+  var line=function(k){return f.map(function(p,i){return(i?'L':'M')+x(p.d).toFixed(1)+' '+y(p[k]).toFixed(1)}).join('')};
+  var area=line('hi')+f.slice().reverse().map(function(p){return'L'+x(p.d).toFixed(1)+' '+y(p.lo).toFixed(1)}).join('')+'Z';
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Cash forecast chart" style="min-width:520px">';
+  for(var i=0;i<=4;i++){var v=mn+(mx-mn)*i/4;s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--mute)">'+(v<0?'-':'')+'$'+Math.round(Math.abs(v)/1000)+'k</text>'}
+  [0,15,30,45,60].forEach(function(d){s+='<text x="'+x(d)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(d?dstr(d):'Today')+'</text>'});
+  s+='<path d="'+area+'" fill="var(--band)"/>';
+  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(S.buffer)+'" y2="'+y(S.buffer)+'" stroke="var(--warn)" stroke-dasharray="5 4"/>';
+  s+='<path d="'+line('base')+'" fill="none" stroke="var(--accent)" stroke-width="2.5"/></svg>';
+  $('chart').innerHTML=s;CUR={f:f,x:x,y:y,W:W,H:H,L:L,R:R};hoverDraw();
+}
+
+function analyse(f){
+  var min=f[0];f.forEach(function(p){if(p.base<min.base)min=p});
+  var ins=[];
+  if(min.base<S.buffer){
+    ins.push({t:'bad',h:'Cash dips below your buffer',p:'Balance falls to '+money(min.base)+' around '+dstr(min.d)+', '+money(S.buffer-min.base)+' under your '+money(S.buffer)+' buffer. The actions below can close this gap.'});
+  }else{
+    ins.push({t:'good',h:'Cash stays above your buffer',p:'Lowest point is '+money(min.base)+' around '+dstr(min.d)+'. No shortfall expected in the next '+DAYS+' days.'});
+  }
+  var late=S.recv.filter(function(r){return r.delay>7});
+  if(late.length){
+    var tot=late.reduce(function(a,r){return a+r.amt},0),big=late.slice().sort(function(a,b){return b.amt-a.amt})[0];
+    var draft='Subject: Invoice '+big.id.toUpperCase()+' – payment of '+money(big.amt)+'\n\nHi '+big.who+' team,\n\nOur records show this invoice was due '+dstr(big.due)+' and is still open. Could you confirm the payment date this week? Happy to resend the invoice or help with any query.\n\nThank you,\nFinance team';
+    ins.push({t:'warn',h:late.length+' customers pay late',p:money(tot)+' is expected 8+ days after due. Reminders typically bring payment about a week earlier (estimate).',draft:draft,act:'remind',label:'Send reminders'});
+  }
+  var early=S.pay.filter(function(p){return p.early>0});
+  if(early.length){
+    var t2=early.reduce(function(a,p){return a+p.amt},0);
+    ins.push({t:'warn',h:early.length+' suppliers are paid too early',p:money(t2)+' leaves your account '+early.map(function(p){return p.early}).join(', ')+' days before the due date. Paying on the due date keeps that cash working.',act:'ontime',label:'Pay on due dates'});
+  }
+  var idle=min.base-S.buffer*1.5;
+  if(idle>40000&&!S.swept){
+    ins.push({t:'good',h:'Idle cash can earn interest',p:money(idle)+' stays unused for 60 days. At an assumed 4.5% yearly rate, that earns about '+money(idle*0.045*DAYS/365)+'.',act:'sweep',label:'Move to savings',idle:idle});
+  }
+  return{ins:ins,min:min};
+}
+
+function act(kind,idle){
+  if(kind==='remind'){S.recv.forEach(function(r){if(r.delay>7)r.delay=Math.max(0,r.delay-7)});S.log.push('Sent payment reminders to late customers.')}
+  if(kind==='ontime'){var n=0;S.pay.forEach(function(p){if(p.early>0){p.early=0;n++}});S.log.push('Scheduled '+n+' supplier bills on their due dates.')}
+  if(kind==='sweep'){S.swept=idle;S.log.push('Moved '+money(idle)+' to a savings account (assumed 4.5% yearly).')}
+  render();
+}
+window.__act=act;
+window.__aurexSnapshot=function(){
+  var f=forecast(), a=analyse(f);
+  return {
+    currency:'USD',
+    cashToday:S.cash,
+    minimumCashBuffer:S.buffer,
+    forecastDays:DAYS,
+    forecastEndCash:Math.round(f[DAYS].base),
+    lowestForecastCash:Math.round(a.min.base),
+    lowestForecastDay:a.min.d,
+    receivables:S.recv.map(function(r){return {customer:r.who,amount:r.amt,dueInDays:r.due,expectedInDays:recvDay(r),delayDays:r.delay};}),
+    payables:S.pay.map(function(p){return {supplier:p.who,amount:p.amt,dueInDays:p.due,paymentInDays:payDay(p),earlyDays:p.early};}),
+    assumptions:{dailyOperatingInflow:RUN,rentDays:RENT,payrollDays:PAYROLL,rentAmount:18000,payrollAmount:31000},
+    insights:a.ins.map(function(i){return {severity:i.t,title:i.h,detail:i.p};})
+  };
+};
+
+function render(){
+  var _snap=snap();var f=forecast(),a=analyse(f),end=f[DAYS];
+  var owed=S.recv.reduce(function(s,r){return s+r.amt},0),due=S.pay.reduce(function(s,p){return s+p.amt},0);
+  var _k=
+   '<div class="kpi"><span>Cash today</span><b>'+money(S.cash)+'</b></div>'+
+   '<div class="kpi"><span>Cash in '+DAYS+' days</span><b>'+money(end.base)+'</b></div>'+
+   '<div class="kpi"><span>Lowest point</span><b style="color:var(--'+(a.min.base<S.buffer?'bad':'good')+')">'+money(a.min.base)+'</b></div>'+
+   '<div class="kpi"><span>Owed to you / you owe</span><b>'+money(owed)+' / '+money(due)+'</b></div>';
+  kpiUpdate(_k,[S.cash,end.base,a.min.base,owed,due],a.min.base<S.buffer);
+  tweenChart(f);
+  var _ih=a.ins.map(function(i,idx){
+    return'<div class="ins"><div><span class="tag '+i.t+'">'+(i.t==='bad'?'Risk':i.t==='warn'?'Opportunity':'Good')+'</span><b>'+i.h+'</b></div><p>'+i.p+'</p>'+
+    (i.draft?'<details><summary>Preview reminder email</summary><pre>'+i.draft.replace(/</g,'&lt;')+'</pre></details>':'')+
+    (i.act?'<button class="btn" onclick="__act(\''+i.act+'\','+(i.idle||0)+')">'+i.label+'</button>':'')+'</div>'}).join('');
+  setHTML('ins',_ih,a.ins.map(function(i){return i.h}).join('|'));
+  $('recv').innerHTML='<tr><th>Customer</th><th class="n">Amount</th><th class="n">Due</th><th class="n">Expected</th></tr>'+
+    S.recv.map(function(r){return'<tr><td>'+r.who+'</td><td class="n">'+money(r.amt)+'</td><td class="n">'+dstr(r.due)+'</td><td class="n">'+dstr(recvDay(r))+'</td></tr>'}).join('');
+  $('pay').innerHTML='<tr><th>Supplier</th><th class="n">Amount</th><th class="n">Due</th><th class="n">Pays on</th></tr>'+
+    S.pay.map(function(p){return'<tr><td>'+p.who+'</td><td class="n">'+money(p.amt)+'</td><td class="n">'+dstr(p.due)+'</td><td class="n">'+dstr(payDay(p))+'</td></tr>'}).join('');
+  $('log').innerHTML=S.log.length?S.log.map(function(l){return'<li>'+l+'</li>'}).join(''):'<li>No actions yet. Approve an insight above to see the forecast change.</li>';
+  $('speedv').textContent=S.speed;$('bufv').textContent=money(S.buffer);
+  $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);
+}
+$('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
+$('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
+$('reset').addEventListener('click',function(){S=fresh();render()});
+$('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChild;if(!s||!CUR)return;var r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*CUR.W;HOV=Math.max(0,Math.min(DAYS,Math.round((vx-CUR.L)/(CUR.W-CUR.L-CUR.R)*DAYS)));chart(CUR.f)});
+$('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
+document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
+(function(){
+var c=document.getElementById('globe'),g=c.getContext('2d'),dpr=Math.min(2,window.devicePixelRatio||1),W,H,R,cx,cy,col='#0b6b4f',lastc=-9999,rm=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
+var POLY=[[[-168,66],[-140,70],[-95,72],[-80,63],[-62,58],[-55,48],[-70,42],[-76,35],[-81,25],[-97,26],[-105,22],[-118,32],[-124,42],[-125,50],[-140,59],[-165,58]],[[-80,10],[-62,11],[-50,0],[-35,-6],[-40,-22],[-58,-38],[-66,-55],[-74,-50],[-72,-30],[-76,-14],[-80,-3]],[[-10,36],[-9,43],[-2,48],[5,53],[10,58],[22,66],[40,68],[70,73],[110,76],[150,71],[180,68],[170,60],[140,52],[135,35],[122,30],[120,22],[108,10],[100,2],[93,15],[80,8],[72,20],[58,25],[50,30],[36,36],[28,41],[15,38],[5,38]],[[-17,21],[-10,35],[10,37],[32,31],[43,12],[51,12],[40,-5],[40,-16],[33,-27],[20,-35],[12,-18],[9,-1],[-8,5],[-17,14]],[[114,-22],[130,-12],[142,-11],[153,-27],[146,-39],[135,-35],[116,-35]]];
+function pip(x,y,p){var r=false;for(var i=0,j=p.length-1;i<p.length;j=i++){var a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])r=!r}return r}
+var PT=[],N=1500;
+for(var i=0;i<N;i++){var yy=1-2*(i+.5)/N,rr=Math.sqrt(1-yy*yy),th=i*2.39996,xx=Math.cos(th)*rr,zz=Math.sin(th)*rr,lon=Math.atan2(zz,xx)*180/Math.PI,lat=Math.asin(yy)*180/Math.PI;PT.push({x:xx,y:yy,z:zz,l:POLY.some(function(p){return pip(lon,lat,p)})})}
+function V(lo,la){var a=lo*Math.PI/180,b=la*Math.PI/180;return{x:Math.cos(b)*Math.cos(a),y:Math.sin(b),z:Math.cos(b)*Math.sin(a)}}
+var CITY=[V(-74,41),V(0,51),V(73,19),V(104,1),V(140,36),V(151,-34),V(-46,-23),V(3,6),V(55,25)];
+var ARC=[[0,1,0],[1,2,.2],[2,4,.4],[5,3,.6],[6,0,.8],[8,2,.5],[7,1,.1]];
+function size(){W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0);R=Math.max(240,Math.min(560,Math.min(W,H)*.6));cx=W>820?W*.7:W*.5;cy=H*.5}
+function P(v,a,s){s=s||1;var x=v.x*s,y=v.y*s,z=v.z*s,x1=x*Math.cos(a)+z*Math.sin(a),z1=-x*Math.sin(a)+z*Math.cos(a),T=.4,y2=y*Math.cos(T)-z1*Math.sin(T),z2=y*Math.sin(T)+z1*Math.cos(T);return{x:cx+x1*R,y:cy-y2*R,z:z2}}
+function frame(t){
+ if(t-lastc>1000){var v=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();if(v)col=v;lastc=t}
+ var a=rm?2.2:t*.00006+1.2;
+ g.clearRect(0,0,W,H);g.fillStyle=col;g.strokeStyle=col;
+ g.globalAlpha=.16;g.lineWidth=1;g.beginPath();g.arc(cx,cy,R,0,6.2832);g.stroke();
+ for(var i=0;i<PT.length;i++){var q=PT[i],p=P(q,a);if(p.z<=0)continue;g.globalAlpha=(q.l?.5:.11)*(.3+.7*p.z);var s=q.l?1.7:1.1;g.fillRect(p.x-s/2,p.y-s/2,s,s)}
+ g.lineWidth=1.1;
+ ARC.forEach(function(r){var A=CITY[r[0]],B=CITY[r[1]],om=Math.acos(A.x*B.x+A.y*B.y+A.z*B.z),so=Math.sin(om),pk=null,u=((t*.00018+r[2])%1);
+  g.globalAlpha=.3;g.beginPath();var pen=false;
+  for(var k=0;k<=24;k++){var f=k/24,s1=Math.sin((1-f)*om)/so,s2=Math.sin(f*om)/so,w={x:s1*A.x+s2*B.x,y:s1*A.y+s2*B.y,z:s1*A.z+s2*B.z},p=P(w,a,1+.14*Math.sin(Math.PI*f));if(p.z>0){pen?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y);pen=true}else pen=false}
+  g.stroke();
+  var f2=rm?.5:u,s3=Math.sin((1-f2)*om)/so,s4=Math.sin(f2*om)/so,h=P({x:s3*A.x+s4*B.x,y:s3*A.y+s4*B.y,z:s3*A.z+s4*B.z},a,1+.14*Math.sin(Math.PI*f2));
+  if(h.z>0){g.globalAlpha=.9;g.beginPath();g.arc(h.x,h.y,2.4,0,6.2832);g.fill()}});
+ CITY.forEach(function(v,k){var p=P(v,a);if(p.z<=.12)return;var ph=rm?.5:((t*.00045+k*.37)%1);g.globalAlpha=.8*(1-ph)*p.z;g.beginPath();g.arc(p.x,p.y,3+ph*16,0,6.2832);g.stroke();g.globalAlpha=.9*p.z;g.beginPath();g.arc(p.x,p.y,2.2,0,6.2832);g.fill()});
+ g.globalAlpha=1}
+function loop(t){frame(t);if(!rm)requestAnimationFrame(loop)}
+size();addEventListener('resize',function(){size();if(rm)frame(0)});
+if(rm)frame(0);else requestAnimationFrame(loop);
+})();
+render();
+})();
+</script>
+
+<script>
+(function(){
+  const form=document.getElementById('ai-form');
+  if(!form) return;
+  const thread=document.getElementById('ai-thread');
+  const question=document.getElementById('ai-question');
+  const status=document.getElementById('ai-status');
+  const send=document.getElementById('ai-send');
+  const history=[];
+  function add(role, text){
+    const wrap=document.createElement('div');
+    wrap.className='ins';
+    const title=document.createElement('b');
+    title.textContent=role==='user'?'You':'AUREX Financial Analyst';
+    const p=document.createElement('p');
+    p.style.whiteSpace='pre-wrap';
+    p.textContent=text;
+    wrap.append(title,p); thread.appendChild(wrap); thread.scrollTop=thread.scrollHeight;
+  }
+  form.addEventListener('submit', async function(e){
+    e.preventDefault();
+    const q=question.value.trim(); if(!q) return;
+    add('user',q); history.push({role:'user',content:q});
+    question.value=''; send.disabled=true; status.textContent='Analysing the financial snapshot…';
+    try{
+      const snapshot=window.__aurexSnapshot ? window.__aurexSnapshot() : {};
+      const res=await fetch('/api/ai/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,snapshot,history:history.slice(-8)})});
+      const data=await res.json();
+      if(!res.ok) throw new Error(data.error||'The AI service could not complete the request.');
+      add('assistant',data.answer); history.push({role:'assistant',content:data.answer});
+      status.textContent='Analysis complete. AI explanations are advisory; financial calculations remain based on the dashboard data.';
+    }catch(err){ add('assistant','I could not complete that request: '+err.message); status.textContent='Check server setup and API configuration.'; }
+    finally{send.disabled=false;question.focus();}
+  });
+})();
+</script>
+</body>
+</html>
