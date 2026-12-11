@@ -84,7 +84,10 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const date = String(transaction.date || '').slice(0,10);
   const party = String(transaction.party || '').trim().slice(0,120);
   const sourceId = String(transaction.id || '').trim().slice(0,120);
-  const currency = String(transaction.currency || companyCurrency || 'INR').toUpperCase();
+  const baseCurrency = String(companyCurrency || 'INR').toUpperCase();
+  const requestedCurrency = transaction.currency == null ? baseCurrency : String(transaction.currency).toUpperCase();
+  if (requestedCurrency !== baseCurrency) throw new Error('Transaction currency must match the company base currency. Multi-currency accounting is not enabled yet.');
+  const currency = baseCurrency;
   const taxAmount = transaction.taxAmount == null || transaction.taxAmount === '' ? 0 : Number(transaction.taxAmount);
   const reference = String(transaction.reference || '').trim();
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
