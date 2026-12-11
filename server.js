@@ -628,7 +628,7 @@ app.post('/api/ledger/apply-supplier-advance', supplierAdvanceLimiter, (req,res)
     const billReference=String(req.body?.billReference||'').trim().toLowerCase();
     const date=String(req.body?.date||'');
     if(!party||!advanceReference||!billReference) return res.status(400).json({error:'Supplier name, advance reference and supplier bill reference are required.'});
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) return res.status(400).json({error:'Enter a valid application date.'});
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) return res.status(400).json({error:'Enter a valid application date.'});
     const amountMinor=toMinorUnits(req.body?.amount,db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId).base_currency);
     const advance=db.prepare("SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type='supplier_advance' AND party_key=? AND external_reference=?").get(companyId,party,advanceReference);
     const bill=db.prepare("SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type='supplier_bill' AND party_key=? AND external_reference=?").get(companyId,party,billReference);
