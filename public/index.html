@@ -295,8 +295,10 @@ function currentCurrency(){try{var s=JSON.parse(localStorage.getItem('aurex-sett
 var money=function(n){try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency(),maximumFractionDigits:2}).format(Number(n)||0)}catch(e){return currentCurrency()+' '+(Number(n)||0).toFixed(2)}};
 var base=new Date();
 var dstr=function(d){var x=new Date(base);x.setDate(x.getDate()+d);return x.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
-function recvDay(r){return Math.max(1,r.due+Math.max(0,r.delay-S.speed))}
-function payDay(p){return Math.max(1,p.due-p.early)}
+function dateAfterDays(days){var x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDate()+days);return x.toISOString()}
+function daysUntil(date,fallback){if(!date)return Number(fallback)||0;var today=new Date();today.setHours(0,0,0,0);var target=new Date(date);if(!Number.isFinite(target.getTime()))return Number(fallback)||0;target.setHours(0,0,0,0);return Math.ceil((target-today)/86400000)}
+function recvDay(r){var expected=daysUntil(r.expectedDate,r.due+Math.max(0,r.delay));return Math.max(1,expected-S.speed)}
+function payDay(p){return Math.max(1,daysUntil(p.expectedDate,p.due-p.early))}
 
 var RM=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches,AF={},KP=[0,0,0,0,0],kpiBuilt=false,CUR=null,CURF=null,HOV=null,LL=0,LSIG={};
 function ease(t){return 1-Math.pow(1-t,3)}
@@ -407,8 +409,8 @@ window.__aurexSnapshot=function(){
     forecastEndCash:Math.round(f[DAYS].base),
     lowestForecastCash:Math.round(a.min.base),
     lowestForecastDay:a.min.d,
-    receivables:S.recv.map(function(r){return {customer:r.who,amount:r.amt,dueInDays:r.due,expectedInDays:recvDay(r),delayDays:r.delay};}),
-    payables:S.pay.map(function(p){return {supplier:p.who,amount:p.amt,dueInDays:p.due,paymentInDays:payDay(p),earlyDays:p.early};}),
+    receivables:S.recv.map(function(r){return {customer:r.who,amount:r.amt,dueInDays:daysUntil(r.dueDate,r.due),expectedInDays:recvDay(r),delayDays:r.delay};}),
+    payables:S.pay.map(function(p){return {supplier:p.who,amount:p.amt,dueInDays:daysUntil(p.dueDate,p.due),paymentInDays:payDay(p),earlyDays:p.early};}),
     assumptions:{dailyOperatingInflow:RUN,rentDays:RENT,payrollDays:PAYROLL,rentAmount:0,payrollAmount:0},
     insights:a.ins.map(function(i){return {severity:i.t,title:i.h,detail:i.p};})
   };
@@ -454,8 +456,8 @@ function recordTransaction(e){
  var saveSource=file?addCompanyDoc(party,file,'transaction-files'):Promise.resolve(null);
  saveSource.then(function(docId){
   if(file){entry.attachmentId=docId}
-  if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});
-  else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,early:Math.max(0,due-expected)});
+  if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),delay:Math.max(0,expected-due)});
+  else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),early:Math.max(0,due-expected)});
   else if(type==='received'&&completed){
    var receivableMatches=S.recv.filter(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});
    if(receivableMatches.length!==1){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent=receivableMatches.length?'More than one open customer invoice matches. Enter the exact invoice reference so AUREX settles the correct record.':'No matching open receivable with sufficient balance and the supplied reference was found. The document was not retained and nothing changed.';return}
@@ -481,8 +483,11 @@ $('tx-type').addEventListener('change',function(){
  var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out'||t==='transfer'||t==='adjustment';
  $('tx-due').disabled=paid;$('tx-expected').disabled=paid;
  $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';
+ if(['sales','purchase','tax'].indexOf(t)>=0)$('tx-status-type').value='pending';else $('tx-status-type').value='completed';
+ $('tx-reference').placeholder=['received','paid','tax-paid'].indexOf(t)>=0?'Exact invoice / bill reference (recommended)':'Reference / invoice / bank ID';
 });
 function render(){
+  base=new Date();
   var _snap=snap();var f=forecast(),a=analyse(f),end=f[DAYS];
   var owed=S.recv.reduce(function(s,r){return s+r.amt},0),due=S.pay.reduce(function(s,p){return s+p.amt},0);
   var _k=
