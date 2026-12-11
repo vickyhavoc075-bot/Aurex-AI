@@ -186,6 +186,7 @@ function renderReportPreview(){
  tbl.append(body);table.append(tbl);host.append(table);
  if(data.rows.length>8){var note=document.createElement('p');note.className='sub';note.textContent='Showing the first 8 records. The downloaded report contains all '+data.rows.length+' records.';host.append(note)}
 }
+document.addEventListener('DOMContentLoaded',function(){
 var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
 if(reportNav&&reportsPanel){
  reportNav.addEventListener('click',function(){
@@ -214,6 +215,7 @@ if(reportNav&&reportsPanel){
   $('report-status').textContent='Complete data pack exported as JSON.';
  });
 }
+});
 </script>
 </head>
 <body class="demo-locked">
