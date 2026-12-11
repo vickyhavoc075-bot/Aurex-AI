@@ -331,32 +331,36 @@ document.addEventListener('click',function(e){var b=e.target.closest('[data-tx-t
 function recordTransaction(e){
  e.preventDefault();
  var type=$('tx-type').value,party=$('tx-party').value.trim(),amount=Number($('tx-amount').value),due=Number($('tx-due').value),expected=Number($('tx-expected').value),file=$('tx-file').files[0],date=$('tx-date').value,reference=$('tx-reference').value.trim(),status=$('tx-status-type').value;
- if(!party||!Number.isFinite(amount)||amount<=0||amount>1e12||!date||!Number.isInteger(due)||!Number.isInteger(expected)||due<0||expected<0||due>365||expected>365){$('tx-status').textContent='Check the name, amount, date and day values. Nothing was recorded.';return}
+ if(!party||!Number.isFinite(amount)||amount<=0||amount>1e12||!date||!Number.isInteger(due)||!Number.isInteger(expected)||due<0||expected<0||due>365){$('tx-status').textContent='Check the name, amount, date and day values. Nothing was recorded or saved.';return}
  if(file&&file.size>15*1024*1024){$('tx-status').textContent='File is larger than 15 MB. Choose a smaller source document.';return}
  var duplicate=(S.transactions||[]).some(function(x){return reference&&x.reference&&x.reference.toLowerCase()===reference.toLowerCase()&&Math.abs(Number(x.amount)-amount)<0.005&&String(x.party||'').toLowerCase()===party.toLowerCase()});
- if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Check the existing record; nothing was changed.';return}
+ if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Nothing was recorded or saved.';return}
  var category=txCategory(type),categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
- var review='Please verify before AUREX updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nAmount: '+amount.toFixed(2)+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
- if(!window.confirm(review)){$('tx-status').textContent='Not confirmed. No financial figures or records were changed.';return}
+ var review='Please verify before AUREX saves the document or updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nAmount: '+amount.toFixed(2)+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
+ if(!window.confirm(review)){$('tx-status').textContent='Not confirmed. The document was not saved and no financial figures or records were changed.';return}
  var id='tx-'+Date.now(),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset'?'Asset purchase / sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
  var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in'].indexOf(type)>=0;
- if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});
- else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,amt:entry.amount,due:due,early:Math.max(0,due-expected)});
- else if(type==='received'&&completed){
-  var idx=S.recv.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
-  if(idx<0){$('tx-status').textContent='No matching open receivable with sufficient balance was found. Nothing was changed.';return}
-  S.recv[idx].amt=Math.round((S.recv[idx].amt-entry.amount)*100)/100;if(S.recv[idx].amt===0)S.recv.splice(idx,1);
- }else if((type==='paid'||type==='tax-paid'||type==='loan-out')&&completed){
-  if(type==='loan-out'){if(S.cash<entry.amount){$('tx-status').textContent='Insufficient recorded cash. Nothing was changed.';return}}
-  else{var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});if(idx2<0){$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. Nothing was changed.';return}S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1)}
- }
- if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate})}
- if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
- if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'))S.cash=Math.round((S.cash-entry.amount)*100)/100;
- if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
- S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
- var finish=function(){render();$('tx-status').textContent='Confirmed and recorded under '+categoryName+'. The source document is linked to this record.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value=''};
- if(file){addCompanyDoc('AUREX Demo Company',file,'transaction-files').then(function(docId){entry.attachmentId=docId;persistDemoState();finish()}).catch(function(){S.transactions=S.transactions.filter(function(x){return x.id!==id});$('tx-status').textContent='The source document could not be saved. The transaction was not recorded. Try again.';persistDemoState();render()})}else finish();
+ // Save the source file first. No financial state is changed unless this succeeds.
+ var saveSource=file?addCompanyDoc('AUREX Demo Company',file,'transaction-files'):Promise.resolve(null);
+ saveSource.then(function(docId){
+  if(file){entry.attachmentId=docId}
+  if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});
+  else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,amt:entry.amount,due:due,early:Math.max(0,due-expected)});
+  else if(type==='received'&&completed){
+   var idx=S.recv.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
+   if(idx<0){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='No matching open receivable with sufficient balance was found. The document was not retained and nothing changed.';return}
+   S.recv[idx].amt=Math.round((S.recv[idx].amt-entry.amount)*100)/100;if(S.recv[idx].amt===0)S.recv.splice(idx,1);
+  }else if((type==='paid'||type==='tax-paid'||type==='loan-out')&&completed){
+   if(type==='loan-out'){if(S.cash<entry.amount){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Insufficient recorded cash. The document was not retained and nothing changed.';return}}
+   else{var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});if(idx2<0){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. The document was not retained and nothing changed.';return}S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1)}
+  }
+  if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate})}
+  if(completed&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
+  if(completed&&(type==='paid'||type==='tax-paid'||type==='loan-out'))S.cash=Math.round((S.cash-entry.amount)*100)/100;
+  if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
+  S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
+  persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value='';
+ }).catch(function(){$('tx-status').textContent='The document could not be saved. No transaction or financial figures were changed. Please try again.'});
 }
 $('transaction-form').addEventListener('submit',recordTransaction);
 $('tx-date').value=new Date().toISOString().slice(0,10);
