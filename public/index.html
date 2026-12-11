@@ -653,7 +653,8 @@ $('tx-type').addEventListener('change',function(){
  $('tx-tax-treatment-wrap').hidden=!(this.value==='purchase'||this.value==='refund-in');
  show('tx-asset-cost-wrap',this.value==='asset-sale');show('tx-asset-dep-wrap',this.value==='asset-sale');
  show('tx-transfer-from-wrap',this.value==='transfer');show('tx-transfer-to-wrap',this.value==='transfer');
- show('tx-adjustment-account-wrap',this.value==='adjustment');show('tx-adjustment-direction-wrap',this.value==='adjustment');show('tx-adjustment-reason-wrap',this.value==='adjustment');show('tx-loan-interest-wrap',this.value==='loan-out');if(this.value!=='loan-out')$('tx-loan-interest').value='0';\n show('tx-cash-account-wrap',['received','paid','tax-paid','advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','asset-sale','investment','adjustment'].includes(this.value));
+ show('tx-adjustment-account-wrap',this.value==='adjustment');show('tx-adjustment-direction-wrap',this.value==='adjustment');show('tx-adjustment-reason-wrap',this.value==='adjustment');show('tx-loan-interest-wrap',this.value==='loan-out');if(this.value!=='loan-out')$('tx-loan-interest').value='0';
+ show('tx-cash-account-wrap',['received','paid','tax-paid','advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','asset-sale','investment','adjustment'].includes(this.value));
 
  var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out'||t==='transfer'||t==='adjustment';
  $('tx-purchase-account-wrap').hidden=t!=='purchase';$('tx-tax-treatment-wrap').hidden=!(t==='purchase'||t==='refund-in');$('tx-purchase-account').required=t==='purchase';if(t!=='purchase')$('tx-purchase-account').value='';
