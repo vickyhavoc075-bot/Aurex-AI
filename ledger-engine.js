@@ -79,7 +79,8 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '5100', name: 'Operating expenses', type: 'expense', normalBalance: 'debit' },
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
   { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },
-  { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' }
+  { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' },
+  { code: '5500', name: 'Loan interest expense', type: 'expense', normalBalance: 'debit' }
 ]);
 
 
@@ -95,11 +96,14 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   if (requestedCurrency !== baseCurrency) throw new Error('Transaction currency must match the company base currency. Multi-currency accounting is not enabled yet.');
   const currency = baseCurrency;
   const taxAmount = transaction.taxAmount == null || transaction.taxAmount === '' ? 0 : Number(transaction.taxAmount);
+  const interestAmount = transaction.interestAmount == null || transaction.interestAmount === '' ? 0 : Number(transaction.interestAmount);
   const reference = String(transaction.reference || '').trim();
   const purchaseAccountCode = String(transaction.purchaseAccountCode || '');
   const taxTreatment = String(transaction.taxTreatment || 'nonrecoverable');
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
   if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error('Tax amount must be zero or a positive amount.');
+  if (!Number.isFinite(interestAmount) || interestAmount < 0) throw new Error('Loan interest must be zero or a positive amount.');
+  if (type !== 'loan-out' && interestAmount > 0) throw new Error('Interest amount is only supported on loan repayment transactions.');
   const grossMinor = toMinorUnits(amount,currency);
   const taxMinor = taxAmount === 0 ? 0 : toMinorUnits(taxAmount,currency);
   if (taxMinor >= grossMinor) throw new Error('Tax amount must be smaller than the total transaction amount.');
@@ -115,6 +119,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   if (['sales','purchase','tax'].includes(type) && !pending) throw new Error('Invoices, supplier bills and tax liabilities must remain pending until separately settled.');
   if (!settlementOnly && !['sales','purchase','tax'].includes(type) && !completed) throw new Error('This transaction must be completed and verified before posting.');
   if (settlementOnly && taxMinor > 0) throw new Error('Tax breakdown belongs on the original invoice or bill, not on its settlement.');
+  if (type === 'loan-out' && taxMinor > 0) throw new Error('Loan repayment tax must be recorded separately from principal and interest.');
   if (type === 'sales') {
     sourceType = 'customer_invoice';
     description = 'Customer invoice · ' + party + (reference ? ' · ' + reference : '');
@@ -159,7 +164,11 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else if (type === 'loan-out') {
     sourceType = 'loan_repayment';
     description = 'Loan principal repaid · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'2300',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
+    const interestMinor=interestAmount===0?0:toMinorUnits(interestAmount,currency);
+    if(interestMinor>=grossMinor) throw new Error('Loan interest must be less than the total repayment so that principal remains positive.');
+    lines=[{accountCode:'2300',debit:(grossMinor-interestMinor)/scale}];
+    if(interestMinor>0) lines.push({accountCode:'5500',debit:interestMinor/scale});
+    lines.push({accountCode:'1000',credit:normalizedGross});
   } else if (type === 'income') {
     sourceType = 'other_income_receipt';
     description = 'Other income received · ' + party + (reference ? ' · ' + reference : '');
