@@ -48,6 +48,16 @@ async function post(transaction) {
 }
 
 test('server enforces refund, loan, GST, TDS and tax settlement controls end to end', async () => {
+  let unbalancedOpening=await fetch(baseUrl+'/api/ledger/opening-balances',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({date:'2026-12-01',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:90}]})
+  });
+  assert.equal(unbalancedOpening.status,400,'unbalanced opening balances must be rejected');
+  let invalidOpeningDate=await fetch(baseUrl+'/api/ledger/opening-balances',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({date:'2026-02-30',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:100}]})
+  });
+  assert.equal(invalidOpeningDate.status,400,'invalid calendar dates must be rejected');
   let opening = await fetch(baseUrl + '/api/ledger/opening-balances', {
     method:'POST', headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-12-01',lines:[
@@ -88,6 +98,11 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
     body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:capitalJournalId,statementAmount:5000}]})
   });
   assert.equal(capitalRecon.status,201,await capitalRecon.clone().text());
+  const duplicateRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
+    body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:capitalJournalId,statementAmount:5000}]})
+  });
+  assert.equal(duplicateRecon.status,400,'a journal entry cannot be reconciled twice');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bank_reconciliations WHERE status='reconciled'").get().n,2);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='bank_reconciliation_completed'").get().n,2);
 
