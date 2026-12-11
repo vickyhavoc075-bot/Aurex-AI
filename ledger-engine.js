@@ -189,15 +189,16 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     const costMinor=toMinorUnits(transaction.assetCost,currency);
     const accumulatedMinor=transaction.accumulatedDepreciation==null||transaction.accumulatedDepreciation===''?0:toMinorUnits(transaction.accumulatedDepreciation,currency);
     if(accumulatedMinor>costMinor) throw new Error('Accumulated depreciation cannot exceed the original asset cost.');
-    if(taxMinor>0) throw new Error('Asset-sale tax treatment must be recorded separately until the applicable tax regime is configured.');
+    const netProceedsMinor=grossMinor-taxMinor;
     const bookMinor=costMinor-accumulatedMinor;
     sourceType='fixed_asset_disposal';
     description='Fixed asset sale · '+party+(reference?' · '+reference:'');
     lines=[{accountCode:'1000',debit:normalizedGross}];
     if(accumulatedMinor>0) lines.push({accountCode:'1590',debit:accumulatedMinor/scale});
     lines.push({accountCode:'1500',credit:costMinor/scale});
-    if(grossMinor>bookMinor) lines.push({accountCode:'4200',credit:(grossMinor-bookMinor)/scale});
-    else if(grossMinor<bookMinor) lines.push({accountCode:'5400',debit:(bookMinor-grossMinor)/scale});
+    if(taxMinor>0) lines.push({accountCode:'2100',credit:normalizedTax});
+    if(netProceedsMinor>bookMinor) lines.push({accountCode:'4200',credit:(netProceedsMinor-bookMinor)/scale});
+    else if(netProceedsMinor<bookMinor) lines.push({accountCode:'5400',debit:(bookMinor-netProceedsMinor)/scale});
   } else if (type === 'transfer') {
     const from=String(transaction.fromAccountCode||''),to=String(transaction.toAccountCode||'');
     const allowed=['1000','1010','1020'];
