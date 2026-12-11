@@ -19,7 +19,7 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS companies (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  base_currency TEXT NOT NULL DEFAULT 'USD',
+  base_currency TEXT NOT NULL DEFAULT 'INR',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS ai_conversations (
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
 CREATE INDEX IF NOT EXISTS idx_ai_company_time ON ai_conversations(company_id, created_at);
 `);
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
-  .run('demo-company', 'AUREX Demo Company', 'USD');
+  .run('demo-company', 'AUREX Demo Company', 'INR');
 
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
@@ -75,7 +75,7 @@ app.use((req,res,next) => {
     return res.status(503).type('text').send('AUREX preview is locked. Configure AUREX_ACCESS_USERNAME and a strong AUREX_ACCESS_PASSWORD (at least 24 characters) in the server environment.');
   }
   const header = req.headers.authorization || '';
-  const match = /^Basic\\s+([A-Za-z0-9+/=]+)$/.exec(header);
+  const match = /^Basic\s+([A-Za-z0-9+/=]+)$/.exec(header);
   let suppliedUser = '', suppliedPassword = '';
   if (match) {
     try {
@@ -142,7 +142,7 @@ function cleanSnapshot(s) {
     payrollAmount: assumptionNumber('payrollAmount')
   };
   return {
-    currency: String(s.currency || 'USD').slice(0,8),
+    currency: String(s.currency || 'INR').slice(0,8),
     cashToday: number(s.cashToday,'cash balance'),
     minimumCashBuffer: number(s.minimumCashBuffer,'cash buffer'),
     forecastDays: Math.min(365,Math.max(1,number(s.forecastDays || 60,'forecast days'))),
