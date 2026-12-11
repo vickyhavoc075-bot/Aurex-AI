@@ -243,3 +243,11 @@ test('rejects TDS on unrelated transaction types and TDS equal to gross settleme
   assert.throws(()=>buildTransactionJournal({id:'tx-tds-invalid',type:'sales',party:'Customer',amount:1000,tdsAmount:100,date:'2026-12-12',status:'pending'},'INR'),/only supported on customer receipts and supplier payments/i);
   assert.throws(()=>buildTransactionJournal({id:'tx-tds-full',type:'paid',party:'Supplier',amount:1000,tdsAmount:1000,date:'2026-12-12',status:'completed'},'INR'),/less than the gross settlement/i);
 });
+
+
+test('settles a GST liability using available input tax credit and net cash', () => {
+  const journal=buildTransactionJournal({id:'tx-gst-settlement',type:'gst-paid',party:'GST Authority',amount:180,gstOutputAccountCode:'2110',gstInputAccountCode:'1410',gstCreditUsed:80,date:'2026-12-12',status:'completed'},'INR');
+  assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[['2110',18000,0],['1410',0,8000],['1000',0,10000]]);
+  assert.throws(()=>buildTransactionJournal({id:'tx-gst-settlement-bad',type:'gst-paid',party:'GST Authority',amount:180,gstOutputAccountCode:'9999',date:'2026-12-12',status:'completed'},'INR'),/valid GST output liability/i);
+  assert.throws(()=>buildTransactionJournal({id:'tx-gst-credit-bad',type:'gst-paid',party:'GST Authority',amount:180,gstCreditUsed:200,date:'2026-12-12',status:'completed'},'INR'),/cannot exceed/i);
+});
