@@ -126,6 +126,19 @@ main{position:relative;z-index:1}
   <section class="card"><h2>Bills to pay</h2><div class="scroll"><table id="pay"></table></div></section>
 </div>
 
+<section class="card" id="transaction-center">
+  <h2>Invoices, payments & tax transactions</h2>
+  <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
+  <form id="transaction-form" class="settings-grid">
+    <label>Transaction type<select id="tx-type" required><option value="sales">New sales invoice (money owed to you)</option><option value="purchase">New supplier bill (money you owe)</option><option value="received">Payment received</option><option value="paid">Payment made</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option></select></label>
+    <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
+    <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
+    <label>Due in (days)<input id="tx-due" type="number" min="0" max="365" step="1" value="14"></label>
+    <label>Expected payment / receipt in (days)<input id="tx-expected" type="number" min="0" max="365" step="1" value="14"></label>
+    <div style="display:flex;align-items:end"><button class="btn" type="submit">Record transaction</button></div>
+  </form>
+  <div class="sub" id="tx-status" role="status"></div>
+</section>
 <section class="card"><h2>Approved actions</h2><ul class="log" id="log"></ul></section>
 
 <section class="card" id="aurex-ai">
@@ -150,7 +163,7 @@ main{position:relative;z-index:1}
 var DAYS=60, RUN=1300;
 var RENT=[5,35], PAYROLL=[12,27,42,57];
 function fresh(){return{
-  cash:240000,buffer:100000,speed:0,swept:0,log:[],
+  cash:240000,buffer:100000,speed:0,swept:0,log:[],transactions:[],
   recv:[
     {id:'r1',who:'Northwind Retail',amt:84000,due:-12,delay:18},
     {id:'r2',who:'Atlas Foods',amt:46500,due:-5,delay:14},
@@ -180,7 +193,7 @@ try{
     if(typeof savedState.swept==='number')defaults.swept=savedState.swept;
     if(Array.isArray(savedState.recv))defaults.recv=savedState.recv;
     if(Array.isArray(savedState.pay))defaults.pay=savedState.pay;
-    if(Array.isArray(savedState.log))defaults.log=savedState.log;
+    if(Array.isArray(savedState.log))defaults.log=savedState.log;\n    if(Array.isArray(savedState.transactions))defaults.transactions=savedState.transactions;
     S=defaults;
   }
 }catch(e){/* Keep the fresh demo if saved browser data is unavailable or invalid. */}
@@ -286,6 +299,36 @@ window.__aurexSnapshot=function(){
   };
 };
 
+function recordTransaction(e){
+ e.preventDefault();
+ var type=$('tx-type').value,party=$('tx-party').value.trim(),amount=Number($('tx-amount').value),due=Number($('tx-due').value),expected=Number($('tx-expected').value);
+ if(!party||!Number.isFinite(amount)||amount<=0||amount>1e12||!Number.isInteger(due)||!Number.isInteger(expected)||due<0||expected<0||due>365||expected>365){$('tx-status').textContent='Check the name, amount and day values. No transaction was recorded.';return}
+ var id='tx-'+Date.now(),entry={id:id,type:type,party:party,amount:Math.round(amount*100)/100,recordedAt:new Date().toISOString()};
+ if(type==='sales'){S.recv.push({id:id,who:party,amt:entry.amount,due:due,delay:Math.max(0,expected-due)});entry.description='Sales invoice added to receivables';}
+ else if(type==='purchase'||type==='tax'){S.pay.push({id:id,who:party,amt:entry.amount,due:due,early:Math.max(0,due-expected)});entry.description=type==='tax'?'Tax liability added to payables':'Supplier bill added to payables';}
+ else if(type==='received'){
+   var idx=S.recv.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
+   if(idx<0){$('tx-status').textContent='No matching open receivable with sufficient balance was found. Create the sales invoice first; nothing changed.';return}
+   S.recv[idx].amt=Math.round((S.recv[idx].amt-entry.amount)*100)/100;if(S.recv[idx].amt===0)S.recv.splice(idx,1);
+   S.cash=Math.round((S.cash+entry.amount)*100)/100;entry.description='Payment received; cash increased and receivable reduced';
+ }
+ else if(type==='paid'||type==='tax-paid'){
+   var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});
+   if(idx2<0){$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. Record it first; nothing changed.';return}
+   if(S.cash<entry.amount){$('tx-status').textContent='Insufficient recorded cash for this payment. Nothing changed.';return}
+   S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1);
+   S.cash=Math.round((S.cash-entry.amount)*100)/100;entry.description=type==='tax-paid'?'Tax paid; cash and tax payable reduced':'Supplier payment made; cash and payable reduced';
+ }
+ S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));render();
+ $('tx-status').textContent='Recorded. Home-page balances, forecast, chart and insights have been refreshed.';
+ $('tx-party').value='';$('tx-amount').value='';
+}
+$('transaction-form').addEventListener('submit',recordTransaction);
+$('tx-type').addEventListener('change',function(){
+ var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid';
+ $('tx-due').disabled=paid;$('tx-expected').disabled=paid;
+ $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';
+});
 function render(){
   var _snap=snap();var f=forecast(),a=analyse(f),end=f[DAYS];
   var owed=S.recv.reduce(function(s,r){return s+r.amt},0),due=S.pay.reduce(function(s,p){return s+p.amt},0);
