@@ -98,6 +98,15 @@ CREATE TABLE IF NOT EXISTS ledger_settlements (
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_settlements_source ON ledger_settlements(company_id,source_journal_entry_id);
 
+CREATE TABLE IF NOT EXISTS ledger_movements (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, source_type TEXT NOT NULL,
+ party_key TEXT NOT NULL, external_reference TEXT NOT NULL DEFAULT '',
+ amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0), tax_minor INTEGER NOT NULL DEFAULT 0 CHECK(tax_minor >= 0),
+ journal_entry_id TEXT NOT NULL,
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_movements_lookup ON ledger_movements(company_id,source_type,party_key,external_reference);
+
 `);
 db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)`)
   .run('demo-company', 'AUREX Demo Company', 'INR');
@@ -350,6 +359,43 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       const taxAvailable = db.prepare('SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,'2100')?.balance_minor || 0;
       if (taxAvailable < taxRequired) return res.status(409).json({error:'The tax payment exceeds the recorded general tax liability.'});
     }
+    const outputGSTCodes = ['2100','2110','2120','2130','2140'];
+    const inputGSTCodes = ['1400','1410','1420','1430','1440'];
+    if (['customer_refund','supplier_refund'].includes(journal.sourceType)) {
+      if (!journal.externalReference) return res.status(409).json({error:'A refund must reference the original invoice or supplier bill.'});
+      const originalType = journal.sourceType === 'customer_refund' ? 'customer_invoice' : 'supplier_bill';
+      const original = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
+        .get(companyId,originalType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
+      if (!original) return res.status(409).json({error:'No original invoice or supplier bill with this party and reference exists in the ledger.'});
+      const originalLines = db.prepare('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE journal_entry_id=? AND company_id=?').all(original.journal_entry_id,companyId);
+      const originalGross = journal.sourceType === 'customer_refund'
+        ? originalLines.filter(line=>line.account_code==='1100').reduce((n,line)=>n+line.debit_minor,0)
+        : originalLines.filter(line=>line.account_code==='2000').reduce((n,line)=>n+line.credit_minor,0);
+      const settledMinor = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?')
+        .get(companyId,original.journal_entry_id).amount_minor;
+      const prior = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor,COALESCE(SUM(tax_minor),0) AS tax_minor FROM ledger_movements WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
+        .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
+      const refundGross = journal.totalDebitMinor;
+      if (refundGross > originalGross-prior.amount_minor) return res.status(409).json({error:'The refund exceeds the remaining original invoice or bill value.'});
+      if (refundGross > settledMinor-prior.amount_minor) return res.status(409).json({error:'The refund exceeds the amount actually received from the customer or paid to the supplier.'});
+      const refundTaxLines = journal.lines.filter(line=>journal.sourceType==='customer_refund' ? outputGSTCodes.includes(line.accountCode)&&line.debitMinor>0 : inputGSTCodes.includes(line.accountCode)&&line.creditMinor>0);
+      const originalTaxLines = originalLines.filter(line=>journal.sourceType==='customer_refund' ? outputGSTCodes.includes(line.account_code)&&line.credit_minor>0 : inputGSTCodes.includes(line.account_code)&&line.debit_minor>0);
+      const originalTaxCodes = new Set(originalTaxLines.map(line=>line.account_code));
+      if (refundTaxLines.some(line=>!originalTaxCodes.has(line.accountCode))) return res.status(409).json({error:'The refund GST treatment does not match the original invoice or bill tax accounts.'});
+      const originalTaxMinor = originalTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?line.credit_minor:line.debit_minor),0);
+      const refundTaxMinor = refundTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?line.debitMinor:line.creditMinor),0);
+      if (refundTaxMinor > originalTaxMinor-prior.tax_minor) return res.status(409).json({error:'The tax reversal exceeds the original tax amount remaining to be refunded.'});
+      if (journal.sourceType === 'supplier_refund') {
+        const originalPurchaseAccount = originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&line.debit_minor>0)?.account_code;
+        if (!originalPurchaseAccount || transaction.refundAccountCode !== originalPurchaseAccount) return res.status(409).json({error:'The supplier refund must reverse the same expense, inventory or asset account as the original bill.'});
+      }
+    }
+    if (journal.sourceType === 'loan_repayment') {
+      const principalMinor = journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0);
+      const loanMovements = db.prepare('SELECT COALESCE(SUM(CASE WHEN source_type=? THEN amount_minor ELSE -amount_minor END),0) AS principal_minor FROM ledger_movements WHERE company_id=? AND party_key=? AND source_type IN (?,?)')
+        .get('loan_received',companyId,journal.counterparty.toLowerCase(),'loan_received','loan_repayment')?.principal_minor || 0;
+      if (principalMinor > loanMovements) return res.status(409).json({error:'The loan principal repayment exceeds the amount of principal recorded as received from this lender.'});
+    }
     if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability'].includes(journal.sourceType)) {
       const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
         .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
@@ -390,6 +436,20 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
           .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId);
       }
       journal.lines.forEach((line,index) => insertLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
+      if (['customer_refund','supplier_refund','loan_received','loan_repayment'].includes(journal.sourceType)) {
+        const amountMinor = journal.sourceType === 'loan_received'
+          ? journal.lines.filter(line=>line.accountCode==='2300'&&line.creditMinor>0).reduce((n,line)=>n+line.creditMinor,0)
+          : journal.sourceType === 'loan_repayment'
+            ? journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
+            : journal.totalDebitMinor;
+        const taxMinor = journal.sourceType === 'customer_refund'
+          ? journal.lines.filter(line=>outputGSTCodes.includes(line.accountCode)&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
+          : journal.sourceType === 'supplier_refund'
+            ? journal.lines.filter(line=>inputGSTCodes.includes(line.accountCode)&&line.creditMinor>0).reduce((n,line)=>n+line.creditMinor,0)
+            : 0;
+        db.prepare('INSERT INTO ledger_movements(id,company_id,source_type,party_key,external_reference,amount_minor,tax_minor,journal_entry_id) VALUES(?,?,?,?,?,?,?,?)')
+          .run(crypto.randomUUID(),companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),amountMinor,taxMinor,journalId);
+      }
       if (settlementSource) {
         const currentSettled = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?').get(companyId,settlementSource.journal_entry_id).amount_minor;
         if (currentSettled + settlementAmountMinor > settlementSource.original_minor) throw new Error('The remaining balance changed before posting. Refresh and retry with the correct amount.');
