@@ -397,7 +397,7 @@ function recordTransaction(e){
    S.cash=Math.round((S.cash-entry.amount)*100)/100;
   }
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
-  S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
+  S.transactions=S.transactions||[];if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
   persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value='';
  }).catch(function(){$('tx-status').textContent='The document could not be saved. No transaction or financial figures were changed. Please try again.'});
 }
