@@ -126,96 +126,6 @@ body.demo-locked main{display:none}
   }
 })();
 
-function reportRows(type){
- var fmt=function(v){return v==null?'':v};
- var transactions=(S.transactions||[]).map(function(t){return{date:t.transactionDate||'',recordedAt:t.recordedAt||'',type:t.type||'',category:t.category||'',party:t.party||'',reference:t.reference||'',amount:t.amount||0,taxAmount:t.taxAmount||0,status:t.status||'',supportingDocument:t.attachmentName||'',description:t.description||''}});
- var recv=(S.recv||[]).map(function(r){return{customer:r.who||'',recordId:r.id||'',amountOutstanding:r.amt||0,dueInDays:r.due||'',expectedCollectionInDays:recvDay(r),reference:r.reference||'',status:r.status||'Open'}});
- var pay=(S.pay||[]).map(function(p){return{supplier:p.who||'',recordId:p.id||'',amountOutstanding:p.amt||0,dueInDays:p.due||'',scheduledPaymentInDays:payDay(p),reference:p.reference||'',status:p.status||'Open'}});
- var recurring=(S.recurringFlows||[]).map(function(x){return{description:x.label||'',direction:x.direction||'',amount:x.amount||0,firstOccurrence:x.startDate||'',intervalDays:x.intervalDays||''}});
- var companies={};try{companies=JSON.parse(localStorage.getItem('aurex-company-profiles-v1')||'{}')}catch(e){}
- var companyRows=Object.keys(companies).map(function(k){var p=companies[k]||{};return{name:p.name||k,relationship:p.type||'',contact:p.contact||'',email:p.email||'',phone:p.phone||'',website:p.website||'',industry:p.industry||'',taxOrRegistrationId:p.taxId||'',address:p.address||''}});
- if(type==='transactions')return{title:'Transaction register',rows:transactions};
- if(type==='receivables')return{title:'Accounts receivable',rows:recv};
- if(type==='payables')return{title:'Accounts payable',rows:pay};
- if(type==='recurring')return{title:'Recurring cash-flow assumptions',rows:recurring};
- if(type==='companies')return{title:'Customer and supplier directory',rows:companyRows};
- if(type==='cash-position')return{title:'Cash position and forecast assumptions',rows:[
-  {metric:'Available cash balance',value:S.cash,currency:currentCurrency()},
-  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
-  {metric:'Outstanding receivables',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
-  {metric:'Outstanding payables',value:(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
-  {metric:'Net outstanding position (receivables less payables)',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0)-(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
-  {metric:'Forecast horizon configured (days)',value:DAYS,currency:''}
- ].concat(recurring.map(function(x){return{metric:'Recurring assumption · '+x.label,value:(x.direction==='inflow'?1:-1)*Number(x.amount||0),currency:currentCurrency(),firstOccurrence:x.startDate,intervalDays:x.intervalDays}}))};
- var totalRecv=(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),totalPay=(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0);
- return{title:'Financial position summary',rows:[
-  {metric:'Report generated',value:new Date().toISOString()},
-  {metric:'Cash balance',value:S.cash,currency:currentCurrency()},
-  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
-  {metric:'Accounts receivable outstanding',value:totalRecv,currency:currentCurrency()},
-  {metric:'Accounts payable outstanding',value:totalPay,currency:currentCurrency()},
-  {metric:'Net receivable position',value:totalRecv-totalPay,currency:currentCurrency()},
-  {metric:'Recorded transactions',value:transactions.length},
-  {metric:'Pending transactions',value:transactions.filter(function(x){return x.status==='pending'}).length},
-  {metric:'Customer and supplier profiles',value:companyRows.length},
-  {metric:'Recurring cash-flow assumptions',value:recurring.length}
- ]};
-}
-function reportCsv(rows){
- if(!rows.length)return 'No records available\r\n';
- var keys=[];rows.forEach(function(row){Object.keys(row).forEach(function(k){if(keys.indexOf(k)<0)keys.push(k)})});
- var cell=function(v){var x=v==null?'':typeof v==='object'?JSON.stringify(v):String(v);return '"'+x.replace(/"/g,'""')+'"';};
- return keys.map(cell).join(',')+'\r\n'+rows.map(function(row){return keys.map(function(k){return cell(row[k])}).join(',')}).join('\r\n')+'\r\n';
-}
-function reportDownload(name,content,mime,extension){
- var blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='AUREX_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+extension;
- document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);
-}
-function renderReportPreview(){
- var type=$('report-type').value,data=reportRows(type),host=$('report-preview');
- host.innerHTML='<h3>'+escHTML(data.title)+'</h3><div class="sub">'+data.rows.length+' record(s) available for export.</div>';
- if(!data.rows.length){host.innerHTML+='<div class="company-empty">No records are currently available in this report.</div>';return}
- var keys=Object.keys(data.rows[0]);
- var table=document.createElement('div');table.className='scroll';
- var tbl=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');
- keys.forEach(function(k){var th=document.createElement('th');th.textContent=k.replace(/([A-Z])/g,' $1').replace(/^./,function(c){return c.toUpperCase()});tr.append(th)});
- thead.append(tr);tbl.append(thead);
- var body=document.createElement('tbody');
- data.rows.slice(0,8).forEach(function(row){var r=document.createElement('tr');keys.forEach(function(k){var td=document.createElement('td');td.textContent=row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]);r.append(td)});body.append(r)});
- tbl.append(body);table.append(tbl);host.append(table);
- if(data.rows.length>8){var note=document.createElement('p');note.className='sub';note.textContent='Showing the first 8 records. The downloaded report contains all '+data.rows.length+' records.';host.append(note)}
-}
-document.addEventListener('DOMContentLoaded',function(){
-var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
-if(reportNav&&reportsPanel){
- reportNav.addEventListener('click',function(){
-  document.querySelectorAll('main>section,main>div.grid').forEach(function(el){el.dataset.reportWasHidden=el.hidden?'1':'0';el.hidden=el!==reportsPanel});
-  reportsPanel.hidden=false;renderReportPreview();reportsPanel.scrollIntoView({behavior:'smooth',block:'start'});
- });
- $('reports-back').addEventListener('click',function(){
-  document.querySelectorAll('main>section,main>div.grid').forEach(function(el){if(el.dataset.reportWasHidden!==undefined){el.hidden=el.dataset.reportWasHidden==='1';delete el.dataset.reportWasHidden}});
-  reportsPanel.hidden=true;
- });
- $('report-type').addEventListener('change',renderReportPreview);
- $('report-download').addEventListener('click',function(){
-  var data=reportRows($('report-type').value),format=$('report-format').value;
-  if(format==='csv'){reportDownload(data.title,reportCsv(data.rows),'text/csv;charset=utf-8','csv');$('report-status').textContent=data.rows.length+' record(s) exported as CSV.';return}
-  var rows=data.rows,keys=rows.length?Object.keys(rows[0]):[];
-  var body=rows.map(function(row){return'<tr>'+keys.map(function(k){return'<td>'+escHTML(row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]))+'</td>'}).join('')+'</tr>'}).join('');
-  var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
-  var win=window.open('','_blank');if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
-  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()}<\/script></body></html>');
-  win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
- });
- $('report-full-pack').addEventListener('click',function(){
-  var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:currentCurrency(),dataScope:'Current browser workspace records only',reports:{}};
-  ['financial-summary','transactions','receivables','payables','cash-position','companies','recurring'].forEach(function(key){pack.reports[key]=reportRows(key)});
-  reportDownload('complete_data_pack',JSON.stringify(pack,null,2),'application/json','json');
-  $('report-status').textContent='Complete data pack exported as JSON.';
- });
-}
-});
 </script>
 </head>
 <body class="demo-locked">
@@ -921,6 +831,96 @@ document.addEventListener('click',function(e){var b=e.target.closest('#company-b
 $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChild;if(!s||!CUR)return;var r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*CUR.W;HOV=Math.max(0,Math.min(DAYS,Math.round((vx-CUR.L)/(CUR.W-CUR.L-CUR.R)*DAYS)));chart(CUR.f)});
 $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
 document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
+function reportRows(type){
+ var fmt=function(v){return v==null?'':v};
+ var transactions=(S.transactions||[]).map(function(t){return{date:t.transactionDate||'',recordedAt:t.recordedAt||'',type:t.type||'',category:t.category||'',party:t.party||'',reference:t.reference||'',amount:t.amount||0,taxAmount:t.taxAmount||0,status:t.status||'',supportingDocument:t.attachmentName||'',description:t.description||''}});
+ var recv=(S.recv||[]).map(function(r){return{customer:r.who||'',recordId:r.id||'',amountOutstanding:r.amt||0,dueInDays:r.due||'',expectedCollectionInDays:recvDay(r),reference:r.reference||'',status:r.status||'Open'}});
+ var pay=(S.pay||[]).map(function(p){return{supplier:p.who||'',recordId:p.id||'',amountOutstanding:p.amt||0,dueInDays:p.due||'',scheduledPaymentInDays:payDay(p),reference:p.reference||'',status:p.status||'Open'}});
+ var recurring=(S.recurringFlows||[]).map(function(x){return{description:x.label||'',direction:x.direction||'',amount:x.amount||0,firstOccurrence:x.startDate||'',intervalDays:x.intervalDays||''}});
+ var companies={};try{companies=JSON.parse(localStorage.getItem('aurex-company-profiles-v1')||'{}')}catch(e){}
+ var companyRows=Object.keys(companies).map(function(k){var p=companies[k]||{};return{name:p.name||k,relationship:p.type||'',contact:p.contact||'',email:p.email||'',phone:p.phone||'',website:p.website||'',industry:p.industry||'',taxOrRegistrationId:p.taxId||'',address:p.address||''}});
+ if(type==='transactions')return{title:'Transaction register',rows:transactions};
+ if(type==='receivables')return{title:'Accounts receivable',rows:recv};
+ if(type==='payables')return{title:'Accounts payable',rows:pay};
+ if(type==='recurring')return{title:'Recurring cash-flow assumptions',rows:recurring};
+ if(type==='companies')return{title:'Customer and supplier directory',rows:companyRows};
+ if(type==='cash-position')return{title:'Cash position and forecast assumptions',rows:[
+  {metric:'Available cash balance',value:S.cash,currency:currentCurrency()},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
+  {metric:'Outstanding receivables',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Outstanding payables',value:(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Net outstanding position (receivables less payables)',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0)-(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Forecast horizon configured (days)',value:DAYS,currency:''}
+ ].concat(recurring.map(function(x){return{metric:'Recurring assumption · '+x.label,value:(x.direction==='inflow'?1:-1)*Number(x.amount||0),currency:currentCurrency(),firstOccurrence:x.startDate,intervalDays:x.intervalDays}}))};
+ var totalRecv=(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),totalPay=(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0);
+ return{title:'Financial position summary',rows:[
+  {metric:'Report generated',value:new Date().toISOString()},
+  {metric:'Cash balance',value:S.cash,currency:currentCurrency()},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
+  {metric:'Accounts receivable outstanding',value:totalRecv,currency:currentCurrency()},
+  {metric:'Accounts payable outstanding',value:totalPay,currency:currentCurrency()},
+  {metric:'Net receivable position',value:totalRecv-totalPay,currency:currentCurrency()},
+  {metric:'Recorded transactions',value:transactions.length},
+  {metric:'Pending transactions',value:transactions.filter(function(x){return x.status==='pending'}).length},
+  {metric:'Customer and supplier profiles',value:companyRows.length},
+  {metric:'Recurring cash-flow assumptions',value:recurring.length}
+ ]};
+}
+function reportCsv(rows){
+ if(!rows.length)return 'No records available\r\n';
+ var keys=[];rows.forEach(function(row){Object.keys(row).forEach(function(k){if(keys.indexOf(k)<0)keys.push(k)})});
+ var cell=function(v){var x=v==null?'':typeof v==='object'?JSON.stringify(v):String(v);return '"'+x.replace(/"/g,'""')+'"';};
+ return keys.map(cell).join(',')+'\r\n'+rows.map(function(row){return keys.map(function(k){return cell(row[k])}).join(',')}).join('\r\n')+'\r\n';
+}
+function reportDownload(name,content,mime,extension){
+ var blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='AUREX_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+extension;
+ document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);
+}
+function renderReportPreview(){
+ var type=$('report-type').value,data=reportRows(type),host=$('report-preview');
+ host.innerHTML='<h3>'+escHTML(data.title)+'</h3><div class="sub">'+data.rows.length+' record(s) available for export.</div>';
+ if(!data.rows.length){host.innerHTML+='<div class="company-empty">No records are currently available in this report.</div>';return}
+ var keys=Object.keys(data.rows[0]);
+ var table=document.createElement('div');table.className='scroll';
+ var tbl=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');
+ keys.forEach(function(k){var th=document.createElement('th');th.textContent=k.replace(/([A-Z])/g,' $1').replace(/^./,function(c){return c.toUpperCase()});tr.append(th)});
+ thead.append(tr);tbl.append(thead);
+ var body=document.createElement('tbody');
+ data.rows.slice(0,8).forEach(function(row){var r=document.createElement('tr');keys.forEach(function(k){var td=document.createElement('td');td.textContent=row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]);r.append(td)});body.append(r)});
+ tbl.append(body);table.append(tbl);host.append(table);
+ if(data.rows.length>8){var note=document.createElement('p');note.className='sub';note.textContent='Showing the first 8 records. The downloaded report contains all '+data.rows.length+' records.';host.append(note)}
+}
+var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
+if(reportNav&&reportsPanel){
+ reportNav.addEventListener('click',function(){
+  document.querySelectorAll('main>section,main>div.grid').forEach(function(el){el.dataset.reportWasHidden=el.hidden?'1':'0';el.hidden=el!==reportsPanel});
+  reportsPanel.hidden=false;renderReportPreview();reportsPanel.scrollIntoView({behavior:'smooth',block:'start'});
+ });
+ $('reports-back').addEventListener('click',function(){
+  document.querySelectorAll('main>section,main>div.grid').forEach(function(el){if(el.dataset.reportWasHidden!==undefined){el.hidden=el.dataset.reportWasHidden==='1';delete el.dataset.reportWasHidden}});
+  reportsPanel.hidden=true;
+ });
+ $('report-type').addEventListener('change',renderReportPreview);
+ $('report-download').addEventListener('click',function(){
+  var data=reportRows($('report-type').value),format=$('report-format').value;
+  if(format==='csv'){reportDownload(data.title,reportCsv(data.rows),'text/csv;charset=utf-8','csv');$('report-status').textContent=data.rows.length+' record(s) exported as CSV.';return}
+  var rows=data.rows,keys=rows.length?Object.keys(rows[0]):[];
+  var body=rows.map(function(row){return'<tr>'+keys.map(function(k){return'<td>'+escHTML(row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]))+'</td>'}).join('')+'</tr>'}).join('');
+  var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
+  var win=window.open('','_blank');if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
+  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()}<\/script></body></html>');
+  win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
+ });
+ $('report-full-pack').addEventListener('click',function(){
+  var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:currentCurrency(),dataScope:'Current browser workspace records only',reports:{}};
+  ['financial-summary','transactions','receivables','payables','cash-position','companies','recurring'].forEach(function(key){pack.reports[key]=reportRows(key)});
+  reportDownload('complete_data_pack',JSON.stringify(pack,null,2),'application/json','json');
+  $('report-status').textContent='Complete data pack exported as JSON.';
+ });
+}
+
+
 render();
 var horizonSelect=$('forecast-horizon');
 if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Number(this.value);if(HORIZONS.indexOf(next)<0)return;DAYS=next;HOV=null;CUR=null;CURF=null;try{localStorage.setItem('aurex-forecast-horizon',String(DAYS))}catch(e){}render()});
