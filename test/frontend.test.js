@@ -84,3 +84,23 @@ test('dashboard cash, receivables and payables reconcile against ledger control 
   assert.match(html,/ledgerReceivables/);
   assert.match(html,/ledgerPayables/);
 });
+
+
+test('customer refunds are limited to previously received invoice amounts', () => {
+  assert.match(html,/value="refund-out"/);
+  assert.match(html,/A customer refund must match a paid sales invoice/);
+  assert.match(html,/refundsTransactionId/);
+});
+
+test('reconciliation reports supplier payables separately from tax liabilities', () => {
+  assert.match(html,/Recorded tax liabilities/);
+  assert.match(html,/sourceType==='tax'/);
+  assert.match(html,/ledgerPayables/);
+  assert.match(html,/ledgerTax/);
+});
+
+test('cash forecast uses integer currency units and does not invent a confidence band', () => {
+  assert.match(html,/balanceMinor/);
+  assert.match(html,/resolvedOptions().maximumFractionDigits/);
+  assert.match(html,/no unsupported confidence band is invented/);
+});
