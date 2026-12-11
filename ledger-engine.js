@@ -3,13 +3,15 @@ const CURRENCY_MINOR_UNITS = new Map([
   ['JPY', 0], ['KRW', 0], ['VND', 0], ['CLP', 0]
 ]);
 
+function currencyExponent(currency) { return CURRENCY_MINOR_UNITS.get(String(currency).toUpperCase()) ?? 2; }
+
 export function toMinorUnits(value, currency = 'INR') {
   const amount = Number(value);
   const code = String(currency).toUpperCase();
   if (!/^[A-Z]{3}$/.test(code) || !Number.isFinite(amount) || amount <= 0 || amount > 1e12) {
     throw new Error('Amount and currency must be valid positive monetary values.');
   }
-  const exponent = CURRENCY_MINOR_UNITS.get(code) ?? 2;
+  const exponent = currencyExponent(code);
   const scale = 10 ** exponent;
   const minor = Math.round((amount + Number.EPSILON) * scale);
   if (!Number.isSafeInteger(minor) || minor <= 0) throw new Error('Amount is too small or too large to post safely.');
@@ -57,6 +59,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '1100', name: 'Accounts receivable', type: 'asset', normalBalance: 'debit' },
   { code: '1200', name: 'Inventory', type: 'asset', normalBalance: 'debit' },
   { code: '1300', name: 'Supplier advances', type: 'asset', normalBalance: 'debit' },
+  { code: '1400', name: 'Input tax recoverable', type: 'asset', normalBalance: 'debit' },
   { code: '1500', name: 'Fixed assets', type: 'asset', normalBalance: 'debit' },
   { code: '1590', name: 'Accumulated depreciation', type: 'contra_asset', normalBalance: 'credit' },
   { code: '2000', name: 'Accounts payable', type: 'liability', normalBalance: 'credit' },
@@ -82,29 +85,42 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const party = String(transaction.party || '').trim().slice(0,120);
   const sourceId = String(transaction.id || '').trim().slice(0,120);
   const currency = String(transaction.currency || companyCurrency || 'INR').toUpperCase();
+  const taxAmount = transaction.taxAmount == null || transaction.taxAmount === '' ? 0 : Number(transaction.taxAmount);
   const reference = String(transaction.reference || '').trim();
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
+  if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error('Tax amount must be zero or a positive amount.');
+  const grossMinor = toMinorUnits(amount,currency);
+  const taxMinor = taxAmount === 0 ? 0 : toMinorUnits(taxAmount,currency);
+  if (taxMinor >= grossMinor) throw new Error('Tax amount must be smaller than the total transaction amount.');
+  const scale = 10 ** currencyExponent(currency);
+  const netAmount = (grossMinor-taxMinor)/scale;
+  const normalizedGross = grossMinor/scale;
+  const normalizedTax = taxMinor/scale;
   let sourceType, description, lines;
   if (type === 'sales') {
     if (transaction.status !== 'pending') throw new Error('A customer invoice must remain pending until a separate receipt is recorded.');
     sourceType = 'customer_invoice';
     description = 'Customer invoice · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1100',debit:amount},{accountCode:'4000',credit:amount}];
+    lines = [{accountCode:'1100',debit:normalizedGross},{accountCode:'4000',credit:netAmount}];
+    if (taxMinor > 0) lines.push({accountCode:'2100',credit:normalizedTax});
   } else if (type === 'purchase') {
     if (transaction.status !== 'pending') throw new Error('A supplier bill must remain pending until a separate payment is recorded.');
     sourceType = 'supplier_bill';
     description = 'Supplier bill · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'5100',debit:amount},{accountCode:'2000',credit:amount}];
+    lines = [{accountCode:'5100',debit:netAmount},{accountCode:'2000',credit:normalizedGross}];
+    if (taxMinor > 0) lines.push({accountCode:'1400',debit:normalizedTax});
   } else if (type === 'received') {
     if (transaction.status !== 'completed') throw new Error('A customer receipt must be confirmed before posting.');
     sourceType = 'customer_receipt';
     description = 'Customer receipt · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'1000',debit:amount},{accountCode:'1100',credit:amount}];
+    if (taxMinor > 0) throw new Error('Tax breakdown belongs on the original invoice, not on the customer receipt.');
+    lines = [{accountCode:'1000',debit:normalizedGross},{accountCode:'1100',credit:normalizedGross}];
   } else if (type === 'paid') {
     if (transaction.status !== 'completed') throw new Error('A supplier payment must be confirmed before posting.');
     sourceType = 'supplier_payment';
     description = 'Supplier payment · ' + party + (reference ? ' · ' + reference : '');
-    lines = [{accountCode:'2000',debit:amount},{accountCode:'1000',credit:amount}];
+    if (taxMinor > 0) throw new Error('Tax breakdown belongs on the original bill, not on the supplier payment.');
+    lines = [{accountCode:'2000',debit:normalizedGross},{accountCode:'1000',credit:normalizedGross}];
   } else {
     throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
   }
