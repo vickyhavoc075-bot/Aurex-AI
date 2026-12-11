@@ -539,8 +539,11 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
     const input = req.body?.lines;
     if (!Array.isArray(input) || input.length<2 || input.length>100) return res.status(400).json({error:'Enter between 2 and 100 opening balance account lines.'});
     let debitTotal=0,creditTotal=0;
+    const seenAccounts=new Set();
     const lines=input.map((line,index)=>{
       const code=String(line?.accountCode||'').trim();
+      if(seenAccounts.has(code)) throw new Error('Each account can appear only once in the opening balance entry. Combine its balance into one line.');
+      seenAccounts.add(code);
       const account=db.prepare('SELECT code,account_type FROM ledger_accounts WHERE company_id=? AND code=? AND is_active=1').get(companyId,code);
       if(!account) throw new Error('Opening balance line '+(index+1)+' uses an inactive or unknown account.');
       if(['income','expense'].includes(account.account_type)) throw new Error('Opening balances must use balance-sheet accounts, not income or expense accounts.');
