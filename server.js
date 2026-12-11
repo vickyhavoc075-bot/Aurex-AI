@@ -312,7 +312,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
-    const cashOutTypes = ['supplier_payment','tax_payment','loan_repayment','fixed_asset_purchase','investment_purchase'];
+    const cashOutTypes = ['supplier_payment','tax_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
     const needsSourceBalance = cashOutTypes.includes(journal.sourceType) || journal.sourceType === 'cash_transfer' || (journal.sourceType === 'cash_balance_adjustment' && transaction.adjustmentDirection === 'decrease');
     if (needsSourceBalance) {
       const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : String(transaction.cashAccountCode || '1000');
