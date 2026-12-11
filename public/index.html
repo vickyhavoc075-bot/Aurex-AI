@@ -454,6 +454,13 @@ $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
 $('reset').addEventListener('click',function(){S=fresh();render()});$('account-support').addEventListener('click',function(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;var panel=$('aurex-ai');if(panel){panel.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450)}});$('settings-open').addEventListener('click',function(){var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}$('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=false;});
 $('settings-back').addEventListener('click',function(){$('settings-panel').hidden=true;document.querySelectorAll('main>section:not(#settings-panel)').forEach(function(x){x.hidden=false})});
+// Apply the appearance immediately when the user changes the selector, not only after Save.
+$('cfg-theme').addEventListener('change',function(){
+ var choice=this.value;
+ window.applyAurexTheme(choice);
+ try{var saved=JSON.parse(localStorage.getItem('aurex-settings')||'{}');saved.theme=choice;localStorage.setItem('aurex-settings',JSON.stringify(saved));$('cfg-status').textContent='Appearance changed and saved on this device.'}
+ catch(e){$('cfg-status').textContent='Appearance changed for this session, but could not be saved.'}
+});
 $('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
 
 function escHTML(s){return String(s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
