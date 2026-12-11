@@ -89,6 +89,38 @@ for (const account of DEFAULT_CHART_OF_ACCOUNTS) {
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
 
+// Optional preview-wide HTTP Basic Access Gate. Configure both values in the hosting service.
+const accessUsername = process.env.AUREX_ACCESS_USERNAME || '';
+const accessPassword = process.env.AUREX_ACCESS_PASSWORD || '';
+if (Boolean(accessUsername) !== Boolean(accessPassword)) {
+  throw new Error('Set both AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD, or leave both unset.');
+}
+const accessGateEnabled = Boolean(accessUsername && accessPassword);
+function constantTimeTextEqual(actual, expected) {
+  const a = Buffer.from(String(actual));
+  const b = Buffer.from(String(expected));
+  return a.length === b.length && crypto.timingSafeEqual(a,b);
+}
+app.use((req,res,next) => {
+  if (!accessGateEnabled) return next();
+  const header = String(req.headers.authorization || '');
+  if (!header.startsWith('Basic ')) {
+    res.setHeader('WWW-Authenticate','Basic realm="AUREX Preview", charset="UTF-8"');
+    return res.status(401).send('AUREX preview access is required.');
+  }
+  let decoded = '';
+  try { decoded = Buffer.from(header.slice(6),'base64').toString('utf8'); } catch {}
+  const separator = decoded.indexOf(':');
+  const username = separator < 0 ? '' : decoded.slice(0,separator);
+  const password = separator < 0 ? '' : decoded.slice(separator+1);
+  if (!constantTimeTextEqual(username,accessUsername) || !constantTimeTextEqual(password,accessPassword)) {
+    res.setHeader('WWW-Authenticate','Basic realm="AUREX Preview", charset="UTF-8"');
+    return res.status(401).send('AUREX preview credentials were not accepted.');
+  }
+  next();
+});
+
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -268,6 +300,8 @@ app.get('/api/ledger/trial-balance', (_req,res) => {
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
+  accessControlConfigured:accessGateEnabled,
+  persistentDatabasePathConfigured:Boolean(process.env.DB_PATH),
   database:'connected',
   product:'AUREX Finance Intelligence'
 }));
