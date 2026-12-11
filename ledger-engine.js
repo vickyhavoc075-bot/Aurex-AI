@@ -51,7 +51,7 @@ export function validateJournalEntry(entry) {
     return { accountCode, debitMinor, creditMinor, memo: String(line.memo || '').slice(0,240) };
   });
   if (debits <= 0 || debits !== credits) throw new Error('Journal entry is not balanced: total debits must equal total credits.');
-  return { date, currency, sourceType, sourceId, description, lines, totalDebitMinor: debits, totalCreditMinor: credits };
+  return { date, currency, sourceType, sourceId, description, counterparty:String(entry.counterparty||'').trim().slice(0,120), externalReference:String(entry.externalReference||'').trim().slice(0,120), lines, totalDebitMinor: debits, totalCreditMinor: credits };
 }
 
 export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
@@ -132,5 +132,5 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else {
     throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
   }
-  return validateJournalEntry({date,currency,sourceType,sourceId,description,lines});
+  return validateJournalEntry({date,currency,sourceType,sourceId,description,counterparty:party,externalReference:reference,lines});
 }
