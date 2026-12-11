@@ -115,16 +115,24 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   const taxTreatment = String(transaction.taxTreatment || 'nonrecoverable');
   const gstType = String(transaction.gstType || 'general');
   const tdsAmount = transaction.tdsAmount == null || transaction.tdsAmount === '' ? 0 : Number(transaction.tdsAmount);
+  const gstCreditUsed = transaction.gstCreditUsed == null || transaction.gstCreditUsed === '' ? 0 : Number(transaction.gstCreditUsed);
+  const gstOutputAccountCode = String(transaction.gstOutputAccountCode || '2140');
+  const gstInputAccountCode = String(transaction.gstInputAccountCode || '1440');
   if (!party || !sourceId) throw new Error('Transaction party and ID are required for ledger posting.');
   if (!Number.isFinite(taxAmount) || taxAmount < 0) throw new Error('Tax amount must be zero or a positive amount.');
   if (!Number.isFinite(interestAmount) || interestAmount < 0) throw new Error('Loan interest must be zero or a positive amount.');
   if (!Number.isFinite(tdsAmount) || tdsAmount < 0) throw new Error('TDS withheld must be zero or a positive amount.');
+  if (!Number.isFinite(gstCreditUsed) || gstCreditUsed < 0) throw new Error('GST input credit applied must be zero or a positive amount.');
+  if (type !== 'gst-paid' && gstCreditUsed > 0) throw new Error('GST input credit can only be applied when settling a GST liability.');
+  if (type === 'gst-paid' && (!['2110','2120','2130','2140'].includes(gstOutputAccountCode) || (gstCreditUsed > 0 && !['1400','1410','1420','1430','1440'].includes(gstInputAccountCode)))) throw new Error('Choose valid GST output liability and input credit accounts.');
   if (!['general','intra','inter'].includes(gstType)) throw new Error('Choose a valid GST treatment: general tax, intra-state GST or inter-state GST.');
   if (type !== 'loan-out' && interestAmount > 0) throw new Error('Interest amount is only supported on loan repayment transactions.');
   const grossMinor = toMinorUnits(amount,currency);
   const taxMinor = taxAmount === 0 ? 0 : toMinorUnits(taxAmount,currency);
   if (taxMinor >= grossMinor) throw new Error('Tax amount must be smaller than the total transaction amount.');
   const tdsMinor = tdsAmount === 0 ? 0 : toMinorUnits(tdsAmount,currency);
+  const gstCreditMinor = gstCreditUsed === 0 ? 0 : toMinorUnits(gstCreditUsed,currency);
+  if (gstCreditMinor > grossMinor) throw new Error('GST input credit applied cannot exceed the GST liability being settled.');
   if (tdsMinor >= grossMinor) throw new Error('TDS withheld must be less than the gross settlement amount.');
   if (tdsMinor > 0 && !['received','paid'].includes(type)) throw new Error('TDS withholding is only supported on customer receipts and supplier payments.');
   const gstLines = (minor,side,kind,taxClass) => {
@@ -144,7 +152,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   let sourceType, description, lines;
   const completed = transaction.status === 'completed';
   const pending = transaction.status === 'pending';
-  const settlementOnly = ['received','paid','tax-paid','refund-out'].includes(type);
+  const settlementOnly = ['received','paid','tax-paid','tds-paid','gst-paid','refund-out'].includes(type);
   if (settlementOnly && !completed) throw new Error('A receipt or payment must be confirmed before posting.');
   if (['sales','purchase','tax'].includes(type) && !pending) throw new Error('Invoices, supplier bills and tax liabilities must remain pending until separately settled.');
   if (!settlementOnly && !['sales','purchase','tax'].includes(type) && !completed) throw new Error('This transaction must be completed and verified before posting.');
@@ -183,6 +191,12 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     sourceType = 'tds_payment';
     description = 'TDS deposited · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'2150',debit:normalizedGross},{accountCode:cashAccountCode,credit:normalizedGross}];
+  } else if (type === 'gst-paid') {
+    sourceType = 'gst_payment';
+    description = 'GST liability settled · ' + party + (reference ? ' · ' + reference : '');
+    lines = [{accountCode:gstOutputAccountCode,debit:normalizedGross}];
+    if (gstCreditMinor > 0) lines.push({accountCode:gstInputAccountCode,credit:gstCreditMinor/scale});
+    if (grossMinor-gstCreditMinor > 0) lines.push({accountCode:cashAccountCode,credit:(grossMinor-gstCreditMinor)/scale});
   } else if (type === 'advance') {
     sourceType = 'customer_advance';
     description = 'Customer advance · ' + party + (reference ? ' · ' + reference : '');
