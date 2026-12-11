@@ -518,6 +518,7 @@ window.__aurexSnapshot=function(){
   var f=forecast(), a=analyse(f);
   return {
     currency:currentCurrency(),
+    forecastStartDate:[base.getFullYear(),String(base.getMonth()+1).padStart(2,'0'),String(base.getDate()).padStart(2,'0')].join('-'),
     cashToday:S.cash,
     minimumCashBuffer:S.buffer,
     forecastDays:DAYS,
