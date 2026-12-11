@@ -69,3 +69,18 @@ test('general ledger panel displays server trial balance and journal history', (
   assert.match(html, /fetch\('\/api\/ledger\/journals'/);
   assert.match(html, /aurex-ledger-updated/);
 });
+
+
+test('expanded transaction types require their accounting classifications', () => {
+  for (const type of ['refund-in','asset-sale','investment','transfer','adjustment']) assert.match(html,new RegExp('value="' + type + '"'));
+  for (const field of ['tx-refund-account','tx-asset-cost','tx-transfer-from','tx-adjustment-reason','tx-loan-interest','tx-cash-account']) assert.match(html,new RegExp('id="' + field + '"'));
+  assert.match(html,/cashAccountCode:entry\.cashAccountCode/);
+  assert.match(html,/interestAmount:entry\.interestAmount/);
+});
+
+test('dashboard cash, receivables and payables reconcile against ledger control accounts', () => {
+  assert.match(html,/id="ledger-reconciliation"/);
+  assert.match(html,/Overall reconciliation/);
+  assert.match(html,/ledgerReceivables/);
+  assert.match(html,/ledgerPayables/);
+});
