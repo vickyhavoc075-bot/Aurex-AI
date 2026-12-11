@@ -339,6 +339,8 @@ body.demo-locked main{display:none}
   </div>
   <p class="sub" id="ledger-status" role="status">Loading posted journal entries…</p>
   <div id="ledger-summary" class="company-stat-grid"></div>
+  <h3 style="margin-top:16px">Balance reconciliation</h3>
+  <div id="ledger-reconciliation" class="company-stat-grid"></div>
   <div id="ledger-accounts" class="scroll"></div>
   <h2 style="margin-top:18px">Recent journal entries</h2>
   <div id="ledger-journals"></div>
@@ -1166,6 +1168,20 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    status.textContent=tb.balanced?'Ledger is balanced. Showing server-posted entries.':'Ledger is out of balance. Do not rely on these figures until reviewed.';
    summary.replaceChildren();
    [['Total debits',money(tb.totalDebits,currency)],['Total credits',money(tb.totalCredits,currency)],['Journal entries',String(jh.journals.length)],['Ledger status',tb.balanced?'Balanced':'Review required']].forEach(function(pair){const card=node('div',undefined,'company-stat');card.append(node('span',pair[0]),node('b',pair[1]));summary.append(card)});
+   const reconciliation=$('ledger-reconciliation');reconciliation.replaceChildren();
+   const snapshot=typeof window.__aurexSnapshot==='function'?window.__aurexSnapshot():null;
+   if(snapshot){
+    const byCode={};tb.accounts.forEach(function(a){byCode[a.code]=Number(a.net_minor||0)});
+    const scale=Math.pow(10,new Intl.NumberFormat('en-IN',{style:'currency',currency:currency}).resolvedOptions().maximumFractionDigits);
+    const minor=function(value){return Math.round(Number(value||0)*scale)};
+    const dashboardCash=minor(snapshot.cashToday),ledgerCash=(byCode['1000']||0)+(byCode['1010']||0)+(byCode['1020']||0);
+    const dashboardReceivables=minor((snapshot.receivables||[]).reduce(function(n,x){return n+Number(x.amount||0)},0)),ledgerReceivables=byCode['1100']||0;
+    const dashboardPayables=minor((snapshot.payables||[]).reduce(function(n,x){return n+Number(x.amount||0)},0)),ledgerPayables=-((byCode['2000']||0)+(byCode['2100']||0));
+    const checks=[['Cash and bank',dashboardCash,ledgerCash],['Accounts receivable',dashboardReceivables,ledgerReceivables],['Accounts payable and tax',dashboardPayables,ledgerPayables]];
+    let allMatched=true;
+    checks.forEach(function(item){const difference=item[1]-item[2],matched=Math.abs(difference)<=1;if(!matched)allMatched=false;const card=node('div',undefined,'company-stat');card.append(node('span',item[0]+' · '+(matched?'Matched':'Difference')),node('b',matched?'Reconciled':money(difference,currency)));card.title='Dashboard: '+money(item[1],currency)+' · Ledger: '+money(item[2],currency);reconciliation.append(card)});
+    const overall=node('div',undefined,'company-stat');overall.append(node('span','Overall reconciliation'),node('b',allMatched?'All control balances matched':'Review differences'));reconciliation.append(overall);
+   }else reconciliation.append(node('p','Dashboard reconciliation data is unavailable.','company-empty'));
    const active=tb.accounts.filter(function(a){return a.debit_minor||a.credit_minor});
    accounts.replaceChildren();
    if(!active.length)accounts.append(node('p','No journal entries have been posted yet.','company-empty'));
