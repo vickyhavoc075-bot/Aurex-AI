@@ -315,13 +315,19 @@ app.post('/api/documents/extract', documentLimiter, async (req,res) => {
   } catch(err) {
     const status = Number(err?.status || err?.statusCode || 0);
     const code = String(err?.code || '');
+    const errorType = String(err?.type || '');
+    const providerMessage = String(err?.message || '');
     const requestId = err?.request_id || err?.headers?.['x-request-id'] || null;
-    console.error('AUREX document extraction failed:',{status,code,message:err?.message||String(err),requestId,durationMs:Date.now()-startedAt});
+    console.error('AUREX document extraction failed:',{status,code,errorType,message:providerMessage,requestId,durationMs:Date.now()-startedAt});
     if (err?.message?.startsWith('The document reader returned')) return res.status(422).json({error:err.message});
     if (code==='ETIMEDOUT' || code==='ECONNABORTED' || /timed out/i.test(err?.message||'')) return res.status(504).json({error:'Document reading timed out after 35 seconds. Try a smaller file or a clearer, lower-page-count PDF.'});
-    if (status===401 || status===403) return res.status(503).json({error:'The document-reading API key is invalid or does not have permission. Check OPENAI_API_KEY on the preview server.'});
-    if (status===429) return res.status(503).json({error:'The document-reading service is busy or its API quota is unavailable. Check API billing/limits and retry shortly.'});
-    if (status===400 || status===404) return res.status(422).json({error:'The document-reading model rejected this file or model setting. Check OPENAI_DOCUMENT_MODEL; use gpt-4.1-nano or leave it unset.'});
+    const quotaExhausted = ['insufficient_quota','billing_hard_limit_reached'].includes(code) ||
+      ['insufficient_quota','billing_hard_limit_reached'].includes(errorType) ||
+      /exceeded your current quota|billing hard limit|insufficient quota|no remaining credits/i.test(providerMessage);
+    if (status===401 || status===403) return res.status(503).json({error:'AUREX cannot access the document-reading API. The API key may be invalid or lack permission. Check OPENAI_API_KEY in the preview server settings.'});
+    if (status===402 || (status===429 && quotaExhausted)) return res.status(503).json({error:'AUREX document reading is temporarily unavailable because the OpenAI API account has no available credits or has reached its billing limit. Add API credits or increase the API billing limit in the OpenAI Platform, then try again. Your document has not been saved and no financial records were changed.'});
+    if (status===429) return res.status(503).json({error:'AUREX document reading is temporarily rate-limited by the AI provider. Wait a minute and try again. Your document has not been saved and no financial records were changed.'});
+    if (status===400 || status===404) return res.status(422).json({error:'The document-reading model rejected this file or model setting. Check OPENAI_DOCUMENT_MODEL; use gpt-4.1-nano or leave it unset. Your document has not been saved and no financial records were changed.'});
     if (status>=500) return res.status(502).json({error:'The document-reading service is temporarily unavailable. Please retry shortly.'});
     res.status(500).json({error:'AUREX could not read this file. Check the preview server logs for the extraction error and request ID.'});
   }
