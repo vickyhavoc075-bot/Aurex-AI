@@ -482,7 +482,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
  var id='tx-'+(window.crypto&&window.crypto.randomUUID?window.crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2)),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,taxAmount:Math.round(taxAmount*100)/100,purchaseAccountCode:purchaseAccountCode,taxTreatment:taxTreatment,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?'Loan principal repaid':type==='income'?'Other income received':type==='refund-in'?'Refund received':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='asset-buy'?'Asset purchase recorded':type==='asset-sale'?'Asset sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
  var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in','sales','asset-sale'].indexOf(type)>=0,settledRecordId=null;
  // Save the source file first. No financial state is changed unless this succeeds.
- var saveSource=file?addCompanyDoc(party,file,'transaction-files'):Promise.resolve(null);
+ var companyDocCategory=type==='sales'?'sales-invoices':type==='purchase'?'purchase-invoices':'transaction-files';var saveSource=file?addCompanyDoc(party,file,companyDocCategory):Promise.resolve(null);
  saveSource.then(async function(docId){
   if(file){entry.attachmentId=docId}
   try{
@@ -509,7 +509,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
    S.cash=Math.round((S.cash-entry.amount)*100)/100;
   }
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
-  S.transactions=S.transactions||[];if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
+  S.transactions=S.transactions||[];if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);if((type==='sales'||type==='purchase')&&window.aurexPendingCompanyExtraction){var companyKey=ensureInvoiceCompany(party,window.aurexPendingCompanyExtraction,type);entry.companyName=companyKey;entry.documentType=window.aurexPendingCompanyExtraction.document_type||'';entry.extractedDocumentNumber=window.aurexPendingCompanyExtraction.document_number||'';if(companyKey!==party){var linkedDoc=docId?null:null;}window.aurexPendingCompanyExtraction=null;window.aurexPendingInvoiceFileName='';}else if(type==='sales'||type==='purchase'){var companyKey=ensureInvoiceCompany(party,null,type);entry.companyName=companyKey;}S.log.push(entry.description+': '+party+' · '+money(entry.amount));
   persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-tax').value='0';$('tx-reference').value='';$('tx-file').value='';
  }).catch(function(){$('tx-status').textContent='The document could not be saved. No transaction or financial figures were changed. Please try again.'});
 }
@@ -627,6 +627,25 @@ var PROFILE_KEY='aurex-company-profiles-v1',companyProfiles={};
 try{companyProfiles=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}')||{}}catch(e){companyProfiles={}}
 function saveCompanyProfiles(){try{localStorage.setItem(PROFILE_KEY,JSON.stringify(companyProfiles))}catch(e){alert('Could not save company profile in this browser. Storage may be full.')}}
 function profileFor(name,type){if(!companyProfiles[name])companyProfiles[name]={name:name,type:type||'Customer / Supplier',contact:'',email:'',phone:'',website:'',industry:'',taxId:'',address:'',notes:'',tasks:'',activity:[]};if(type)companyProfiles[name].type=type;return companyProfiles[name]}
+function ensureInvoiceCompany(name,extracted,kind){
+ var key=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===name.trim().toLowerCase()})||name;
+ var relation=kind==='sales'?'Customer':'Supplier';
+ var p=profileFor(key,relation);
+ if(extracted){
+  if(!p.taxId&&Array.isArray(extracted.tax_ids)&&extracted.tax_ids.length)p.taxId=String(extracted.tax_ids[0]).slice(0,100);
+  if(!p.address&&extracted.party_address)p.address=String(extracted.party_address).slice(0,1000);
+  if(!p.email&&extracted.party_email)p.email=String(extracted.party_email).slice(0,180);
+  if(!p.phone&&extracted.party_phone)p.phone=String(extracted.party_phone).slice(0,50);
+  if(!p.website&&extracted.party_website)p.website=String(extracted.party_website).slice(0,180);
+ }
+ p.activity=p.activity||[];
+ var ref=extracted&&extracted.document_number?String(extracted.document_number):'';
+ if(!p.activity.some(function(a){return a.kind==='invoice-upload'&&a.reference===ref&&a.reference!==''&&a.fileName===window.aurexPendingInvoiceFileName})){
+  p.activity.unshift({kind:'invoice-upload',description:(kind==='sales'?'Sales invoice':'Supplier invoice')+' uploaded',reference:ref,fileName:window.aurexPendingInvoiceFileName||'',date:new Date().toISOString()});
+ }
+ saveCompanyProfiles();
+ return key;
+}
 var docDBPromise=new Promise(function(resolve,reject){if(!window.indexedDB){reject(new Error('This browser does not support local document storage.'));return}var req=indexedDB.open('AurexCompanyDocuments',1);req.onupgradeneeded=function(){var db=req.result;if(!db.objectStoreNames.contains('documents'))db.createObjectStore('documents',{keyPath:'id',autoIncrement:true})};req.onsuccess=function(){resolve(req.result)};req.onerror=function(){reject(req.error)}});
 function docRequest(mode,fn){return docDBPromise.then(function(db){return new Promise(function(resolve,reject){var tx=db.transaction('documents',mode),store=tx.objectStore('documents'),req=fn(store);req.onsuccess=function(){resolve(req.result)};req.onerror=function(){reject(req.error)}})})}
 function listCompanyDocs(name){return docRequest('readonly',function(s){return s.getAll()}).then(function(all){return all.filter(function(d){return d.company===name})})}
@@ -736,6 +755,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  document.getElementById('ocr-use').addEventListener('click',function(){
    if(!latestExtraction||!latestFile)return;
    const d=latestExtraction,formType={sales_invoice:'sales',supplier_bill:'purchase',tax_document:'tax'};
+   window.aurexPendingCompanyExtraction=d;window.aurexPendingInvoiceFileName=latestFile.name;
    const type=formType[d.document_type]||'';
    if(!type){status.textContent='AUREX extracted the document, but its type does not map safely to a transaction. Review it and choose the correct transaction type manually.'}
    else document.getElementById('tx-type').value=type;
