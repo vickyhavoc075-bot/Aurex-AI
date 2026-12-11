@@ -1246,7 +1246,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    journals.replaceChildren();
    if(!jh.journals.length)journals.append(node('p','No posted journal entries yet.','company-empty'));
    jh.journals.forEach(function(j){
-    const details=node('details');const title=node('summary',j.entry_date+' · '+j.description+' · '+money(j.total_debit_minor,currency));details.append(title);
+    const details=node('details');const title=node('summary',j.entry_date+' · '+j.description+(j.settled_description?' · Settles: '+j.settled_description:'')+' · '+money(j.total_debit_minor,currency));details.append(title);
     const table=node('table'),body=node('tbody');
     j.lines.forEach(function(line){const tr=node('tr');tr.append(node('td',line.account_code),node('td',money(line.debit_minor,currency)),node('td',money(line.credit_minor,currency)));body.append(tr)});
     table.append(body);details.append(table);journals.append(details);
