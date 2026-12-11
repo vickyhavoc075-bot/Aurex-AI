@@ -99,6 +99,7 @@ app.use((req,res,next) => {
   next();
 });
 
+app.use('/api', rateLimit({windowMs:60_000,limit:120,standardHeaders:true,legacyHeaders:false}));
 app.use(express.json({limit:'22mb',strict:true}));
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
