@@ -82,7 +82,7 @@ main{position:relative;z-index:1}
 #chart{background:transparent}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .client-link{color:var(--link);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}.settings-grid label{display:grid;gap:6px;font-size:13px;color:var(--mute)}.settings-grid input,.settings-grid select{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+#support-panel textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}#support-panel select,#support-panel input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}#support-guidance{border:1px solid var(--line);border-radius:9px;padding:12px;margin:8px 0}.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}.settings-grid label{display:grid;gap:6px;font-size:13px;color:var(--mute)}.settings-grid input,.settings-grid select{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 
 .company-workspace{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;background:var(--surface)}.company-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.company-tabs{display:flex;gap:7px;overflow:auto;padding:12px 0;border-bottom:1px solid var(--line)}.company-tabs button{white-space:nowrap}.company-tabs button.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.company-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:14px 0}.company-fields label{display:grid;gap:5px;font-size:12px;color:var(--mute)}.company-fields input,.company-fields textarea,.company-fields select{width:100%;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}.company-fields textarea{min-height:85px;resize:vertical}.company-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}.company-stat{border:1px solid var(--line);border-radius:9px;padding:12px}.company-stat span{display:block;color:var(--mute);font-size:12px}.company-stat b{font:600 19px Georgia,serif}.company-doc-row,.company-activity-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.company-doc-row:last-child,.company-activity-row:last-child{border-bottom:0}.company-empty{color:var(--mute);font-size:13px;padding:16px 0}.company-action-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
 
@@ -156,7 +156,7 @@ body.demo-locked main{display:none}
       <div class="account-dropdown">
         <div class="account-dropdown-head"><b>Demo account</b><span>Sign-in is not enabled yet</span></div>
         <button class="account-menu-item" id="settings-open" type="button"><span>⚙</span><span><b>Settings</b><small>Company, preferences & autonomy</small></span></button>
-        <button class="account-menu-item" id="account-support" type="button"><span aria-hidden="true">?</span><span><b>Help & support</b><small>Ask AUREX Intelligence for assistance</small></span></button>
+        <button class="account-menu-item" id="account-support" type="button"><span aria-hidden="true">?</span><span><b>Help & support</b><small>Browse help topics or contact our support team</small></span></button>
         <button class="account-menu-item logout-menu-item" id="account-logout" type="button" disabled aria-disabled="true"><span aria-hidden="true">↪</span><span><b>Log out</b><small>Available when secure sign-in is enabled</small></span></button>
         <div class="account-menu-note">This is currently a demo account. No authenticated session exists to sign out of yet.</div>
       </div>
@@ -165,6 +165,33 @@ body.demo-locked main{display:none}
 </header>
 
 
+<section class="card" id="support-panel" hidden>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX CUSTOMER CARE</div><h2>Help & support</h2></div><button class="btn ghost" id="support-back" type="button">Back to dashboard</button></div>
+  <p class="sub">Choose the area you need help with. Select a common issue to see guidance, or send our team a support request.</p>
+  <div class="settings-grid">
+    <label>What do you need help with?
+      <select id="support-category"><option value="">Choose a category</option>
+        <option value="Login & account">Login & account</option><option value="Dashboard & figures">Dashboard & figures</option><option value="Cash flow & forecast">Cash flow & forecast</option><option value="Transactions & payments">Transactions & payments</option><option value="Invoices, bills & balances">Invoices, bills & balances</option><option value="Documents & OCR">Documents & OCR</option><option value="Customers & suppliers">Customers & suppliers</option><option value="AUREX Intelligence">AUREX Intelligence</option><option value="Settings & appearance">Settings & appearance</option><option value="Data, privacy & security">Data, privacy & security</option><option value="Performance & technical errors">Performance & technical errors</option><option value="Other">Other</option>
+      </select>
+    </label>
+    <label id="support-issue-wrap" hidden>Choose the issue
+      <select id="support-issue"><option value="">Choose an issue</option></select>
+    </label>
+  </div>
+  <div id="support-guidance" class="company-empty" hidden></div>
+  <form id="support-form" hidden>
+    <h2>Contact customer support</h2>
+    <p class="sub" id="support-selected-issue"></p>
+    <div class="settings-grid">
+      <label>Your email<input id="support-reply-email" type="email" maxlength="180" placeholder="Where we can reach you" required></label>
+      <label>Subject<input id="support-subject" maxlength="140" placeholder="Short summary of the issue" required></label>
+      <label style="grid-column:1/-1">Describe what happened<textarea id="support-description" maxlength="5000" rows="5" required placeholder="Tell us what you were doing, what you expected, and what happened instead."></textarea></label>
+      <label style="grid-column:1/-1">Attach screenshot (optional, PNG/JPG/WEBP, max 5 MB)<input id="support-screenshot" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    </div>
+    <div class="company-action-row"><button class="btn" id="support-submit" type="submit">Send to customer support</button><span id="support-status" class="sub" role="status" aria-live="polite"></span></div>
+  </form>
+  <div id="support-ticket-result" class="company-empty" hidden></div>
+</section>
 <section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub">AUREX CONFIGURATION</div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Base currency<select id="cfg-currency"><option>USD</option><option>INR</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Autonomy policy<select id="cfg-policy"><option value="approval">Require human approval</option><option value="recommend">Recommendations only</option></select></label></div><p class="sub">These are browser-local demo preferences. Authentication, team permissions and live integrations are not implemented yet.</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span></section><section class="kpis" id="kpis"></section>
 
 <div class="grid">
@@ -456,15 +483,57 @@ $('reset').addEventListener('click',function(){S=fresh();render()});
 function closeAccountMenu(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;}
 $('account-support').addEventListener('click',function(){
  closeAccountMenu();
- document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='aurex-ai'});
- var panel=$('aurex-ai');
- if(panel){
-  var back=$('support-back');
-  if(!back){back=document.createElement('button');back.type='button';back.id='support-back';back.className='btn ghost';back.textContent='← Back to dashboard';back.style.marginBottom='12px';back.addEventListener('click',function(){document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id==='settings-panel'||x.id==='company-panel'});});panel.insertBefore(back,panel.firstChild);}
-  panel.hidden=false;panel.scrollIntoView({behavior:'smooth',block:'start'});
-  setTimeout(function(){var q=$('ai-question');if(q)q.focus()},450);
- }
+ document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='support-panel'});
+ $('support-panel').hidden=false;$('support-panel').scrollIntoView({behavior:'smooth',block:'start'});
 });
+$('support-back').addEventListener('click',function(){document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id==='settings-panel'||x.id==='company-panel'||x.id==='support-panel'});});
+(function(){
+ var issueMap={
+ 'Login & account':[['Cannot access employee page','Check that you are opening the preview URL and try a private tab. The current prototype uses temporary demo entry, not a real account login.'],['Demo entry button not working','Refresh the page and try again. If the issue continues, send us a screenshot.'],['Account menu not opening','Tap the account icon once, then try again after refreshing the page.']],
+ 'Dashboard & figures':[['Dashboard is blank or not loading','Refresh the page. If figures are missing, include the section name and a screenshot.'],['Cash or KPI value looks incorrect','Tell us which value is incorrect and what you expected to see.'],['Chart is missing or unreadable','Check whether the chart area is blank or only labels are missing, then attach a screenshot.']],
+ 'Cash flow & forecast':[['Forecast is not updating','Check whether a transaction was successfully recorded and whether the forecast changed.'],['Cash balance does not match','Describe the transaction and the balance you expected.'],['Forecast assumptions look wrong','Tell us which assumptions or dates appear incorrect.']],
+ 'Transactions & payments':[['Cannot add a transaction','Check required fields and the transaction status, then describe any error message.'],['Transaction was added to the wrong category','Include the transaction type and the category where it appeared.'],['Payment or receipt did not settle an invoice','Provide the invoice reference and explain what was recorded.'],['Duplicate transaction warning','Check the reference, party and amount before submitting again.']],
+ 'Invoices, bills & balances':[['Receivable or payable is missing','Include the customer or supplier name and invoice reference.'],['Outstanding balance is incorrect','Explain the original amount and any payments already recorded.'],['Settlement history is not showing','Provide the transaction reference and settlement details.']],
+ 'Documents & OCR':[['Document upload failed','Check the file type and size. Current OCR supports PDF, JPG, PNG and WEBP up to 15 MB.'],['Extracted details are incorrect','Tell us which extracted fields are wrong. Do not submit unverified values.'],['Uploaded document is missing','Tell us the document category and approximate upload time.'],['OCR is stuck or not responding','Include the file type, approximate size and screenshot of the status.']],
+ 'Customers & suppliers':[['Cannot open a customer or supplier','Tell us the name and where you clicked.'],['Company details are not saving','Check required fields and retry; include any error message.'],['Documents are missing from a company','Tell us the company name and document category.']],
+ 'AUREX Intelligence':[['AI is not responding','Tell us the question you asked and the error shown. Do not include confidential financial information.'],['AI answer looks incorrect','Describe the answer and what you believe is incorrect.'],['AI service or API error','Include the exact error text, without sharing API keys.']],
+ 'Settings & appearance':[['Light or dark mode is not applying','Choose the appearance again and check whether the page changes immediately.'],['Settings are not saving','Tell us which setting you changed and what happened after saving.'],['Currency or company settings look wrong','Include the selected setting and the value you expected.']],
+ 'Data, privacy & security':[['My data disappeared','Tell us which data or document is missing and when you last saw it.'],['I am concerned about data privacy','Describe your concern. Do not attach passwords, API keys or sensitive identity documents.'],['I want to report a security issue','Share only a safe description. Do not include exploit code or secrets in this form.']],
+ 'Performance & technical errors':[['Page is slow or frozen','Tell us your browser/device and which page was open.'],['Buttons or menus do not work','Name the button/menu and what happened when you clicked it.'],['Unexpected error message','Copy the exact error text and attach a screenshot.']],
+ 'Other':[['Something else','Describe the issue in your own words.']]
+ };
+ var category=$('support-category'),issue=$('support-issue'),wrap=$('support-issue-wrap'),guidance=$('support-guidance'),form=$('support-form'),selected=$('support-selected-issue');
+ category.addEventListener('change',function(){
+  issue.innerHTML='<option value="">Choose an issue</option>';
+  (issueMap[category.value]||[]).forEach(function(item){var o=document.createElement('option');o.value=item[0];o.textContent=item[0];issue.appendChild(o)});
+  wrap.hidden=!category.value;guidance.hidden=true;form.hidden=true;$('support-ticket-result').hidden=true;
+  var custom=document.createElement('option');custom.value='Not listed';custom.textContent='My issue is not listed';issue.appendChild(custom);
+ });
+ issue.addEventListener('change',function(){
+  var item=(issueMap[category.value]||[]).find(function(x){return x[0]===issue.value});
+  guidance.hidden=!item;guidance.textContent=item?item[1]:'';
+  form.hidden=!issue.value;$('support-ticket-result').hidden=true;
+  selected.textContent=category.value+' · '+(issue.value==='Not listed'?'Issue not listed':issue.value);
+  if(issue.value==='Not listed')$('support-subject').value='';
+  else $('support-subject').value=issue.value;
+ });
+ form.addEventListener('submit',async function(e){
+  e.preventDefault();
+  var file=$('support-screenshot').files[0],status=$('support-status'),button=$('support-submit');
+  if(file&&(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)){status.textContent='Choose a PNG, JPG or WEBP screenshot up to 5 MB.';return}
+  button.disabled=true;status.textContent='Sending your support request…';
+  try{
+   var screenshot=null;
+   if(file)screenshot=await new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve({name:file.name,mimeType:file.type,dataBase64:String(reader.result).split(',')[1]||''})};reader.onerror=function(){reject(new Error('Could not read screenshot'))};reader.readAsDataURL(file)});
+   var response=await fetch('/api/support/tickets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:category.value,issue:issue.value,subject:$('support-subject').value.trim(),description:$('support-description').value.trim(),replyEmail:$('support-reply-email').value.trim(),screenshot:screenshot})});
+   var data=await response.json();if(!response.ok)throw new Error(data.error||'Could not submit the request.');
+   $('support-ticket-result').hidden=false;
+   $('support-ticket-result').textContent='Your request was recorded. Ticket reference: '+data.ticketId+'. '+(data.emailSent?'Our support team has been notified by email.':'Your request is saved, but email notification is not configured on the server yet.');
+   status.textContent='';form.reset();issue.value='';
+  }catch(err){status.textContent='Could not send request: '+err.message}
+  finally{button.disabled=false}
+ });
+})();
 $('settings-open').addEventListener('click',function(){
  closeAccountMenu();
  var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}
