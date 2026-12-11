@@ -307,7 +307,7 @@ body.demo-locked main{display:none}
   <h2>Invoices, payments & tax transactions</h2>
   <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
   <form id="transaction-form" class="settings-grid">
-    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Refund received</option><option value="asset-buy">Asset purchase</option><option value="asset-sale">Asset sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Verified cash balance adjustment</option></select></label>
+    <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Tax payment made</option><option value="advance">Customer advance received</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Supplier refund received</option><option value="refund-out">Customer refund paid</option><option value="asset-buy">Asset purchase</option><option value="asset-sale">Asset sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Verified cash balance adjustment</option></select></label>
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
     <label>Tax amount (included in total)<input id="tx-tax" type="number" min="0" max="1000000000000" step="0.01" value="0" placeholder="0.00"></label>
@@ -553,7 +553,7 @@ $('recurring-add').addEventListener('click',function(){
 function txCategory(type){
  if(type==='tax'||type==='tax-paid')return'tax';
  if(type==='transfer'||type==='adjustment')return'transfers';
- if(type==='paid'||type==='purchase')return'paid';
+ if(type==='paid'||type==='purchase'||type==='refund-out')return'paid';
  if(type==='investor'||type==='capital'||type==='loan-in'||type==='loan-out')return'capital';
  if(type==='asset'||type==='asset-buy'||type==='asset-sale'||type==='investment')return'assets';
  if(type==='transfer')return'transfers';
@@ -594,6 +594,16 @@ if(type==='paid'||type==='tax-paid'){
  if(prePaymentMatches.length!==1){$('tx-status').textContent=prePaymentMatches.length?'More than one open supplier or tax liability matches. Enter the exact reference. Nothing was saved.':'No matching open supplier bill or tax liability with sufficient balance was found. Nothing was saved.';return}
 }
 if(type==='asset-buy'&&S.cash<amount){$('tx-status').textContent='Insufficient recorded cash for this asset purchase. Nothing was saved.';return}
+var cashOutflow=['paid','tax-paid','asset-buy','investment','refund-out','loan-out'].includes(type)||(type==='adjustment'&&$('tx-adjustment-direction').value==='decrease');
+if(cashOutflow&&S.cash<amount){$('tx-status').textContent='Insufficient recorded cash for this completed payment. Nothing was saved.';return}
+var originalSalesInvoice=null;
+if(type==='refund-out'){
+ var originalSalesMatches=(S.transactions||[]).filter(function(x){return x.type==='sales'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&reference&&String(x.reference||'').toLowerCase()===reference.toLowerCase()});
+ var previousCustomerRefunds=(S.transactions||[]).filter(function(x){return x.type==='refund-out'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.reference||'').toLowerCase()===reference.toLowerCase()});
+ var priorRefundAmount=previousCustomerRefunds.reduce(function(n,x){return n+Number(x.amount||0)},0),priorRefundTax=previousCustomerRefunds.reduce(function(n,x){return n+Number(x.taxAmount||0)},0);
+ originalSalesInvoice=originalSalesMatches[0];
+ if(originalSalesMatches.length!==1||Number(originalSalesInvoice&&originalSalesInvoice.settledAmount||0)+0.005<amount+priorRefundAmount||amount+priorRefundAmount>Number(originalSalesInvoice&&originalSalesInvoice.amount||0)+0.005||taxAmount+priorRefundTax>Number(originalSalesInvoice&&originalSalesInvoice.taxAmount||0)+0.005){$('tx-status').textContent='A customer refund must match a paid sales invoice and cannot exceed its received amount or remaining output tax. Nothing was saved.';return}
+}
 if(type==='refund-in'&&!$('tx-refund-account').value){$('tx-status').textContent='Choose the original account being refunded. Nothing was saved.';return}
 if(type==='refund-in'){
  var originalBills=(S.transactions||[]).filter(function(x){return x.type==='purchase'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&reference&&String(x.reference||'').toLowerCase()===reference.toLowerCase()});
@@ -654,12 +664,12 @@ $('tx-type').addEventListener('change',function(){
  show('tx-asset-cost-wrap',this.value==='asset-sale');show('tx-asset-dep-wrap',this.value==='asset-sale');
  show('tx-transfer-from-wrap',this.value==='transfer');show('tx-transfer-to-wrap',this.value==='transfer');
  show('tx-adjustment-account-wrap',this.value==='adjustment');show('tx-adjustment-direction-wrap',this.value==='adjustment');show('tx-adjustment-reason-wrap',this.value==='adjustment');show('tx-loan-interest-wrap',this.value==='loan-out');if(this.value!=='loan-out')$('tx-loan-interest').value='0';
- show('tx-cash-account-wrap',['received','paid','tax-paid','advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','asset-sale','investment','adjustment'].includes(this.value));
+ show('tx-cash-account-wrap',['received','paid','tax-paid','advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','refund-out','asset-sale','investment','adjustment'].includes(this.value));
 
- var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out'||t==='transfer'||t==='adjustment';
+ var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='refund-out'||t==='loan-out'||t==='transfer'||t==='adjustment';
  $('tx-purchase-account-wrap').hidden=t!=='purchase';$('tx-tax-treatment-wrap').hidden=!(t==='purchase'||t==='refund-in');$('tx-purchase-account').required=t==='purchase';if(t!=='purchase')$('tx-purchase-account').value='';
  $('tx-due').disabled=paid;$('tx-expected').disabled=paid;
- $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';if(['sales','purchase','refund-in','asset-sale'].indexOf(t)<0)$('tx-tax').value='0';
+ $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';if(['sales','purchase','refund-in','refund-out','asset-sale'].indexOf(t)<0)$('tx-tax').value='0';
  if(['sales','purchase','tax'].indexOf(t)>=0)$('tx-status-type').value='pending';else $('tx-status-type').value='completed';
  $('tx-reference').placeholder=['received','paid','tax-paid'].indexOf(t)>=0?'Exact invoice / bill reference (recommended)':'Reference / invoice / bank ID';
 });
