@@ -60,7 +60,20 @@ tr.chg td{animation:flash 1.6s ease-out}
 .sub::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:8px;animation:live 2s ease-out infinite}
 @keyframes live{0%{box-shadow:0 0 0 0 var(--band)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
 #chart{cursor:crosshair}
-#globe{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.94}
+
+body{position:relative;isolation:isolate}
+.ambient-backdrop{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:linear-gradient(135deg,rgba(248,251,255,.96),rgba(255,255,255,.98) 48%,rgba(250,249,255,.96))}
+.ambient-backdrop::before,.ambient-backdrop::after{content:"";position:absolute;inset:-24%;pointer-events:none}
+.ambient-backdrop::before{background:radial-gradient(ellipse at 18% 22%,rgba(107,174,255,.13),transparent 34%),radial-gradient(ellipse at 82% 28%,rgba(167,139,250,.10),transparent 32%),radial-gradient(ellipse at 58% 88%,rgba(45,212,191,.075),transparent 34%);filter:blur(24px);animation:ambient-drift 52s ease-in-out infinite alternate}
+.ambient-backdrop::after{inset:0;opacity:.19;background-image:linear-gradient(115deg,transparent 0%,rgba(96,145,205,.10) 49.8%,transparent 50.2%),linear-gradient(25deg,transparent 0%,rgba(139,128,194,.075) 49.8%,transparent 50.2%);background-size:460px 360px,560px 440px;mask-image:radial-gradient(ellipse at center,black,transparent 78%);animation:ambient-mesh 70s linear infinite alternate}
+@keyframes ambient-drift{0%{transform:translate3d(-1.5%,-1%,0) scale(1)}100%{transform:translate3d(1.5%,1%,0) scale(1.06)}}
+@keyframes ambient-mesh{from{background-position:0 0,0 0}to{background-position:90px 45px,-70px 55px}}
+main{position:relative;z-index:1}
+:root[data-theme="dark"] .ambient-backdrop{background:linear-gradient(135deg,#101a24,#111923 52%,#171625)}
+:root[data-theme="dark"] .ambient-backdrop::before{background:radial-gradient(ellipse at 18% 22%,rgba(59,130,246,.13),transparent 34%),radial-gradient(ellipse at 82% 28%,rgba(139,92,246,.11),transparent 32%),radial-gradient(ellipse at 58% 88%,rgba(20,184,166,.07),transparent 34%)}
+:root[data-theme="dark"] .ambient-backdrop::after{opacity:.12}
+@media(prefers-reduced-motion:reduce){.ambient-backdrop::before,.ambient-backdrop::after{animation:none!important}}
+
 main{position:relative;z-index:1}
 .kpi,.card{background:color-mix(in srgb,var(--surface) 78%,transparent);backdrop-filter:blur(4px)}
 .chart-card{background:color-mix(in srgb,var(--surface) 76%,transparent);backdrop-filter:blur(5px);border-color:rgba(100,116,139,.34);box-shadow:0 8px 28px rgba(15,23,42,.07)}
@@ -71,7 +84,7 @@ main{position:relative;z-index:1}
 </style>
 </head>
 <body>
-<canvas id="globe" aria-hidden="true"></canvas>
+<div class="ambient-backdrop" aria-hidden="true"></div>
 <main>
 <header>
   <div><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
@@ -271,45 +284,6 @@ document.addEventListener('click',function(e){var a=e.target.closest('[data-clie
 $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChild;if(!s||!CUR)return;var r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*CUR.W;HOV=Math.max(0,Math.min(DAYS,Math.round((vx-CUR.L)/(CUR.W-CUR.L-CUR.R)*DAYS)));chart(CUR.f)});
 $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
 document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
-(function(){
-var c=document.getElementById('globe'),g=c.getContext('2d'),dpr=Math.min(2,window.devicePixelRatio||1),W,H,R,cx,cy,col='#111827',lastc=-9999,rm=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
-var POLY=[[[-168,66],[-140,70],[-95,72],[-80,63],[-62,58],[-55,48],[-70,42],[-76,35],[-81,25],[-97,26],[-105,22],[-118,32],[-124,42],[-125,50],[-140,59],[-165,58]],[[-80,10],[-62,11],[-50,0],[-35,-6],[-40,-22],[-58,-38],[-66,-55],[-74,-50],[-72,-30],[-76,-14],[-80,-3]],[[-10,36],[-9,43],[-2,48],[5,53],[10,58],[22,66],[40,68],[70,73],[110,76],[150,71],[180,68],[170,60],[140,52],[135,35],[122,30],[120,22],[108,10],[100,2],[93,15],[80,8],[72,20],[58,25],[50,30],[36,36],[28,41],[15,38],[5,38]],[[-17,21],[-10,35],[10,37],[32,31],[43,12],[51,12],[40,-5],[40,-16],[33,-27],[20,-35],[12,-18],[9,-1],[-8,5],[-17,14]],[[114,-22],[130,-12],[142,-11],[153,-27],[146,-39],[135,-35],[116,-35]]];
-function pip(x,y,p){var r=false;for(var i=0,j=p.length-1;i<p.length;j=i++){var a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])r=!r}return r}
-var PT=[],N=1500;
-for(var i=0;i<N;i++){var yy=1-2*(i+.5)/N,rr=Math.sqrt(1-yy*yy),th=i*2.39996,xx=Math.cos(th)*rr,zz=Math.sin(th)*rr,lon=Math.atan2(zz,xx)*180/Math.PI,lat=Math.asin(yy)*180/Math.PI;PT.push({x:xx,y:yy,z:zz,l:POLY.some(function(p){return pip(lon,lat,p)})})}
-function V(lo,la){var a=lo*Math.PI/180,b=la*Math.PI/180;return{x:Math.cos(b)*Math.cos(a),y:Math.sin(b),z:Math.cos(b)*Math.sin(a)}}
-var CITY=[V(-74,41),V(0,51),V(73,19),V(104,1),V(140,36),V(151,-34),V(-46,-23),V(3,6),V(55,25)];
-var ARC=[[0,1,0],[1,2,.2],[2,4,.4],[5,3,.6],[6,0,.8],[8,2,.5],[7,1,.1]];
-var routeColors=['#00D5FF','#2563EB','#A855F7','#EC4899','#F59E0B','#14B8A6'];
-function size(){W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0);R=Math.max(145,Math.min(360,H*.42,W*.42));cx=W*.5;cy=H*.5}
-function P(v,a,s){s=s||1;var x=v.x*s,y=v.y*s,z=v.z*s,x1=x*Math.cos(a)+z*Math.sin(a),z1=-x*Math.sin(a)+z*Math.cos(a),T=.4,y2=y*Math.cos(T)-z1*Math.sin(T),z2=y*Math.sin(T)+z1*Math.cos(T);return{x:cx+x1*R,y:cy-y2*R,z:z2}}
-function frame(t){
- col='#10243F';
- var a=rm?2.2:t*.00006+1.2;
- g.clearRect(0,0,W,H);
- var sphere=g.createRadialGradient(cx-R*.34,cy-R*.42,R*.05,cx,cy,R*1.08);
- sphere.addColorStop(0,'#244B78');sphere.addColorStop(.48,'#17365B');sphere.addColorStop(.82,'#10243F');sphere.addColorStop(1,'#071426');
- g.globalAlpha=.98;g.fillStyle=sphere;g.beginPath();g.arc(cx,cy,R,0,6.2832);g.fill();
- g.save();g.beginPath();g.arc(cx,cy,R,0,6.2832);g.clip();
- g.strokeStyle='rgba(79,195,255,.22)';g.lineWidth=1;
- for(var lat=-60;lat<=60;lat+=30){var rr=R*Math.cos(lat*Math.PI/180);g.globalAlpha=.42;g.beginPath();g.ellipse(cx,cy,R,rr,0,0,6.2832);g.stroke()}
- for(var lon=0;lon<180;lon+=30){g.globalAlpha=.28;g.beginPath();g.ellipse(cx,cy,R,Math.abs(R*Math.cos(lon*Math.PI/180)),0,0,6.2832);g.stroke()}
- for(var i=0;i<PT.length;i++){var q=PT[i],p=P(q,a);if(p.z<=0)continue;g.globalAlpha=(q.l?.98:.48)*(.35+.65*p.z);g.fillStyle=q.l?'#55D9FF':'#B9DDF7';var s=q.l?2.25:1.35;g.fillRect(p.x-s/2,p.y-s/2,s,s)}
- g.restore();
- g.globalAlpha=.92;g.strokeStyle='#4CBFFF';g.lineWidth=1.8;g.beginPath();g.arc(cx,cy,R,0,6.2832);g.stroke();
- g.lineWidth=1.6;
- ARC.forEach(function(r,ri){g.strokeStyle=routeColors[ri%routeColors.length];g.fillStyle=routeColors[ri%routeColors.length];var A=CITY[r[0]],B=CITY[r[1]],om=Math.acos(A.x*B.x+A.y*B.y+A.z*B.z),so=Math.sin(om),pk=null,u=((t*.00018+r[2])%1);
-  g.globalAlpha=.94;g.shadowColor=routeColors[ri%routeColors.length];g.shadowBlur=9;g.beginPath();var pen=false;
-  for(var k=0;k<=24;k++){var f=k/24,s1=Math.sin((1-f)*om)/so,s2=Math.sin(f*om)/so,w={x:s1*A.x+s2*B.x,y:s1*A.y+s2*B.y,z:s1*A.z+s2*B.z},p=P(w,a,1+.14*Math.sin(Math.PI*f));if(p.z>0){pen?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y);pen=true}else pen=false}
-  g.stroke();g.shadowBlur=0;
-  var f2=rm?.5:u,s3=Math.sin((1-f2)*om)/so,s4=Math.sin(f2*om)/so,h=P({x:s3*A.x+s4*B.x,y:s3*A.y+s4*B.y,z:s3*A.z+s4*B.z},a,1+.14*Math.sin(Math.PI*f2));
-  if(h.z>0){g.globalAlpha=1;g.beginPath();g.arc(h.x,h.y,3,0,6.2832);g.fill()}});
- CITY.forEach(function(v,k){var p=P(v,a);if(p.z<=.12)return;var ph=rm?.5:((t*.00045+k*.37)%1);g.strokeStyle=routeColors[k%routeColors.length];g.fillStyle=routeColors[k%routeColors.length];g.globalAlpha=.8*(1-ph)*p.z;g.beginPath();g.arc(p.x,p.y,3+ph*16,0,6.2832);g.stroke();g.globalAlpha=.95*p.z;g.beginPath();g.arc(p.x,p.y,2.6,0,6.2832);g.fill()});
- g.globalAlpha=1}
-function loop(t){frame(t);if(!rm)requestAnimationFrame(loop)}
-size();addEventListener('resize',function(){size();if(rm)frame(0)});
-if(rm)frame(0);else requestAnimationFrame(loop);
-})();
 render();
 })();
 </script>
