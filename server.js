@@ -373,11 +373,16 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
         : originalLines.filter(line=>line.account_code==='2000').reduce((n,line)=>n+line.credit_minor,0);
       const settledMinor = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?')
         .get(companyId,original.journal_entry_id).amount_minor;
+      const supplierCashPaid = journal.sourceType === 'supplier_refund'
+        ? (db.prepare(`SELECT COALESCE(SUM(l.credit_minor),0) AS amount_minor
+            FROM ledger_settlements s JOIN journal_lines l ON l.journal_entry_id=s.settlement_journal_entry_id AND l.company_id=s.company_id
+            WHERE s.company_id=? AND s.source_journal_entry_id=? AND s.settlement_type='supplier_payment' AND l.account_code IN ('1000','1010','1020')`).get(companyId,original.journal_entry_id)?.amount_minor || 0)
+        : settledMinor;
       const prior = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor,COALESCE(SUM(tax_minor),0) AS tax_minor FROM ledger_movements WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
         .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
       const refundGross = journal.totalDebitMinor;
       if (refundGross > originalGross-prior.amount_minor) return res.status(409).json({error:'The refund exceeds the remaining original invoice or bill value.'});
-      if (refundGross > settledMinor-prior.amount_minor) return res.status(409).json({error:'The refund exceeds the amount actually received from the customer or paid to the supplier.'});
+      if (refundGross > (journal.sourceType === 'supplier_refund' ? supplierCashPaid : settledMinor)-prior.amount_minor) return res.status(409).json({error:'The refund exceeds the amount actually received from the customer or the net cash actually paid to the supplier.'});
       const refundTaxLines = journal.lines.filter(line=>journal.sourceType==='customer_refund' ? outputGSTCodes.includes(line.accountCode)&&line.debitMinor>0 : inputGSTCodes.includes(line.accountCode)&&line.creditMinor>0);
       const originalTaxLines = originalLines.filter(line=>journal.sourceType==='customer_refund' ? outputGSTCodes.includes(line.account_code)&&line.credit_minor>0 : inputGSTCodes.includes(line.account_code)&&line.debit_minor>0);
       const originalTaxCodes = new Set(originalTaxLines.map(line=>line.account_code));
