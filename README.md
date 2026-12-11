@@ -58,7 +58,7 @@ The current preview still uses a demo company identity for ledger API routes and
 The preview includes configurable recurring forecast assumptions (7, 14, 30, 90 or 365-day intervals) and a shared HTTP Basic Access gate when both access environment variables are configured.
 
 - Double-entry journal validation, account-level posting, duplicate transaction IDs and duplicate invoice-reference checks.
-- Supported mapped transactions: customer invoices, supplier bills, customer receipts, supplier payments, tax liabilities and payments, customer advances, investor funding, owner capital, loan receipts and repayments (principal plus interest), other income, fixed-asset purchases and disposals, supplier refunds, investments / fixed deposits, cash-to-bank transfers, and reason-coded cash adjustments.
+- Supported mapped transactions: customer invoices, supplier bills, customer receipts, supplier payments, tax liabilities and payments, customer advances, customer refunds, investor funding, owner capital, loan receipts and repayments (principal plus interest), other income, fixed-asset purchases and disposals, supplier refunds, investments / fixed deposits, cash-to-bank transfers, and reason-coded cash adjustments.
 - Supplier refunds must reference a settled original supplier bill and reverse the original expense / inventory / asset account and applicable recoverable input tax.
 - Asset disposals require original asset cost and accumulated depreciation; user-entered output tax is posted separately before gain or loss is calculated.
 - Cash receipts and payments can be assigned to the cash control, current bank or cash-in-hand account. Transfers require two distinct cash/bank accounts and are rejected if the posted source-account balance is insufficient.
