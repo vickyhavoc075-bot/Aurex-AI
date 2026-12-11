@@ -491,7 +491,7 @@ function renderCompany(){
  if(activeCompanyTab==='documents')loadCompanyDocuments();
 }
 function loadCompanyDocuments(){
- var categories=['registration','tax','contracts','sales-invoices','purchase-invoices','bank','purchase-orders','insurance','other'];
+ var categories=['registration','tax','contracts','sales-invoices','purchase-invoices','bank','transaction-files','purchase-orders','insurance','other'];
  var box=$('company-doc-categories');if(!box)return;
  listCompanyDocs(activeCompany).then(function(docs){
   categories.forEach(function(cat){var items=docs.filter(function(d){return(d.category||'other')===cat}),target=$('docs-'+cat),count=document.querySelector('[data-doc-count="'+cat+'"]');if(!target)return;
