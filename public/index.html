@@ -127,6 +127,22 @@ main{position:relative;z-index:1}
   <section class="card"><h2>Bills to pay</h2><div class="scroll"><table id="pay"></table></div></section>
 </div>
 
+
+<section class="card" id="document-reader">
+  <h2>AUREX Document Intelligence</h2>
+  <p class="sub">Upload an invoice, bill, receipt or supported business document. AUREX reads it and prepares the details for your review. Nothing is saved to your records or financial dashboard at this stage.</p>
+  <div class="settings-grid">
+    <label>Choose a document (PDF, JPG, PNG or WEBP · max 15 MB)<input id="ocr-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"></label>
+    <div style="display:flex;align-items:end"><button class="btn" id="ocr-read" type="button">Read document</button></div>
+  </div>
+  <div class="sub" id="ocr-status" role="status" aria-live="polite">Your document is sent securely to the configured AUREX AI service for extraction. It is not stored by this extraction endpoint.</div>
+  <section id="ocr-review" hidden style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:14px">
+    <h2>Extracted details — review required</h2>
+    <p class="sub">Check every field against the original document. AI extraction can make mistakes, especially with scans, handwriting and unclear tax details.</p>
+    <pre id="ocr-result" style="white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 inherit;background:var(--bg);padding:12px;border-radius:8px;color:var(--ink)"></pre>
+    <div class="company-action-row"><button class="btn" id="ocr-use" type="button">Use details in transaction form</button><button class="btn ghost" id="ocr-discard" type="button">Discard extraction</button></div>
+  </section>
+</section>
 <section class="card" id="transaction-center">
   <h2>Invoices, payments & tax transactions</h2>
   <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
@@ -471,6 +487,61 @@ $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChil
 $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.f)});
 document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
 render();
+})();
+</script>
+
+
+<script>
+(function(){
+ const fileInput=document.getElementById('ocr-file'),readButton=document.getElementById('ocr-read'),status=document.getElementById('ocr-status'),review=document.getElementById('ocr-review'),resultBox=document.getElementById('ocr-result');
+ if(!fileInput||!readButton)return;
+ let latestFile=null,latestExtraction=null;
+ const maxBytes=15*1024*1024;
+ function showResult(data){
+   const fields=['document_type','party_name','document_number','document_date','due_date','currency','subtotal','tax_amount','total_amount','amount_paid','balance_due','payment_status','confidence'];
+   const lines=fields.map(k=>k+': '+(data[k]===null||data[k]===undefined?'Not found':String(data[k])));
+   lines.push('Line items:');
+   (data.line_items||[]).forEach((x,i)=>lines.push((i+1)+'. '+(x.description||'Unspecified')+' | Qty: '+(x.quantity??'—')+' | Unit: '+(x.unit_price??'—')+' | Amount: '+(x.amount??'—')));
+   if(data.tax_ids&&data.tax_ids.length)lines.push('Tax IDs: '+data.tax_ids.join(', '));
+   if(data.notes&&data.notes.length)lines.push('Notes: '+data.notes.join(' · '));
+   if(data.needs_review&&data.needs_review.length)lines.push('Please verify: '+data.needs_review.join(' · '));
+   resultBox.textContent=lines.join('\n');
+ }
+ readButton.addEventListener('click',async function(){
+   const file=fileInput.files&&fileInput.files[0];
+   review.hidden=true;latestExtraction=null;latestFile=null;
+   if(!file){status.textContent='Choose a document first.';return}
+   if(file.size>maxBytes){status.textContent='This file is larger than 15 MB. Nothing was uploaded.';return}
+   const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[(file.name.split('.').pop()||'').toLowerCase()]);
+   if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG or WEBP.';return}
+   readButton.disabled=true;status.textContent='AUREX is reading the document. This may take a little while…';
+   try{
+     const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(file)});
+     const response=await fetch('/api/documents/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileName:file.name,mimeType:mime,dataBase64:base64})});
+     const data=await response.json();if(!response.ok)throw new Error(data.error||'Document extraction failed.');
+     latestExtraction=data.extracted;latestFile=file;showResult(latestExtraction);review.hidden=false;status.textContent='Extraction complete. Check every field before using it. No document or financial record has been saved.';
+   }catch(err){status.textContent='AUREX could not extract this document: '+err.message}
+   finally{readButton.disabled=false}
+ });
+ document.getElementById('ocr-use').addEventListener('click',function(){
+   if(!latestExtraction||!latestFile)return;
+   const d=latestExtraction,formType={sales_invoice:'sales',supplier_bill:'purchase',receipt:d.payment_status==='paid'?'received':'other',tax_document:'tax',purchase_order:'purchase',credit_note:'adjustment',other:'adjustment',bank_statement:'adjustment'};
+   const type=formType[d.document_type]||'adjustment';
+   if(type==='other'||type==='adjustment'){status.textContent='AUREX extracted the document, but its type does not map safely to a transaction. Review it and choose the correct transaction type manually.'}
+   else document.getElementById('tx-type').value=type;
+   document.getElementById('tx-party').value=d.party_name||'';
+   document.getElementById('tx-amount').value=Number.isFinite(Number(d.total_amount))&&d.total_amount!==null?d.total_amount:'';
+   document.getElementById('tx-date').value=d.document_date||new Date().toISOString().slice(0,10);
+   document.getElementById('tx-reference').value=d.document_number||'';
+   document.getElementById('tx-status-type').value=d.payment_status==='paid'?'completed':'pending';
+   if(d.payment_status==='part_paid')status.textContent='Part-paid document detected. Partial settlement is not yet supported; AUREX has set the form to Pending. Correct the status and amount manually before recording.';
+   const target=document.getElementById('tx-file');
+   try{const transfer=new DataTransfer();transfer.items.add(latestFile);target.files=transfer.files}catch(e){status.textContent+=' Your browser did not attach the source file automatically; attach it manually in the transaction form.'}
+   document.getElementById('tx-type').dispatchEvent(new Event('change'));
+   document.getElementById('transaction-center').scrollIntoView({behavior:'smooth',block:'start'});
+   document.getElementById('tx-status').textContent='Extracted fields copied for review. Verify and correct them, then submit the transaction to see the existing final confirmation. Nothing has been saved yet.';
+ });
+ document.getElementById('ocr-discard').addEventListener('click',function(){latestExtraction=null;latestFile=null;fileInput.value='';review.hidden=true;status.textContent='Extraction discarded. No document or financial record was saved.'});
 })();
 </script>
 
