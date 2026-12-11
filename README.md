@@ -33,6 +33,18 @@ AUREX_ACCESS_PASSWORD=<choose a long unique password>
 
 The browser will request these credentials when opening the preview. Leave neither variable unset in a shared preview. This is a single shared preview gate, not employee accounts, role permissions, or tenant isolation. Do not reuse an important personal password.
 
+### Finance user provisioning (preview only)
+
+The account dropdown includes User management and Change password. User management is protected by the preview HTTP Basic Access gate and supports up to **3 active Finance user records**. An administrator can add a company email and password, list accounts, and disable an account to free a seat. Passwords are stored as salted scrypt hashes, never as plain text.
+
+- Configure both `AUREX_ACCESS_USERNAME` and `AUREX_ACCESS_PASSWORD` before using these management endpoints.
+- First-time self-registration is disabled.
+- Email verification is disabled and no verification email is sent.
+- The employee sign-in/session flow is not enabled. These are provisioned credential records only; they do not yet create separate authenticated user sessions, roles, or company-data isolation.
+- The three-user cap applies to active records in the server database. Use the persistent Render disk described above so the registry survives redeploys.
+
+Do not treat this as production-grade multi-user security. A future release must add verified email activation, authenticated sessions, role/permission checks, tenant isolation, account recovery, and end-to-end security tests before user sign-in is enabled.
+
 ### Document extraction
 
 Set `OPENAI_API_KEY` using a server-side secret in Render. Optionally set `OPENAI_DOCUMENT_MODEL`; if unset, the server defaults to `gpt-4.1-nano`. OpenAI API billing is separate from a ChatGPT subscription. Extraction will not work while the API project has no available credits or billing capacity.
