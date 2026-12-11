@@ -312,6 +312,11 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
+    if (journal.sourceType === 'cash_transfer' || (journal.sourceType === 'cash_balance_adjustment' && transaction.adjustmentDirection === 'decrease')) {
+      const sourceAccount = journal.sourceType === 'cash_transfer' ? String(transaction.fromAccountCode || '') : '1000';
+      const available = db.prepare('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=? AND account_code=?').get(companyId,sourceAccount)?.balance_minor || 0;
+      if (available < journal.totalDebitMinor) return res.status(409).json({error:'The selected source cash or bank account does not have sufficient posted ledger balance for this transfer or adjustment.'});
+    }
     if (journal.externalReference && ['customer_invoice','supplier_bill'].includes(journal.sourceType)) {
       const duplicateReference = db.prepare('SELECT journal_entry_id FROM ledger_references WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?')
         .get(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase());
