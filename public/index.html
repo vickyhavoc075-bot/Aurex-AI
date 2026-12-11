@@ -434,6 +434,9 @@ body.demo-locked main{display:none}
   <div id="ledger-accounts" class="scroll"></div>
   <h2 style="margin-top:18px">Recent journal entries</h2>
   <div id="ledger-journals"></div>
+  <h2 style="margin-top:18px">Ledger audit history</h2>
+  <p class="sub">Recorded ledger postings, asset events, reconciliations and advance applications. Entries are retained for traceability.</p>
+  <div id="ledger-audit-history" class="scroll"></div>
   <p class="sub">This ledger shows server-posted entries. Dashboard cash and working-capital figures are not yet fully derived from the ledger. Opening balances and bank statements are now supported in the ledger workspace; dashboard-to-ledger control totals still require full integration.</p>
 </section>
 <section class="card"><h2>Approved actions</h2><ul class="log" id="log"></ul></section>
@@ -1376,12 +1379,13 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  async function load(){
   refresh.disabled=true;status.textContent='Loading posted journal entries…';
   try{
-   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals'),fetch('/api/ledger/reconciliations'),fetch('/api/ledger/fixed-assets')]);
-   const tb=await results[0].json(),jh=await results[1].json(),rh=await results[2].json(),ah=await results[3].json();
+   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals'),fetch('/api/ledger/reconciliations'),fetch('/api/ledger/fixed-assets'),fetch('/api/ledger/audit-events')]);
+   const tb=await results[0].json(),jh=await results[1].json(),rh=await results[2].json(),ah=await results[3].json(),audit=await results[4].json();
    if(!results[0].ok)throw new Error(tb.error||'Trial balance unavailable.');
    if(!results[1].ok)throw new Error(jh.error||'Journal history unavailable.');
    if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');
    if(!results[3].ok)throw new Error(ah.error||'Fixed asset register unavailable.');
+   if(!results[4].ok)throw new Error(audit.error||'Ledger audit history unavailable.');
    lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';lastAssets=ah.assets||[];renderBankMatches();
    const journalSelect=$('fa-journal'),selectedJournal=journalSelect.value;journalSelect.replaceChildren(node('option','Select posted fixed-asset purchase'));journalSelect.firstChild.value='';
    lastJournals.filter(function(j){return j.source_type==='fixed_asset_purchase'&&(j.lines||[]).some(function(line){return line.account_code==='1500'&&Number(line.debit_minor)>0})}).forEach(function(j){const opt=node('option',j.entry_date+' · '+j.description+' · '+money(j.total_debit_minor,lastCurrency));opt.value=j.id;journalSelect.append(opt)});
@@ -1395,6 +1399,9 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 
    const history=$('ledger-reconciliation-history');history.replaceChildren();
    (rh.reconciliations||[]).forEach(function(r){const item=node('p',r.statement_start+' to '+r.statement_end+' · '+r.account_code+' · '+money(r.statement_closing_minor,tb.currency)+' · '+r.status);history.append(item)});
+   const auditHost=$('ledger-audit-history');auditHost.replaceChildren();
+   if(!(audit.events||[]).length)auditHost.append(node('p','No audit events recorded yet.','company-empty'));
+   else{const table=node('table'),head=node('thead'),hr=node('tr');['Recorded at','Event','Entity','Details'].forEach(function(label){hr.append(node('th',label))});head.append(hr);table.append(head);const body=node('tbody');(audit.events||[]).forEach(function(event){const row=node('tr');row.append(node('td',event.created_at),node('td',event.event_type),node('td',event.entity_id),node('td',JSON.stringify(event.details||{})));body.append(row)});table.append(body);auditHost.append(table)}
    const currency=tb.currency||'INR';
    status.textContent=tb.balanced?'Ledger is balanced. Showing server-posted entries.':'Ledger is out of balance. Do not rely on these figures until reviewed.';
    summary.replaceChildren();
