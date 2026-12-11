@@ -592,8 +592,10 @@ if(type==='asset-buy'&&S.cash<amount){$('tx-status').textContent='Insufficient r
 if(type==='refund-in'&&!$('tx-refund-account').value){$('tx-status').textContent='Choose the original account being refunded. Nothing was saved.';return}
 if(type==='refund-in'){
  var originalBills=(S.transactions||[]).filter(function(x){return x.type==='purchase'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&reference&&String(x.reference||'').toLowerCase()===reference.toLowerCase()});
- var alreadyRefunded=(S.transactions||[]).filter(function(x){return x.type==='refund-in'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.reference||'').toLowerCase()===reference.toLowerCase()}).reduce(function(n,x){return n+Number(x.amount||0)},0);
- if(originalBills.length!==1||amount+alreadyRefunded>Number(originalBills[0]?.amount||0)+0.005){$('tx-status').textContent='A supplier refund must match one original supplier bill reference and cannot exceed its remaining refundable amount. Nothing was saved.';return}
+ var alreadyRefunded=(S.transactions||[]).filter(function(x){return x.type==='refund-in'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.reference||'').toLowerCase()===reference.toLowerCase()});
+ var alreadyRefundedAmount=alreadyRefunded.reduce(function(n,x){return n+Number(x.amount||0)},0),alreadyRefundedTax=alreadyRefunded.reduce(function(n,x){return n+Number(x.taxAmount||0)},0);
+ var original=originalBills[0],paidAmount=Number(original&&original.settledAmount||0),taxRemaining=Number(original&&original.taxAmount||0)-alreadyRefundedTax;
+ if(originalBills.length!==1||paidAmount+0.005<amount+alreadyRefundedAmount||amount+alreadyRefundedAmount>Number(original.amount||0)+0.005||taxAmount>taxRemaining+0.005||taxTreatment!==(original.taxTreatment||'nonrecoverable')||purchaseAccountCode&&purchaseAccountCode!==original.purchaseAccountCode){$('tx-status').textContent='A supplier refund must match a settled original supplier bill, its account and tax treatment, and cannot exceed the paid or refundable tax balance. Nothing was saved.';return}
 }
 if(type==='asset-sale'&&(!Number.isFinite(Number($('tx-asset-cost').value))||Number($('tx-asset-cost').value)<=0||Number($('tx-asset-dep').value)<0||Number($('tx-asset-dep').value)>Number($('tx-asset-cost').value))){$('tx-status').textContent='Enter a valid original asset cost and accumulated depreciation. Nothing was saved.';return}
 if(type==='transfer'&&(!$('tx-transfer-from').value||!$('tx-transfer-to').value||$('tx-transfer-from').value===$('tx-transfer-to').value)){$('tx-status').textContent='Choose two different cash or bank accounts. Nothing was saved.';return}
@@ -641,15 +643,15 @@ $('transaction-form').addEventListener('submit',recordTransaction);
 $('tx-date').value=new Date().toISOString().slice(0,10);
 $('tx-type').addEventListener('change',function(){
  var show=function(id,visible){$(id).hidden=!visible;};
- show('tx-refund-account-wrap',this.value==='refund-in');
+ show('tx-refund-account-wrap',this.value==='refund-in');\n $('tx-tax-treatment-wrap').hidden=!(this.value==='purchase'||this.value==='refund-in');
  show('tx-asset-cost-wrap',this.value==='asset-sale');show('tx-asset-dep-wrap',this.value==='asset-sale');
  show('tx-transfer-from-wrap',this.value==='transfer');show('tx-transfer-to-wrap',this.value==='transfer');
  show('tx-adjustment-account-wrap',this.value==='adjustment');show('tx-adjustment-direction-wrap',this.value==='adjustment');show('tx-adjustment-reason-wrap',this.value==='adjustment');
 
  var t=this.value,paid=t==='received'||t==='paid'||t==='tax-paid'||t==='loan-out'||t==='transfer'||t==='adjustment';
- $('tx-purchase-account-wrap').hidden=t!=='purchase';$('tx-tax-treatment-wrap').hidden=t!=='purchase';$('tx-purchase-account').required=t==='purchase';if(t!=='purchase')$('tx-purchase-account').value='';
+ $('tx-purchase-account-wrap').hidden=t!=='purchase';$('tx-tax-treatment-wrap').hidden=!(t==='purchase'||t==='refund-in');$('tx-purchase-account').required=t==='purchase';if(t!=='purchase')$('tx-purchase-account').value='';
  $('tx-due').disabled=paid;$('tx-expected').disabled=paid;
- $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';if(['sales','purchase'].indexOf(t)<0)$('tx-tax').value='0';
+ $('tx-party').placeholder=t.indexOf('tax')===0?'Tax authority / tax account':'Customer or supplier';if(['sales','purchase','refund-in','asset-sale'].indexOf(t)<0)$('tx-tax').value='0';
  if(['sales','purchase','tax'].indexOf(t)>=0)$('tx-status-type').value='pending';else $('tx-status-type').value='completed';
  $('tx-reference').placeholder=['received','paid','tax-paid'].indexOf(t)>=0?'Exact invoice / bill reference (recommended)':'Reference / invoice / bank ID';
 });
