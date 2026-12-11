@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 import { cleanSnapshot, calculateSnapshot } from './finance-engine.js';
-import { DEFAULT_CHART_OF_ACCOUNTS } from './ledger-engine.js';
+import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal } from './ledger-engine.js';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -185,6 +185,36 @@ app.post('/api/support/tickets', supportLimiter, async (req,res) => {
   } catch (err) {
     console.error('AUREX support ticket error:',err?.message||err);
     res.status(500).json({error:'Support request could not be completed. Please retry.'});
+  }
+});
+
+const ledgerPostLimiter = rateLimit({windowMs:60_000,limit:40,standardHeaders:true,legacyHeaders:false});
+app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
+  try {
+    const transaction = req.body?.transaction;
+    const companyId = 'demo-company'; // Demo tenant until authenticated company identity is implemented.
+    const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    if (!company) return res.status(404).json({error:'Company ledger was not found.'});
+    const journal = buildTransactionJournal(transaction, company.base_currency);
+    const existing = db.prepare('SELECT id,entry_date,currency,source_type,source_id,total_debit_minor FROM journal_entries WHERE company_id=? AND source_type=? AND source_id=?')
+      .get(companyId,journal.sourceType,journal.sourceId);
+    if (existing) return res.status(409).json({error:'This transaction has already been posted to the ledger.',journalId:existing.id});
+    const journalId = crypto.randomUUID();
+    const insertEntry = db.prepare(`INSERT INTO journal_entries
+      (id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+      VALUES(?,?,?,?,?,?,?,?,?)`);
+    const insertLine = db.prepare(`INSERT INTO journal_lines
+      (journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo)
+      VALUES(?,?,?,?,?,?,?)`);
+    const post = db.transaction(() => {
+      insertEntry.run(journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor);
+      journal.lines.forEach((line,index) => insertLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
+    });
+    post();
+    res.status(201).json({posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency});
+  } catch (err) {
+    if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
+    res.status(400).json({error:err?.message||'The transaction could not be posted to the ledger.'});
   }
 });
 
