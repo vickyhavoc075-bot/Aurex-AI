@@ -79,9 +79,13 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   assert.equal(openingRecon.status,201,await openingRecon.clone().text());
   let result = await post({ id:'int-capital', type:'investor', party:'Integration Owner', amount:5000, cashAccountCode:'1010', status:'completed' });
   assert.equal(result.status, 201);
+  const journalsResponse=await fetch(baseUrl+'/api/ledger/journals');
+  const journalRows=(await journalsResponse.json()).journals;
+  const capitalJournalId=journalRows.find(row=>row.source_id==='int-capital')?.id;
+  assert.ok(capitalJournalId,'capital funding journal should be available for bank matching');
   let capitalRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
-    body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:'int-capital',statementAmount:5000}]})
+    body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:capitalJournalId,statementAmount:5000}]})
   });
   assert.equal(capitalRecon.status,201,await capitalRecon.clone().text());
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bank_reconciliations WHERE status='reconciled'").get().n,2);
