@@ -385,7 +385,7 @@ body.demo-locked main{display:none}
   <div id="ledger-accounts" class="scroll"></div>
   <h2 style="margin-top:18px">Recent journal entries</h2>
   <div id="ledger-journals"></div>
-  <p class="sub">This ledger shows server-posted entries. Dashboard cash and working-capital figures are not yet fully derived from the ledger; opening balances and reconciliation are still required.</p>
+  <p class="sub">This ledger shows server-posted entries. Dashboard cash and working-capital figures are not yet fully derived from the ledger. Opening balances and bank statements are now supported in the ledger workspace; dashboard-to-ledger control totals still require full integration.</p>
 </section>
 <section class="card"><h2>Approved actions</h2><ul class="log" id="log"></ul></section>
 
@@ -1237,13 +1237,65 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const digits=new Intl.NumberFormat('en',{style:'currency',currency:currency}).resolvedOptions().maximumFractionDigits;
   return new Intl.NumberFormat('en-IN',{style:'currency',currency:currency,maximumFractionDigits:digits}).format(Number(minor||0)/(10**digits));
  }
+ let lastJournals=[],lastCurrency='INR';
+ const openingAccounts=[['1000','Cash and bank control'],['1010','Current bank account'],['1020','Cash in hand'],['1100','Accounts receivable'],['1200','Inventory'],['1300','Supplier advances'],['1400','Input tax recoverable'],['1500','Fixed assets'],['1600','Investments / fixed deposits'],['2000','Accounts payable'],['2100','Tax payable'],['2150','TDS payable'],['2200','Customer advances'],['2300','Loans payable'],['3000','Owner capital'],['3100','Retained earnings'],['3200','Investor capital']];
+ function addOpeningLine(){
+  const host=$('ledger-opening-lines');if(!host)return;
+  const row=node('div',undefined,'ledger-opening-row');row.style.cssText='display:grid;grid-template-columns:minmax(110px,1.5fr) repeat(2,minmax(70px,1fr)) auto;gap:6px;align-items:end;margin:7px 0';
+  const account=node('select');account.setAttribute('aria-label','Opening balance account');
+  openingAccounts.forEach(function(a){const opt=node('option',a[0]+' · '+a[1]);opt.value=a[0];account.append(opt)});
+  const debit=node('input');debit.type='number';debit.min='0';debit.step='0.01';debit.placeholder='Debit';debit.setAttribute('aria-label','Debit amount');
+  const credit=node('input');credit.type='number';credit.min='0';credit.step='0.01';credit.placeholder='Credit';credit.setAttribute('aria-label','Credit amount');
+  const remove=node('button','×','btn ghost');remove.type='button';remove.title='Remove account line';remove.addEventListener('click',function(){row.remove()});
+  row.append(account,debit,credit,remove);host.append(row);
+ }
+ function renderBankMatches(){
+  const host=$('ledger-bank-matches');if(!host)return;host.replaceChildren();
+  const account=$('ledger-bank-account').value,start=$('ledger-bank-start').value,end=$('ledger-bank-end').value;
+  const matches=lastJournals.filter(function(j){
+   if((start&&j.entry_date<start)||(end&&j.entry_date>end))return false;
+   return (j.lines||[]).some(function(line){return line.account_code===account&&Number(line.debit_minor||0)!==Number(line.credit_minor||0)});
+  });
+  if(!matches.length){host.append(node('p','No posted movements for this account and date range.','company-empty'));return}
+  matches.forEach(function(j){
+   const line=j.lines.find(function(x){return x.account_code===account});
+   const net=Number(line.debit_minor||0)-Number(line.credit_minor||0);
+   const wrap=node('label');wrap.style.cssText='display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px';
+   const check=node('input');check.type='checkbox';check.value=j.id;check.dataset.amount=String(net/(10**new Intl.NumberFormat('en',{style:'currency',currency:lastCurrency}).resolvedOptions().maximumFractionDigits));
+   const direction=net>0?'Deposit':'Withdrawal';
+   wrap.append(check,node('span',j.entry_date+' · '+j.description+' · '+direction+' '+money(Math.abs(net),lastCurrency)));
+   host.append(wrap);
+  });
+ }
+ $('ledger-opening-date').value=new Date().toISOString().slice(0,10);
+ addOpeningLine();addOpeningLine();
+ $('ledger-opening-add').addEventListener('click',addOpeningLine);
+ $('ledger-bank-account').addEventListener('change',renderBankMatches);
+ $('ledger-bank-start').addEventListener('change',renderBankMatches);
+ $('ledger-bank-end').addEventListener('change',renderBankMatches);
+ $('ledger-opening-form').addEventListener('submit',async function(event){
+  event.preventDefault();const output=$('ledger-opening-status');output.textContent='Posting verified opening balances…';
+  const lines=Array.from(document.querySelectorAll('.ledger-opening-row')).map(function(row){const fields=row.querySelectorAll('input');return {accountCode:row.querySelector('select').value,debit:fields[0].value||0,credit:fields[1].value||0}}).filter(function(line){return Number(line.debit)>0||Number(line.credit)>0});
+  try{const response=await fetch('/api/ledger/opening-balances',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:$('ledger-opening-date').value,lines})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Opening balances were not posted.');output.textContent='Opening balances posted and audit logged. Total debits and credits: '+money(result.totalDebitMinor,result.currency);await load();}
+  catch(err){output.textContent=err.message;}
+ });
+ $('ledger-bank-form').addEventListener('submit',async function(event){
+  event.preventDefault();const output=$('ledger-bank-status');output.textContent='Checking statement against the ledger…';
+  const matchedEntries=Array.from(document.querySelectorAll('#ledger-bank-matches input[type=checkbox]:checked')).map(function(check){return {journalEntryId:check.value,statementAmount:Number(check.dataset.amount)}});
+  try{const response=await fetch('/api/ledger/reconcile-bank',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountCode:$('ledger-bank-account').value,statementStart:$('ledger-bank-start').value,statementEnd:$('ledger-bank-end').value,statementClosingBalance:$('ledger-bank-closing').value,matchedEntries})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Statement could not be reconciled.');output.textContent='Reconciled. Outstanding ledger movements: '+money(result.outstandingBookItemsMinor,lastCurrency)+'. Difference: '+money(result.differenceMinor,lastCurrency);await load();}
+  catch(err){output.textContent=err.message;}
+ });
  async function load(){
   refresh.disabled=true;status.textContent='Loading posted journal entries…';
   try{
-   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals')]);
-   const tb=await results[0].json(),jh=await results[1].json();
+   const results=await Promise.all([fetch('/api/ledger/trial-balance'),fetch('/api/ledger/journals'),fetch('/api/ledger/reconciliations')]);
+   const tb=await results[0].json(),jh=await results[1].json(),rh=await results[2].json();
    if(!results[0].ok)throw new Error(tb.error||'Trial balance unavailable.');
    if(!results[1].ok)throw new Error(jh.error||'Journal history unavailable.');
+   if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');
+   lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';renderBankMatches();
+   const history=$('ledger-reconciliation-history');history.replaceChildren();
+   (rh.reconciliations||[]).forEach(function(r){const item=node('p',r.statement_start+' to '+r.statement_end+' · '+r.account_code+' · '+money(r.statement_closing_minor,tb.currency)+' · '+r.status);history.append(item)});
    const currency=tb.currency||'INR';
    status.textContent=tb.balanced?'Ledger is balanced. Showing server-posted entries.':'Ledger is out of balance. Do not rely on these figures until reviewed.';
    summary.replaceChildren();
