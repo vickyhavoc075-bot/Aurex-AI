@@ -251,3 +251,39 @@ test('settles a GST liability using available input tax credit and net cash', ()
   assert.throws(()=>buildTransactionJournal({id:'tx-gst-settlement-bad',type:'gst-paid',party:'GST Authority',amount:180,gstOutputAccountCode:'9999',date:'2026-12-12',status:'completed'},'INR'),/valid GST output liability/i);
   assert.throws(()=>buildTransactionJournal({id:'tx-gst-credit-bad',type:'gst-paid',party:'GST Authority',amount:180,gstCreditUsed:200,date:'2026-12-12',status:'completed'},'INR'),/cannot exceed/i);
 });
+
+
+test('end-to-end journal sequence reconciles customer, supplier, cash and TDS control balances', () => {
+  const entries=[
+    buildTransactionJournal({id:'seq-sales',type:'sales',party:'Customer Seq',amount:1180,taxAmount:180,date:'2026-12-12',status:'pending'},'INR'),
+    buildTransactionJournal({id:'seq-receipt',type:'received',party:'Customer Seq',amount:1180,tdsAmount:180,tdsSection:'194C',date:'2026-12-12',status:'completed'},'INR'),
+    buildTransactionJournal({id:'seq-purchase',type:'purchase',party:'Supplier Seq',amount:1180,taxAmount:180,taxTreatment:'recoverable',purchaseAccountCode:'5100',date:'2026-12-12',status:'pending'},'INR'),
+    buildTransactionJournal({id:'seq-payment',type:'paid',party:'Supplier Seq',amount:1180,tdsAmount:180,tdsSection:'194J',date:'2026-12-12',status:'completed'},'INR'),
+    buildTransactionJournal({id:'seq-tds-deposit',type:'tds-paid',party:'Income Tax Department',amount:180,date:'2026-12-12',status:'completed'},'INR')
+  ];
+  const balances={};
+  for(const entry of entries)for(const line of entry.lines)balances[line.accountCode]=(balances[line.accountCode]||0)+line.debitMinor-line.creditMinor;
+  assert.equal(balances['1100']||0,0,'customer receivable clears');
+  assert.equal(balances['2000']||0,0,'supplier payable clears');
+  assert.equal(balances['1000']||0,0,'net cash receipt and payment offset');
+  assert.equal(balances['1450']||0,18000,'customer TDS is retained as receivable');
+  assert.equal(balances['2150']||0,0,'supplier TDS payable clears on deposit');
+  assert.equal(entries.reduce((n,x)=>n+x.totalDebitMinor,0),entries.reduce((n,x)=>n+x.totalCreditMinor,0),'all journals remain balanced');
+});
+
+test('end-to-end GST set-off clears output liability and reduces input credit and cash', () => {
+  const entries=[
+    buildTransactionJournal({id:'seq-gst-sales',type:'sales',party:'Customer GST Seq',amount:1180,taxAmount:180,gstType:'intra',date:'2026-12-12',status:'pending'},'INR'),
+    buildTransactionJournal({id:'seq-gst-purchase',type:'purchase',party:'Supplier GST Seq',amount:1180,taxAmount:180,gstType:'intra',taxTreatment:'recoverable',purchaseAccountCode:'5100',date:'2026-12-12',status:'pending'},'INR'),
+    buildTransactionJournal({id:'seq-gst-cgst-settle',type:'gst-paid',party:'GST Authority',amount:90,gstOutputAccountCode:'2110',gstInputAccountCode:'1410',gstCreditUsed:40,date:'2026-12-12',status:'completed'},'INR'),
+    buildTransactionJournal({id:'seq-gst-sgst-settle',type:'gst-paid',party:'GST Authority',amount:90,gstOutputAccountCode:'2120',gstInputAccountCode:'1420',gstCreditUsed:20,date:'2026-12-12',status:'completed'},'INR')
+  ];
+  const balances={};
+  for(const entry of entries)for(const line of entry.lines)balances[line.accountCode]=(balances[line.accountCode]||0)+line.debitMinor-line.creditMinor;
+  assert.equal(balances['2110']||0,0,'output CGST liability clears');
+  assert.equal(balances['2120']||0,0,'output SGST liability clears');
+  assert.equal(balances['1410']||0,5000,'CGST input credit retains remaining balance');
+  assert.equal(balances['1420']||0,7000,'SGST input credit retains remaining balance');
+  assert.equal(balances['1000']||0,-12000,'cash pays only the net liability after input credit set-off');
+  assert.equal(entries.reduce((n,x)=>n+x.totalDebitMinor,0),entries.reduce((n,x)=>n+x.totalCreditMinor,0),'all GST journals remain balanced');
+});
