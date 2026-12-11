@@ -199,6 +199,7 @@ try{
     if(Array.isArray(savedState.advances))defaults.advances=savedState.advances;
     if(Array.isArray(savedState.capital))defaults.capital=savedState.capital;
     S=defaults;
+    (S.transactions||[]).forEach(function(t){if(!t.category)t.category=txCategory(t.type)});
   }
 }catch(e){/* Keep the fresh demo if saved browser data is unavailable or invalid. */}
 function persistDemoState(){
@@ -343,9 +344,9 @@ function recordTransaction(e){
    else {var idx2=S.pay.findIndex(function(x){return x.who.toLowerCase()===party.toLowerCase()&&x.amt>=entry.amount});if(idx2<0){$('tx-status').textContent='No matching open bill or tax liability with sufficient balance was found. Record it first; nothing changed.';return}S.pay[idx2].amt=Math.round((S.pay[idx2].amt-entry.amount)*100)/100;if(S.pay[idx2].amt===0)S.pay.splice(idx2,1)}
  }
  else if(type==='loan-in'||type==='loan-out'||type==='investor'||type==='capital'){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:entry.amount,date:entry.transactionDate});}
- if(incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
- if(type==='paid'||type==='tax-paid'||type==='loan-out')S.cash=Math.round((S.cash-entry.amount)*100)/100;
- if(type==='advance'){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate});}
+ if(entry.status!=='pending'&&incoming)S.cash=Math.round((S.cash+entry.amount)*100)/100;
+ if(entry.status!=='pending'&&(type==='paid'||type==='tax-paid'||type==='loan-out'))S.cash=Math.round((S.cash-entry.amount)*100)/100;
+ if(type==='advance'&&entry.status!=='pending'){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate});}
  S.transactions=S.transactions||[];S.transactions.push(entry);S.log.push(entry.description+': '+party+' · '+money(entry.amount));
  var finish=function(){render();$('tx-status').textContent='Recorded under '+entry.category+'. Dashboard and transaction history refreshed.';$('tx-party').value='';$('tx-amount').value='';$('tx-reference').value='';$('tx-file').value=''};
  if(file){addCompanyDoc('AUREX Demo Company',file,'transaction-files').then(function(docId){entry.attachmentId=docId;persistDemoState();finish()}).catch(function(){finish();$('tx-status').textContent='Transaction recorded, but its supporting file could not be saved. Please upload it again.'})}else finish();
