@@ -35,7 +35,7 @@ db.prepare(`INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?,?)
   .run('demo-company', 'AUREX Demo Company', 'USD');
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({limit:'1mb'}));
+app.use(express.json({limit:'22mb'}));
 app.use(express.static(path.join(__dirname,'public')));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
@@ -140,6 +140,41 @@ app.get('/api/health', (_req,res) => res.json({
   database:'connected',
   product:'AUREX Finance Intelligence'
 }));
+
+
+const documentLimiter = rateLimit({windowMs:60_000,limit:8,standardHeaders:true,legacyHeaders:false});
+app.post('/api/documents/extract', documentLimiter, async (req,res) => {
+  try {
+    if (!openai) return res.status(503).json({error:'Document extraction is not configured. Add OPENAI_API_KEY on the server.'});
+    const {fileName,mimeType,dataBase64} = req.body || {};
+    const allowed = new Set(['application/pdf','image/jpeg','image/png','image/webp']);
+    if (!allowed.has(mimeType)) return res.status(415).json({error:'Supported files: PDF, JPG, PNG and WEBP.'});
+    if (typeof dataBase64 !== 'string' || !dataBase64 || dataBase64.length > 20*1024*1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) {
+      return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
+    }
+    const bytes = Buffer.from(dataBase64,'base64');
+    if (!bytes.length || bytes.length > 15*1024*1024) return res.status(413).json({error:'File must be 15 MB or smaller.'});
+    const isPdf = mimeType === 'application/pdf';
+    const dataUrl = `data:${mimeType};base64,${dataBase64}`;
+    const content = isPdf
+      ? [{type:'input_file',filename:String(fileName||'document.pdf').slice(0,180),file_data:dataUrl}]
+      : [{type:'input_image',image_url:dataUrl,detail:'high'}];
+    const response = await openai.responses.create({
+      model: process.env.OPENAI_DOCUMENT_MODEL || 'gpt-4.1-mini',
+      instructions: `You extract information from business documents. Read the supplied document carefully. Never guess or invent missing values. Return only valid JSON with this exact shape: {"document_type":"sales_invoice|supplier_bill|receipt|bank_statement|tax_document|purchase_order|credit_note|other","party_name":string|null,"document_number":string|null,"document_date":"YYYY-MM-DD"|null,"due_date":"YYYY-MM-DD"|null,"currency":string|null,"subtotal":number|null,"tax_amount":number|null,"total_amount":number|null,"amount_paid":number|null,"balance_due":number|null,"payment_status":"paid|unpaid|part_paid|unknown","line_items":[{"description":string,"quantity":number|null,"unit_price":number|null,"amount":number|null}],"tax_ids":[string],"notes":string[],"confidence":"high|medium|low","needs_review":string[]}. Use numeric values without currency symbols. Dates must be ISO format only when clearly readable. If a value is absent or uncertain, use null and explain in needs_review. Do not assume an invoice is paid unless the document explicitly indicates payment.`,
+      input:[{role:'user',content:[{type:'input_text',text:'Extract the document fields for review. Source filename: '+String(fileName||'uploaded document').slice(0,180)},...content]}],
+      store:false
+    });
+    const raw=(response.output_text||'').trim();
+    let extracted;
+    try { extracted=JSON.parse(raw); } catch { throw new Error('The document reader returned an invalid extraction. Please retry or enter the details manually.'); }
+    if (!extracted || typeof extracted !== 'object' || !Array.isArray(extracted.line_items) || !Array.isArray(extracted.needs_review)) throw new Error('The extracted result was incomplete. Please retry.');
+    res.json({extracted,model:process.env.OPENAI_DOCUMENT_MODEL||'gpt-4.1-mini'});
+  } catch(err) {
+    console.error('AUREX document extraction error:',err?.message||err);
+    res.status(500).json({error:err?.message==='The document reader returned an invalid extraction. Please retry or enter the details manually.'?err.message:'AUREX could not read this document. Check the file and server configuration, then retry.'});
+  }
+});
 
 app.post('/api/ai/ask', aiLimiter, async (req,res) => {
   try {
