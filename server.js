@@ -13,6 +13,7 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { readPreviewAccessConfig } from './preview-security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -209,13 +210,8 @@ ensureFxSchema(db);
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
 
-// Optional preview-wide HTTP Basic Access Gate. Configure both values in the hosting service.
-const accessUsername = process.env.AUREX_ACCESS_USERNAME || '';
-const accessPassword = process.env.AUREX_ACCESS_PASSWORD || '';
-if (Boolean(accessUsername) !== Boolean(accessPassword)) {
-  throw new Error('Set both AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD, or leave both unset.');
-}
-const accessGateEnabled = Boolean(accessUsername && accessPassword);
+// Development and automated tests may run without the shared gate. Production must fail closed.
+const {accessUsername,accessPassword,accessGateEnabled}=readPreviewAccessConfig();
 function requirePersistentTenantData(_req,res,next){
   if(!accessGateEnabled)return res.status(503).json({error:'Protected preview access credentials are not configured.'});
   if(!process.env.DB_PATH)return res.status(503).json({error:'Persistent database storage is not configured.'});
