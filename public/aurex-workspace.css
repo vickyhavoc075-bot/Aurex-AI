@@ -1030,17 +1030,17 @@ body::before{
 .account-dropdown{position:absolute!important;z-index:100!important}
 
 
-/* Department selector: restrained, sequenced entrance reveal. */
+/* Department selector: fluid, sequenced entrance reveal. */
 @keyframes aurex-selector-reveal{
-  from{opacity:0;transform:translate3d(0,18px,0);filter:blur(3px)}
-  to{opacity:1;transform:translate3d(0,0,0);filter:blur(0)}
+  0%{opacity:0;transform:translate3d(0,12px,0)}
+  100%{opacity:1;transform:translate3d(0,0,0)}
 }
 @keyframes aurex-selector-soft-fade{
-  from{opacity:0}
-  to{opacity:1}
+  0%{opacity:0}
+  100%{opacity:1}
 }
 .department-overlay.open .constellation-dialog:before{
-  animation:aurex-selector-soft-fade 1.6s ease-out both!important;
+  animation:aurex-selector-soft-fade 1.8s cubic-bezier(.22,.61,.36,1) both!important;
 }
 .department-overlay.open .constellation-topbar,
 .department-overlay.open .constellation-copy,
@@ -1048,37 +1048,40 @@ body::before{
 .department-overlay.open .constellation-section-heading,
 .department-overlay.open .constellation-footer{
   opacity:0;
-  animation:aurex-selector-reveal 1.15s cubic-bezier(.2,.7,.2,1) both!important;
+  animation:aurex-selector-reveal 1.35s cubic-bezier(.22,.61,.36,1) both!important;
+  backface-visibility:hidden;
 }
-.department-overlay.open .constellation-topbar{animation-delay:.12s!important}
-.department-overlay.open .constellation-copy{animation-delay:.38s!important}
-.department-overlay.open .constellation-visual{animation-delay:.62s!important}
-.department-overlay.open .constellation-section-heading{animation-delay:.92s!important}
-.department-overlay.open .constellation-footer{animation-delay:1.75s!important}
+.department-overlay.open .constellation-topbar{animation-delay:.08s!important}
+.department-overlay.open .constellation-copy{animation-delay:.32s!important}
+.department-overlay.open .constellation-visual{animation-delay:.52s!important}
+.department-overlay.open .constellation-section-heading{animation-delay:.78s!important}
+.department-overlay.open .constellation-footer{animation-delay:1.45s!important}
 .department-overlay.open .constellation-orbit,
 .department-overlay.open .constellation-halo,
 .department-overlay.open .constellation-core,
 .department-overlay.open .constellation-node{
   opacity:0;
-  animation:aurex-selector-soft-fade 1.25s ease-out both!important;
+  animation:aurex-selector-soft-fade 1.45s cubic-bezier(.22,.61,.36,1) both!important;
+  backface-visibility:hidden;
 }
-.department-overlay.open .constellation-orbit{animation-delay:1s!important}
-.department-overlay.open .constellation-halo{animation-delay:1.12s!important}
-.department-overlay.open .constellation-core{animation-delay:1.28s!important}
-.department-overlay.open .constellation-node{animation-delay:1.48s!important}
+.department-overlay.open .constellation-orbit{animation-delay:.78s!important}
+.department-overlay.open .constellation-halo{animation-delay:.9s!important}
+.department-overlay.open .constellation-core{animation-delay:1.02s!important}
+.department-overlay.open .constellation-node{animation-delay:1.16s!important}
 .department-overlay.open .department-tile{
   opacity:0;
-  animation:aurex-selector-reveal .9s cubic-bezier(.2,.7,.2,1) both!important;
+  animation:aurex-selector-reveal 1.2s cubic-bezier(.22,.61,.36,1) both!important;
+  backface-visibility:hidden;
 }
-.department-overlay.open .department-tile:nth-child(1){animation-delay:1.12s!important}
-.department-overlay.open .department-tile:nth-child(2){animation-delay:1.22s!important}
-.department-overlay.open .department-tile:nth-child(3){animation-delay:1.32s!important}
-.department-overlay.open .department-tile:nth-child(4){animation-delay:1.42s!important}
-.department-overlay.open .department-tile:nth-child(5){animation-delay:1.52s!important}
-.department-overlay.open .department-tile:nth-child(6){animation-delay:1.62s!important}
-.department-overlay.open .department-tile:nth-child(7){animation-delay:1.72s!important}
-.department-overlay.open .department-tile:nth-child(8){animation-delay:1.82s!important}
-.department-overlay.open .department-tile:nth-child(9){animation-delay:1.92s!important}
+.department-overlay.open .department-tile:nth-child(1){animation-delay:.92s!important}
+.department-overlay.open .department-tile:nth-child(2){animation-delay:1.01s!important}
+.department-overlay.open .department-tile:nth-child(3){animation-delay:1.10s!important}
+.department-overlay.open .department-tile:nth-child(4){animation-delay:1.19s!important}
+.department-overlay.open .department-tile:nth-child(5){animation-delay:1.28s!important}
+.department-overlay.open .department-tile:nth-child(6){animation-delay:1.37s!important}
+.department-overlay.open .department-tile:nth-child(7){animation-delay:1.46s!important}
+.department-overlay.open .department-tile:nth-child(8){animation-delay:1.55s!important}
+.department-overlay.open .department-tile:nth-child(9){animation-delay:1.64s!important}
 @media(prefers-reduced-motion:reduce){
   .department-overlay.open .constellation-dialog:before,
   .department-overlay.open .constellation-topbar,
@@ -1091,6 +1094,6 @@ body::before{
   .department-overlay.open .constellation-core,
   .department-overlay.open .constellation-node,
   .department-overlay.open .department-tile{
-    opacity:1!important;animation:none!important;filter:none!important;transform:none!important;
+    opacity:1!important;animation:none!important;transform:none!important;
   }
 }
