@@ -276,3 +276,16 @@ test('AUREX navigation opens as a smooth top-left drawer and workspace uses a wi
   assert.match(workspaceJs, /event\.key==='Escape'/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
+
+test('dark mode uses deep navy surfaces and restrained diagonal star trails', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(workspaceCss, /--bg:#071426/);
+  assert.match(workspaceCss, /--surface:#0d1d33/);
+  assert.match(workspaceCss, /@keyframes aurex-starfall/);
+  assert.match(workspaceCss, /linear-gradient\(90deg,transparent,rgba\(112,202,255/);
+  assert.match(workspaceCss, /prefers-reduced-motion:reduce/);
+  assert.match(workspaceJs, /aurex-starfield/);
+  assert.match(workspaceJs, /duration:'82s'/);
+  assert.doesNotThrow(() => new Function(workspaceJs));
+});
