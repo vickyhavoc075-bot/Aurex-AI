@@ -211,9 +211,9 @@ test('document actions open the correct visible Finance tab before focusing the 
 });
 
 test('all static and generated HTML buttons declare an explicit type', async () => {
-  const buttonTags = [...html.matchAll(/<button\\b([^>]*)>/gi)];
+  const buttonTags = [...html.matchAll(/<button\b([^>]*)>/gi)];
   assert.ok(buttonTags.length >= 70);
-  assert.ok(buttonTags.every(([, attributes]) => /\\btype\\s*=/.test(attributes)));
+  assert.ok(buttonTags.every(([, attributes]) => /\btype\s*=/.test(attributes)));
 });
 
 test('workspace dialogs expose visible close controls and avoid hidden focus targets', async () => {
