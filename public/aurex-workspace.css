@@ -815,14 +815,8 @@ body::before{
 }
 :root[data-theme="dark"] body::before{display:none!important}
 
-/* Keep the hamburger neatly inside the header's reserved corner space. */
-.aurex-menu-trigger{top:30px!important;left:24px!important;width:40px!important;height:40px!important}
-.app-header{padding-left:76px!important}
+/* Hamburger is positioned by the header layout, never by viewport coordinates. */
 body.aurex-drawer-is-open .aurex-menu-trigger{visibility:hidden!important;pointer-events:none!important}
-@media(max-width:560px){
-  .aurex-menu-trigger{top:14px!important;left:14px!important;width:38px!important;height:38px!important}
-  .app-header{padding-left:62px!important}
-}
 
 
 /* Slow, low-distraction movement in the light-mode emerald background ribbons. */
@@ -911,45 +905,48 @@ body::before{
 }
 
 
-/* Hard-limit the two primary invoice/document actions so they stay inside their cards. */
+/* Standard action sizing: natural width, readable label, consistent alignment. */
 #document-reader #ocr-read,
 #transaction-center #transaction-form button[type="submit"]{
   display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
   width:auto!important;
-  max-width:150px!important;
-  min-width:0!important;
-  height:30px!important;
-  min-height:30px!important;
-  max-height:30px!important;
+  min-width:112px!important;
+  max-width:100%!important;
+  height:36px!important;
+  min-height:36px!important;
+  max-height:36px!important;
   flex:0 0 auto!important;
-  align-self:flex-end!important;
+  align-self:flex-start!important;
   justify-self:start!important;
   box-sizing:border-box!important;
-  padding:4px 9px!important;
+  padding:0 14px!important;
   margin:0!important;
-  border-radius:7px!important;
-  font-size:11px!important;
-  line-height:1.1!important;
-  font-weight:600!important;
+  border-radius:9px!important;
+  font-size:13px!important;
+  line-height:1!important;
+  font-weight:650!important;
   white-space:nowrap!important;
-  overflow:hidden!important;
-  text-overflow:ellipsis!important;
+  overflow:visible!important;
+  text-overflow:clip!important;
 }
 #document-reader .settings-grid>div,
 #transaction-center #transaction-form>div:last-child{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
   min-width:0!important;
   max-width:100%!important;
-  justify-self:start!important;
-  justify-content:flex-start!important;
 }
 @media(max-width:560px){
   #document-reader #ocr-read,
   #transaction-center #transaction-form button[type="submit"]{
-    height:28px!important;
-    min-height:28px!important;
-    max-height:28px!important;
-    max-width:142px!important;
-    padding:3px 8px!important;
-    font-size:10px!important;
+    min-width:104px!important;
+    height:35px!important;
+    min-height:35px!important;
+    max-height:35px!important;
+    padding:0 12px!important;
+    font-size:12px!important;
   }
 }
