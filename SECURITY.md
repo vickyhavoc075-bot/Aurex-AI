@@ -27,7 +27,7 @@ Render should serve the site over HTTPS. Production-mode requests arriving witho
 
 This is a temporary access gate, not production identity management. It does not provide individual user accounts, MFA, role-based permissions, account recovery, session revocation, or per-company tenant isolation.
 
-Company profiles, financial records and uploaded company documents are still stored in browser localStorage/IndexedDB. They are not encrypted by AUREX and are not synchronized to a protected server database. Anyone with access to an already-unlocked browser profile or the device may be able to view that local data. Do not use real confidential financial, tax, employee, customer or supplier records yet.
+Company profiles and dashboard financial records remain in browser localStorage/IndexedDB. Client documents uploaded through `/api/company-documents` are stored in the server-side SQLite `company_documents` table only when the shared preview access gate and `DB_PATH` are configured; those records still use the shared `demo-company` identity and are not protected by individual user or tenant authorization. A separate `/api/documents/extract` request is sent for extraction and is not persisted by that endpoint. AUREX does not currently provide application-level encryption for either local browser data or stored document blobs. Anyone with access to an already-unlocked browser profile or the shared preview credentials may be able to view relevant data. Do not use real confidential financial, tax, employee, customer or supplier records yet.
 
 The OCR endpoint forwards uploaded content to the configured OpenAI API for extraction. Review the provider's data handling terms and use only test documents until the complete data-protection design is approved.
 
