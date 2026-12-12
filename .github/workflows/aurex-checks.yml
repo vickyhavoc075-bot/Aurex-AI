@@ -8,16 +8,11 @@ jobs:
   finance-engine-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
       - run: npm install
-      - name: Report dependency security advisories
-        run: |
-          npm view read-excel-file version
-          npm view exceljs version
-          npm view nodemailer version
-          npm audit --json > /tmp/aurex-npm-audit.json || true
-          node -e "const a=require('/tmp/aurex-npm-audit.json'); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(JSON.stringify({name,severity:v.severity,direct:v.isDirect,range:v.range,via:v.via,advisories:(v.via||[]).filter(x=>typeof x==='object').map(x=>x.title),fixAvailable:v.fixAvailable}));"
+      - name: Audit dependencies
+        run: npm audit --audit-level=moderate
       - run: npm test
