@@ -107,6 +107,19 @@
       .finance-user-today th{color:#8b5cf6}
       .finance-user-today td,.finance-user-today th{padding:9px 8px;border-bottom:1px solid color-mix(in srgb,#8b5cf6 18%,var(--line));text-align:left;font-size:12px}
       .finance-user-today .finance-recent-empty{padding:14px 0}
+      .finance-user-recent-activity{margin-top:16px;padding-top:13px;border-top:1px solid color-mix(in srgb,#db5b83 25%,var(--line))}
+      .finance-user-recent-activity .finance-user-activity-head{margin-bottom:9px}
+      .finance-user-recent-activity h3{margin:0;font:600 15px/1.3 Georgia,serif;color:var(--ink)}
+      .finance-user-activity-list{display:grid;gap:8px}
+      .finance-user-activity-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;border:1px solid color-mix(in srgb,#db5b83 22%,var(--line));border-radius:10px;background:color-mix(in srgb,#db5b83 4%,var(--surface))}
+      .finance-user-activity-marker{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;font-size:16px;font-weight:800}
+      .finance-user-activity-marker.is-created{color:#159b78;background:#159b781c}
+      .finance-user-activity-marker.is-edit{color:#d97706;background:#d977061c}
+      .finance-user-activity-marker.is-upload{color:#8b5cf6;background:#8b5cf61c}
+      .finance-user-activity-detail{min-width:0;display:grid;gap:3px}
+      .finance-user-activity-detail strong{font-size:11px;color:var(--ink)}
+      .finance-user-activity-detail span{font-size:10px;color:var(--mute);overflow-wrap:anywhere}
+      .finance-user-activity-row time{font-size:10px;color:var(--mute);text-align:right;white-space:nowrap}
       .finance-user-scope-note{margin:10px 0 0;color:var(--mute);font-size:10px;line-height:1.4}
       body[data-demo-role=user] #finance-workspace-container #kpis,
       body[data-demo-role=user] #finance-workspace-container .finance-recent,
@@ -237,8 +250,15 @@
     const metricSpecs=[['sales','Invoices created','Sales invoices recorded'],['purchase','Supplier bills','Bills recorded'],['edited','Invoices edited','Editing history not yet tracked'],['payments','Payments recorded','Customer receipts and supplier payments'],['documents','Documents uploaded','Supporting files attached to records']];
     const metricNodes={};
     metricSpecs.forEach(([key,label,note])=>{const card=document.createElement('div');card.className='finance-user-metric';const value=document.createElement('strong');value.textContent=key==='edited'?'—':'0';const title=document.createElement('span');title.textContent=label;const detail=document.createElement('small');detail.textContent=note;card.append(value,title,detail);metricGrid.append(card);metricNodes[key]=value});
-    const scopeNote=document.createElement('p');scopeNote.className='finance-user-scope-note';scopeNote.textContent='Demo workspace totals. Individual employee attribution is not available until real employee sign-in and audit tracking are implemented.';
-    monthly.append(monthlyHead,metricGrid,scopeNote);
+    const activitySection=document.createElement('section');activitySection.className='finance-user-recent-activity';
+    const activityHead=document.createElement('div');activityHead.className='finance-user-activity-head';
+    const activityHeading=document.createElement('div');const activityTitle=document.createElement('h3');activityTitle.textContent='Recent Activity';
+    const activitySub=document.createElement('p');activitySub.textContent='Who created, edited or uploaded invoices, and when';
+    activityHeading.append(activityTitle,activitySub);activityHead.append(activityHeading);
+    const activityList=document.createElement('div');activityList.className='finance-user-activity-list';activityList.setAttribute('aria-live','polite');
+    activitySection.append(activityHead,activityList);
+    const scopeNote=document.createElement('p');scopeNote.className='finance-user-scope-note';scopeNote.textContent='Activity is attributed to the signed-in demo email. This prototype login does not verify employee identity.';
+    monthly.append(monthlyHead,metricGrid,activitySection,scopeNote);
     overview.append(userToday,monthly);
     function localDayKey(value){const d=value instanceof Date?value:new Date(value);if(!Number.isFinite(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
     function syncUserActivity(){
@@ -252,6 +272,19 @@
       metricNodes.payments.textContent=String(monthRows.filter(item=>item.type==='received'||item.type==='paid').length);
       const uploaded=new Set(monthRows.filter(item=>item.attachmentId||item.attachmentName).map(item=>item.attachmentId||item.id||item.attachmentName));
       metricNodes.documents.textContent=String(uploaded.size);
+      activityList.replaceChildren();
+      const activityRows=Array.isArray(saved.invoiceActivity)?saved.invoiceActivity.slice().sort((a,b)=>new Date(b.at)-new Date(a.at)).slice(0,12):[];
+      if(!activityRows.length){const empty=document.createElement('div');empty.className='finance-recent-empty';empty.textContent='No invoice activity recorded yet.';activityList.append(empty)}
+      activityRows.forEach(event=>{
+        const row=document.createElement('div');row.className='finance-user-activity-row';
+        const marker=document.createElement('span');marker.className='finance-user-activity-marker '+(event.action==='uploaded'?'is-upload':event.action==='edited'?'is-edit':'is-created');marker.textContent=event.action==='uploaded'?'↑':event.action==='edited'?'✎':'＋';marker.setAttribute('aria-hidden','true');
+        const detail=document.createElement('div');detail.className='finance-user-activity-detail';
+        const title=document.createElement('strong');title.textContent=(event.action==='uploaded'?'Uploaded ':event.action==='edited'?'Edited ':'Created ')+(event.recordType==='purchase'?'supplier bill':'sales invoice');
+        const meta=document.createElement('span');meta.textContent=(event.actor||'Unknown user')+' · '+(event.party||'Customer not specified')+(event.reference?' · '+event.reference:'')+(event.fileName?' · '+event.fileName:'');
+        detail.append(title,meta);
+        const when=document.createElement('time');const date=new Date(event.at);when.dateTime=Number.isFinite(date.getTime())?date.toISOString():'';when.textContent=Number.isFinite(date.getTime())?date.toLocaleString(): 'Time unavailable';
+        row.append(marker,detail,when);activityList.append(row);
+      });
       todayBody.replaceChildren();
       if(!todayInvoices.length){const empty=document.createElement('div');empty.className='finance-recent-empty';empty.textContent='No sales invoices were recorded today.';todayBody.append(empty);return}
       const wrap=document.createElement('div');wrap.className='scroll';const table=document.createElement('table');
@@ -341,7 +374,7 @@
     });
     syncRecentTransactions();
     const txSource=byId('transaction-tab-content');
-    if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(()=>{syncRecentTransactions();syncUserActivity()}).observe(txSource,{childList:true,subtree:true});
+    window.addEventListener('aurex:invoice-activity-updated',syncUserActivity);if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(()=>{syncRecentTransactions();syncUserActivity()}).observe(txSource,{childList:true,subtree:true});
     if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
     const entryForm=byId('transaction-form'),txStatus=byId('tx-status'),txType=byId('tx-type');
     const txTypeLabel=txType?.closest('label');
