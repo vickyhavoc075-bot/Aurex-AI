@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { toMinorUnits } from './ledger-engine.js';
 
 function isValidIsoDate(value){
   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
@@ -82,11 +83,13 @@ export function saveBudgetTarget(db,input,companyId='demo-company') {
   if(!label) throw new Error('A target name is required.');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(periodStart)||!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)||periodEnd<periodStart) throw new Error('Enter a valid budget period.');
   if(!Number.isFinite(amount)||amount<=0||amount>1e12) throw new Error('Target amount must be a positive number.');
+  const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId)?.base_currency||'INR';
+  const targetMinor=toMinorUnits(amount,currency);
   const id=crypto.randomUUID();
   db.prepare(`INSERT INTO company_budgets(id,company_id,metric,label,target_minor,period_start,period_end)
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(company_id,metric,period_start,period_end) DO UPDATE SET
     label=excluded.label,target_minor=excluded.target_minor,updated_at=CURRENT_TIMESTAMP`)
-    .run(id,companyId,metric,label,Math.round(amount*100),periodStart,periodEnd);
+    .run(id,companyId,metric,label,targetMinor,periodStart,periodEnd);
   return db.prepare('SELECT * FROM company_budgets WHERE company_id=? AND metric=? AND period_start=? AND period_end=?')
     .get(companyId,metric,periodStart,periodEnd);
 }
