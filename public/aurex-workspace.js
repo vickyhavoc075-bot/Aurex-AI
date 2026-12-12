@@ -303,6 +303,7 @@
     .account-menu-item small{font-size:11px!important;line-height:1.4!important;white-space:normal!important}
     .account-menu-item:hover,.account-menu-item:focus-visible{background:color-mix(in srgb,var(--accent) 8%,var(--surface))!important;outline:none}
     .account-menu-item:disabled{opacity:.55!important;cursor:not-allowed!important}
+    .logout-menu-item[aria-disabled="true"]{opacity:.62!important;cursor:default!important;pointer-events:none!important}
     .account-menu-note{margin-top:8px!important;padding:10px!important;border:1px solid var(--line)!important;border-radius:10px!important;background:var(--bg)!important;font-size:11px!important;line-height:1.5!important}
     @media(max-width:560px){
       .aurex-menu-trigger{top:13px!important;left:12px!important;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important;font-size:17px!important}
