@@ -1045,7 +1045,7 @@ function renderCompany(){
  panel.querySelectorAll('[data-company-tab]').forEach(function(b){b.onclick=function(){activeCompanyTab=b.getAttribute('data-company-tab');renderCompany()}});
  var pf=$('company-profile-form');if(pf)pf.onsubmit=function(e){e.preventDefault();var fd=new FormData(pf);['name','contact','email','phone','website','industry','taxId','address'].forEach(function(k){p[k]=String(fd.get(k)||'').trim()});p.activity=p.activity||[];p.activity.push({text:'Company details updated',at:new Date().toLocaleString()});saveCompanyProfiles();$('company-save-status').textContent='Saved in this browser.';};
  var nf=$('company-notes-form');if(nf)nf.onsubmit=function(e){e.preventDefault();var fd=new FormData(nf);p.notes=String(fd.get('notes')||'');p.tasks=String(fd.get('tasks')||'');p.activity=p.activity||[];p.activity.push({text:'Company notes and follow-ups updated',at:new Date().toLocaleString()});saveCompanyProfiles();renderCompany()};
- if(activeCompanyTab==='documents'){loadCompanyDocuments();if(window.aurexCompanyDocsTimer)clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=setInterval(function(){if(activeCompany&&activeCompanyTab==='documents'&&!panel.hidden)loadCompanyDocuments()},5000)}else if(window.aurexCompanyDocsTimer){clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=null}
+ if(activeCompanyTab==='documents'){loadCompanyDocuments();if(window.aurexCompanyDocsTimer)clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=setInterval(function(){if(activeCompany&&activeCompanyTab==='documents'&&!panel.hidden)loadCompanyDocuments()},30000)}else if(window.aurexCompanyDocsTimer){clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=null}
 }
 function loadCompanyDocuments(){
  var categories=['registration','tax','contracts','sales-invoices','purchase-invoices','bank','transaction-files','purchase-orders','insurance','other'];
@@ -1646,7 +1646,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const payload={label:document.getElementById('budget-label').value,metric:document.getElementById('budget-metric').value,targetAmount:Number(document.getElementById('budget-amount').value),periodStart:document.getElementById('budget-start').value,periodEnd:document.getElementById('budget-end').value};
   const r=await fetch('/api/budgets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save target');budgetStatus.textContent='Company target saved. AUREX will monitor it continuously.';budgetForm.reset();await refreshBudgets();await refreshAutonomy();
  }catch(err){budgetStatus.textContent=err.message}finally{button.disabled=false}});
- refreshAutonomy();refreshBudgets();setInterval(refreshAutonomy,5000);
+ refreshAutonomy();refreshBudgets();setInterval(refreshAutonomy,30000);
 })();
 </script>
 <script>
