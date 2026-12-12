@@ -251,7 +251,7 @@ test('PDF report popup opens before asynchronous currency conversion', async () 
   const handler = html.slice(html.indexOf("$('report-download').addEventListener"), html.indexOf("$('report-full-pack').addEventListener"));
   assert.ok(handler.indexOf("window.open('','_blank')") >= 0);
   assert.ok(handler.indexOf("window.open('','_blank')") < handler.indexOf('await convertReportRowsForDisplay(data)'));
-  assert.match(handler, /win.document.open\\(\\)/);
+  assert.match(handler, /win.document.open\(\)/);
 });
 
 test('all frontend API paths have matching server route declarations', async () => {
