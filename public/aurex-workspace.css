@@ -918,7 +918,7 @@ body::before{
   min-height:36px!important;
   max-height:36px!important;
   flex:0 0 auto!important;
-  align-self:flex-start!important;
+  align-self:center!important;
   justify-self:start!important;
   box-sizing:border-box!important;
   padding:0 14px!important;
@@ -934,10 +934,13 @@ body::before{
 #document-reader .settings-grid>div,
 #transaction-center #transaction-form>div:last-child{
   display:flex!important;
+  align-self:stretch!important;
   align-items:center!important;
   justify-content:flex-start!important;
   min-width:0!important;
   max-width:100%!important;
+  box-sizing:border-box!important;
+  padding-top:24px!important;
 }
 @media(max-width:560px){
   #document-reader #ocr-read,
