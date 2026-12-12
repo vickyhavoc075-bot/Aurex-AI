@@ -1230,8 +1230,7 @@ if(reportNav&&reportsPanel){
   var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
   var win=window.open('','_blank');if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
   var filterLabel='Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');
-  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()}<\/script><script src="/aurex-workspace.js" defer></script>
-</body></html>');
+  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()<\/script></body></html>');
   win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
  });
  $('report-full-pack').addEventListener('click',function(){
@@ -1679,5 +1678,6 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  window.aurexRefreshFx();
 })();
 </script>
+<script src="/aurex-workspace.js" defer></script>
 </body>
 </html>
