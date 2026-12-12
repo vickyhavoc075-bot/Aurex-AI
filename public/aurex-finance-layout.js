@@ -19,7 +19,7 @@
       #autonomy-monitor-card h2{grid-column:2;grid-row:1;margin:0;font:600 15px/1.25 Georgia,serif;color:var(--ink)}
       #autonomy-monitor-card #autonomy-status{grid-column:2;grid-row:2;margin:3px 0 0;display:flex;align-items:center;gap:8px;font-size:11px;line-height:1.35;color:var(--mute)}
       #autonomy-monitor-card #autonomy-status:before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--health-color);box-shadow:0 0 0 4px color-mix(in srgb,var(--health-color) 12%,transparent)}
-      #autonomy-monitor-card #autonomy-insights{grid-column:2;margin:4px 0 0;padding:0;border:0;font-size:11px;line-height:1.35;color:var(--mute)}
+      #autonomy-monitor-card #autonomy-insights{grid-column:2;margin:4px 0 0;padding:0;border:0;border-radius:0;background:transparent;min-height:0;font-size:11px;line-height:1.35;color:var(--mute)}
       #autonomy-monitor-card #autonomy-insights:empty{display:none}
       #autonomy-monitor-card #autonomy-insights p{margin:0}
       @keyframes aurex-health-pulse{0%,100%{box-shadow:inset 0 0 0 7px color-mix(in srgb,var(--health-color) 5%,transparent),inset 0 0 0 14px color-mix(in srgb,var(--health-color) 8%,transparent),0 0 14px color-mix(in srgb,var(--health-color) 8%,transparent)}50%{box-shadow:inset 0 0 0 7px color-mix(in srgb,var(--health-color) 8%,transparent),inset 0 0 0 14px color-mix(in srgb,var(--health-color) 11%,transparent),0 0 22px color-mix(in srgb,var(--health-color) 14%,transparent)}}
@@ -94,7 +94,7 @@
       const status=byId('autonomy-status'),signals=byId('autonomy-insights');
       const syncHealthState=()=>{
         const source=((status?.textContent||'')+' '+(signals?.textContent||'')).toLowerCase();
-        const state=/\b(error|failed|offline|unavailable|critical)\b/.test(source)?'critical':/\b(warning|issue|mismatch|not configured|overdue|missing)\b/.test(source)?'attention':/\b(healthy|connected|active|running|operational)\b/.test(source)?'healthy':'checking';
+        const state=/\b(error|failed|critical)\b/.test(source)?'critical':/\b(warning|issue|mismatch|not configured|overdue|missing|needs attention|unavailable|offline)\b/.test(source)?'attention':/\b(healthy|connected|active|running|operational)\b/.test(source)?'healthy':'checking';
         monitor.dataset.healthState=state;
         monitor.dataset.healthLabel=state==='critical'?'CRITICAL':state==='attention'?'NEEDS ATTENTION':state==='healthy'?'HEALTHY':'CHECKING';
         monitor.style.setProperty('--health-color',state==='critical'?'#c65b55':state==='attention'?'#c18a36':state==='healthy'?'#438b68':'#8b9690');
