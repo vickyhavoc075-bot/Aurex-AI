@@ -1026,7 +1026,8 @@ body::before{
 .app-header,.header-actions,.account-menu{overflow:visible!important}
 .app-header{isolation:isolate}.header-actions{z-index:75!important}.account-menu{z-index:90!important}
 .account-dropdown:not(.is-open){display:none!important}
-.account-dropdown.is-open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:fixed!important;z-index:100000!important;overflow-y:auto!important;overscroll-behavior:contain!important}
+body>.account-dropdown.is-open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:fixed!important;z-index:2147483000!important;overflow-y:auto!important;overscroll-behavior:contain!important}
+.account-dropdown.is-open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:fixed!important;z-index:2147483000!important;overflow-y:auto!important;overscroll-behavior:contain!important}
 
 
 /* Department selector: fluid, sequenced entrance reveal. */
