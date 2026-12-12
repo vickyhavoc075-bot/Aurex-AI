@@ -560,6 +560,7 @@ try{
     if(Array.isArray(savedState.pay))defaults.pay=savedState.pay;
     if(Array.isArray(savedState.log))defaults.log=savedState.log;
     if(Array.isArray(savedState.transactions))defaults.transactions=savedState.transactions;
+    if(Array.isArray(savedState.invoiceActivity))defaults.invoiceActivity=savedState.invoiceActivity;
     if(Array.isArray(savedState.advances))defaults.advances=savedState.advances;
     if(Array.isArray(savedState.capital))defaults.capital=savedState.capital;
     if(Array.isArray(savedState.recurringFlows))defaults.recurringFlows=savedState.recurringFlows;
@@ -567,6 +568,15 @@ try{
     (S.transactions||[]).forEach(function(t){if(!t.category)t.category=txCategory(t.type)});
   }
 }catch(e){/* Keep the fresh demo if saved browser data is unavailable or invalid. */}
+function recordInvoiceActivity(action,record){
+ if(!['created','edited','uploaded'].includes(action))return;
+ if(!Array.isArray(S.invoiceActivity))S.invoiceActivity=[];
+ var actor='Unknown user';try{actor=sessionStorage.getItem('aurex-demo-user-email')||actor}catch(e){}
+ S.invoiceActivity.push({id:'invoice-activity-'+Date.now()+'-'+Math.random().toString(16).slice(2),action:action,recordType:record&&record.type==='purchase'?'purchase':'sales',party:record&&record.party||'',reference:record&&record.reference||'',fileName:record&&record.fileName||'',actor:actor,at:new Date().toISOString(),transactionId:record&&record.id||''});
+ if(S.invoiceActivity.length>300)S.invoiceActivity=S.invoiceActivity.slice(-300);
+ persistDemoState();window.dispatchEvent(new Event('aurex:invoice-activity-updated'));
+}
+window.aurexRecordInvoiceEdit=function(record){recordInvoiceActivity('edited',record||{})};
 function persistDemoState(){
   try{localStorage.setItem(DEMO_STATE_KEY,JSON.stringify(S))}
   catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
@@ -835,7 +845,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
    S.cash=Math.round((S.cash-(type==='paid'?entry.amount-entry.tdsAmount:type==='gst-paid'?entry.amount-entry.gstCreditUsed:entry.amount))*100)/100;
   }
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
-  S.transactions=S.transactions||[];if(type==='refund-out'&&originalSalesInvoice){originalSalesInvoice.refundedAmount=Number(originalSalesInvoice.refundedAmount||0)+entry.amount;originalSalesInvoice.refundedTaxAmount=Number(originalSalesInvoice.refundedTaxAmount||0)+entry.taxAmount;originalSalesInvoice.status=originalSalesInvoice.refundedAmount+0.005>=Number(originalSalesInvoice.amount||0)&&Number(originalSalesInvoice.settledAmount||0)+0.005>=Number(originalSalesInvoice.amount||0)?'refunded':'partially-refunded';entry.refundsTransactionId=originalSalesInvoice.id;}if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);if((type==='sales'||type==='purchase')&&window.aurexPendingCompanyExtraction){var companyKey=ensureInvoiceCompany(party,window.aurexPendingCompanyExtraction,type);entry.companyName=companyKey;entry.documentType=window.aurexPendingCompanyExtraction.document_type||'';entry.extractedDocumentNumber=window.aurexPendingCompanyExtraction.document_number||'';window.aurexPendingCompanyExtraction=null;window.aurexPendingInvoiceFileName='';}else if(type==='sales'||type==='purchase'){var companyKey=ensureInvoiceCompany(party,null,type);entry.companyName=companyKey;}S.log.push(entry.description+': '+party+' · '+money(entry.amount));
+  S.transactions=S.transactions||[];if(type==='refund-out'&&originalSalesInvoice){originalSalesInvoice.refundedAmount=Number(originalSalesInvoice.refundedAmount||0)+entry.amount;originalSalesInvoice.refundedTaxAmount=Number(originalSalesInvoice.refundedTaxAmount||0)+entry.taxAmount;originalSalesInvoice.status=originalSalesInvoice.refundedAmount+0.005>=Number(originalSalesInvoice.amount||0)&&Number(originalSalesInvoice.settledAmount||0)+0.005>=Number(originalSalesInvoice.amount||0)?'refunded':'partially-refunded';entry.refundsTransactionId=originalSalesInvoice.id;}if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);if(type==='sales'||type==='purchase')recordInvoiceActivity('created',entry);if((type==='sales'||type==='purchase')&&window.aurexPendingCompanyExtraction){var companyKey=ensureInvoiceCompany(party,window.aurexPendingCompanyExtraction,type);entry.companyName=companyKey;entry.documentType=window.aurexPendingCompanyExtraction.document_type||'';entry.extractedDocumentNumber=window.aurexPendingCompanyExtraction.document_number||'';window.aurexPendingCompanyExtraction=null;window.aurexPendingInvoiceFileName='';}else if(type==='sales'||type==='purchase'){var companyKey=ensureInvoiceCompany(party,null,type);entry.companyName=companyKey;}S.log.push(entry.description+': '+party+' · '+money(entry.amount));
   persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-tax').value='0';$('tx-tds').value='0';$('tx-tds-section').value='';$('tx-gst-credit').value='0';$('tx-gst-type').value='general';$('tx-loan-interest').value='0';$('tx-cash-account').value='1000';$('tx-reference').value='';$('tx-file').value='';
  }).catch(function(){$('tx-status').textContent='The document could not be saved. No transaction or financial figures were changed. Please try again.'}).finally(function(){window.aurexTransactionSubmissionInProgress=false;if(submitButton)submitButton.disabled=false});
 }
@@ -1035,7 +1045,7 @@ function addCompanyDoc(name,file,category){
   var dataBase64=String(reader.result).split(',')[1]||'';
   var mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[(file.name.split('.').pop()||'').toLowerCase()])||'application/octet-stream';
   var response=await fetch('/api/company-documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientName:name,category:category||'other',fileName:file.name,mimeType:mime,dataBase64:dataBase64})});
-  var data=await response.json();if(!response.ok)throw new Error(data.error||'Document upload failed.');resolve(data.documentId);
+  var data=await response.json();if(!response.ok)throw new Error(data.error||'Document upload failed.');if(category==='sales-invoices'||category==='purchase-invoices')recordInvoiceActivity('uploaded',{type:category==='purchase-invoices'?'purchase':'sales',party:name,fileName:file.name});resolve(data.documentId);
  }catch(error){reject(error)}};reader.onerror=function(){reject(new Error('Could not read the selected file.'))};reader.readAsDataURL(file)});
 }
 function deleteCompanyDoc(id){return fetch('/api/company-documents/'+encodeURIComponent(id),{method:'DELETE'}).then(async function(r){var d=await r.json();if(!r.ok)throw new Error(d.error||'Could not delete document.');return d})}
@@ -1433,7 +1443,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     if(!email.checkValidity()){email.value='demo@aurex.com'}
     if(!password.value.trim())password.value='AurexDemo2026!';
     applyAccessType(picker.value);
-    try{sessionStorage.setItem('aurex-demo-employee-entry','1')}catch(e){}
+    try{sessionStorage.setItem('aurex-demo-user-email',email.value.trim()||'demo@aurex.com');sessionStorage.setItem('aurex-demo-employee-entry','1')}catch(e){}
     document.body.classList.remove('demo-locked');
     gate.hidden=true;
   });
