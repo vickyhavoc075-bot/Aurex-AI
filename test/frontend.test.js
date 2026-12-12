@@ -263,3 +263,16 @@ test('AUREX workspace uses a vibrant accessible accent palette across KPIs, insi
   assert.match(html, /Cash inflow/);
   assert.match(html, /Cash outflow/);
 });
+
+test('AUREX navigation opens as a smooth top-left drawer and workspace uses a wider canvas', async () => {
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(workspaceJs, /aurex-menu-trigger/);
+  assert.match(workspaceJs, /aurex-drawer-close/);
+  assert.match(workspaceJs, /aurex-drawer-backdrop/);
+  assert.match(workspaceJs, /translateX\(-105%\)/);
+  assert.match(workspaceJs, /cubic-bezier\(\.22,\.78,\.24,1\)/);
+  assert.match(workspaceJs, /max-width:1680px/);
+  assert.match(workspaceJs, /aria-expanded/);
+  assert.match(workspaceJs, /event\.key==='Escape'/);
+  assert.doesNotThrow(() => new Function(workspaceJs));
+});
