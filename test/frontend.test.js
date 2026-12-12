@@ -193,3 +193,12 @@ test('workspace navigation points to visible destinations and the globe is layer
   assert.match(workspaceCss, /safe-area-inset-bottom/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
+
+test('workspace dialogs expose visible close controls and avoid hidden focus targets', async () => {
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(html, /id="department-close"/);
+  assert.match(html, /id="command-close"/);
+  assert.match(workspaceJs, /department-close/);
+  assert.match(workspaceJs, /command-close/);
+  assert.match(workspaceJs, /!lastFocus\.closest\('\[hidden\]'\)/);
+});
