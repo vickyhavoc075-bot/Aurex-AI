@@ -7,7 +7,7 @@ The preview server uses HTTP Basic Authentication as a temporary prototype gate.
 - `AUREX_ACCESS_USERNAME`: a private username.
 - `AUREX_ACCESS_PASSWORD`: a unique random password with at least 24 characters.
 
-If either value is missing, or the password is shorter than 24 characters, the server fails closed and returns HTTP 503. Do not put real credentials in Git, source code, screenshots, chat messages, or the `.env.example` file. Use the hosting provider's private environment-variable settings.
+In production, if either value is missing, or the password is shorter than 24 characters, the server refuses to start. Development and automated tests may run without the shared gate; partial credentials are always rejected. Do not put real credentials in Git, source code, screenshots, chat messages, or the `.env.example` file. Use the hosting provider's private environment-variable settings.
 
 Render should serve the site over HTTPS. Production-mode requests arriving without HTTPS are redirected before authentication. Browsers will show a native username/password prompt. To sign out, close the browser session and clear saved credentials for the site; HTTP Basic Authentication does not provide a polished application logout flow.
 
