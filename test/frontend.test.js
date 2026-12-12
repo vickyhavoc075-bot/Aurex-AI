@@ -251,3 +251,15 @@ test('background monitoring UI does not poll and repaint every five seconds', ()
   assert.match(html, /setInterval\(function\(\)\{if\(activeCompany&&activeCompanyTab==='documents'&&!panel\.hidden\)loadCompanyDocuments\(\)\},30000\)/);
   assert.doesNotMatch(html, /setInterval\(refreshAutonomy,5000\)/);
 });
+
+
+test('AUREX workspace uses a vibrant accessible accent palette across KPIs, insights, tabs and charts', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(workspaceCss, /--aurex-cyan:#0891b2/);
+  assert.match(workspaceCss, /--aurex-violet:#7956d8/);
+  assert.match(workspaceCss, /\.kpi:nth-child\(4\)/);
+  assert.match(workspaceCss, /\.company-tabs button\.active/);
+  assert.match(html, /aurex-cash-gradient/);
+  assert.match(html, /Cash inflow/);
+  assert.match(html, /Cash outflow/);
+});
