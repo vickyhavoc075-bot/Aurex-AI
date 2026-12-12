@@ -88,3 +88,14 @@ test('receivables and payables limits measure outstanding balances at the period
  assert.match(insights.find(x=>x.title==='Payables cap needs attention')?.detail||'',/600\.00/);
  db.close();
 });
+
+
+test('company targets use the accounting currency minor-unit precision',()=>{
+ const db=fixture();
+ db.prepare("INSERT INTO companies VALUES('jpy-company','JPY Co','JPY')").run();
+ const target=saveBudgetTarget(db,{metric:'cash_minimum',label:'JPY reserve',targetAmount:25000,periodStart:'2026-01-01',periodEnd:'2026-12-31'},'jpy-company');
+ assert.equal(target.target_minor,25000);
+ db.prepare("INSERT INTO companies VALUES('kwd-company','KWD Co','KWD')").run();
+ const kwd=saveBudgetTarget(db,{metric:'cash_minimum',label:'KWD reserve',targetAmount:12.345,periodStart:'2026-01-01',periodEnd:'2026-12-31'},'kwd-company');
+ assert.equal(kwd.target_minor,12345);db.close();
+});
