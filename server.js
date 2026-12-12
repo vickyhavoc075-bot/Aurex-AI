@@ -983,11 +983,7 @@ app.get('/api/fx/rate',async(req,res)=>{
     res.status(503).json({rateAvailable:false,error:'A reliable exchange rate is unavailable. Amounts must remain in the accounting base currency.',detail:String(error?.message||error).slice(0,180)});
   }
 });
-app.get('/api/autonomy/status',(_req,res)=>{
-  const runtime=db.prepare('SELECT * FROM autonomy_runtime WHERE company_id=?').get('demo-company')||null;
-  const queued=db.prepare("SELECT COUNT(*) AS count FROM company_documents WHERE company_id=? AND extraction_status IN ('queued','processing')").get('demo-company').count;
-  res.json({worker:'server-side',intervalMs:1000,runtime,queuedDocuments:queued});
-});
+app.get('/api/autonomy/status',(_req,res)=>res.json({worker:'server-side'}));
 app.get('/api/autonomy/insights',(_req,res)=>res.json({insights:listAutonomyInsights(db,'demo-company')}));
 app.get('/api/budgets',(_req,res)=>{
   const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company')?.base_currency||'INR';
