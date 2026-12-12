@@ -1237,18 +1237,30 @@ if(reportNav&&reportsPanel){
  refreshReportCompanies();
  ['report-type','report-company','report-from','report-to'].forEach(function(id){$(id).addEventListener('change',renderReportPreview)});
  $('report-download').addEventListener('click',async function(){
-  var data=reportRows($('report-type').value),format=$('report-format').value;
-   if(data.error){$('report-status').textContent=data.error;renderReportPreview();return}
-  data=await convertReportRowsForDisplay(data);
-  if(format==='json'){reportDownload(data.title,JSON.stringify(data,null,2),'application/json','json');$('report-status').textContent=data.rows.length+' record(s) exported as JSON.';return}
-  if(format==='csv'){reportDownload(data.title,reportCsv(data.rows,data.filters),'text/csv;charset=utf-8','csv');$('report-status').textContent=data.rows.length+' record(s) exported as CSV.';return}
-  var rows=data.rows,keys=rows.length?Object.keys(rows[0]):[];
-  var body=rows.map(function(row){return'<tr>'+keys.map(function(k){return'<td>'+escHTML(row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]))+'</td>'}).join('')+'</tr>'}).join('');
-  var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
-  var win=window.open('','_blank');if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
-  var filterLabel='Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');
-  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print();};</scr'+'ipt></body></html>');
-  win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
+  var data=reportRows($('report-type').value),format=$('report-format').value,win=null;
+  if(data.error){$('report-status').textContent=data.error;renderReportPreview();return}
+  // Open the PDF window synchronously within the click gesture before any awaited FX lookup.
+  if(format==='pdf'){
+   win=window.open('','_blank');
+   if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
+   win.document.write('<!doctype html><html><body style="font:14px system-ui;padding:32px">Preparing your AUREX report…</body></html>');
+   win.document.close();
+  }
+  try{
+   data=await convertReportRowsForDisplay(data);
+   if(format==='json'){reportDownload(data.title,JSON.stringify(data,null,2),'application/json','json');$('report-status').textContent=data.rows.length+' record(s) exported as JSON.';return}
+   if(format==='csv'){reportDownload(data.title,reportCsv(data.rows,data.filters),'text/csv;charset=utf-8','csv');$('report-status').textContent=data.rows.length+' record(s) exported as CSV.';return}
+   var rows=data.rows,keys=rows.length?Object.keys(rows[0]):[];
+   var body=rows.map(function(row){return'<tr>'+keys.map(function(k){return'<td>'+escHTML(row[k]==null?'':typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]))+'</td>'}).join('')+'</tr>'}).join('');
+   var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
+   var filterLabel='Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');
+   win.document.open();
+   win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print();};</scr'+'ipt></body></html>');
+   win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
+  }catch(error){
+   if(win&&!win.closed)win.close();
+   $('report-status').textContent='Report export failed: '+error.message;
+  }
  });
  $('report-full-pack').addEventListener('click',function(){
   var selectedReport=reportRows($('report-type').value);if(selectedReport.error){$('report-status').textContent=selectedReport.error;renderReportPreview();return}
