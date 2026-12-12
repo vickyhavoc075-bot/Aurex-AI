@@ -89,21 +89,23 @@ export function listBudgetTargets(db,companyId='demo-company') {
 }
 function actualFor(db,companyId,metric,start,end) {
   const map={
-    revenue_target:["a.account_type='income'",'l.credit_minor-l.debit_minor',true],
-    expense_limit:["a.account_type='expense'",'l.debit_minor-l.credit_minor',true],
-    cash_minimum:["a.code IN (\'1000\',\'1010\',\'1020\')",'l.debit_minor-l.credit_minor',false],
-    receivables_limit:["a.code='1100'",'l.debit_minor-l.credit_minor',true],
-    payables_limit:["a.code='2000'",'l.credit_minor-l.debit_minor',true],
-    gross_profit_target:["a.code IN ('4000','4050','5000')",'l.credit_minor-l.debit_minor',true],
-    inventory_limit:["a.code='1200'",'l.debit_minor-l.credit_minor',false],
-    debt_limit:["a.code='2300'",'l.credit_minor-l.debit_minor',false],
-    tax_liability_limit:["a.code IN ('2100','2110','2120','2130','2140','2150')",'l.credit_minor-l.debit_minor',false]
+    revenue_target:["a.account_type='income'",'l.credit_minor-l.debit_minor','period'],
+    expense_limit:["a.account_type='expense'",'l.debit_minor-l.credit_minor','period'],
+    cash_minimum:["a.code IN (\\'1000\\',\\'1010\\',\\'1020\\')",'l.debit_minor-l.credit_minor','all'],
+    receivables_limit:["a.code='1100'",'l.debit_minor-l.credit_minor','asOf'],
+    payables_limit:["a.code='2000'",'l.credit_minor-l.debit_minor','asOf'],
+    gross_profit_target:["a.code IN ('4000','4050','5000')",'l.credit_minor-l.debit_minor','period'],
+    inventory_limit:["a.code='1200'",'l.debit_minor-l.credit_minor','all'],
+    debt_limit:["a.code='2300'",'l.credit_minor-l.debit_minor','all'],
+    tax_liability_limit:["a.code IN ('2100','2110','2120','2130','2140','2150')",'l.credit_minor-l.debit_minor','all']
   }[metric];
+  const dateFilter=map[2]==='period'?' AND j.entry_date BETWEEN ? AND ?':map[2]==='asOf'?' AND j.entry_date<=?':'';
   const sql=`SELECT COALESCE(SUM(${map[1]}),0) AS total FROM journal_lines l
     JOIN journal_entries j ON j.id=l.journal_entry_id AND j.company_id=l.company_id
     JOIN ledger_accounts a ON a.company_id=l.company_id AND a.code=l.account_code
-    WHERE l.company_id=? AND ${map[0]}${map[2]?' AND j.entry_date BETWEEN ? AND ?':''}`;
-  const row=map[2]?db.prepare(sql).get(companyId,start,end):db.prepare(sql).get(companyId);
+    WHERE l.company_id=? AND ${map[0]}${dateFilter}`;
+  const statement=db.prepare(sql);
+  const row=map[2]==='period'?statement.get(companyId,start,end):map[2]==='asOf'?statement.get(companyId,end):statement.get(companyId);
   return Number(row?.total||0);
 }
 function putInsight(db,companyId,item,now) {
