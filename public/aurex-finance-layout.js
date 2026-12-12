@@ -27,7 +27,11 @@
       .finance-quick-actions button span:first-child{color:var(--accent);font-size:15px}.finance-view-panel #kpis{margin-bottom:14px}
       .finance-overview-insight{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--accent) 5%,var(--surface));color:var(--ink)}
       .finance-overview-insight-mark{flex:0 0 auto;color:var(--accent);font-size:17px;line-height:1.2}.finance-overview-insight-copy{min-width:0;font-size:13px;line-height:1.45}.finance-overview-insight-copy strong{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:3px}.finance-overview-insight-copy p{margin:0;color:var(--ink)}
-      #finance-panel-overview #aurex-ai{margin-bottom:14px}#finance-panel-overview #ai-thread{max-height:112px!important;margin:9px 0!important}#finance-panel-overview #aurex-ai>div:first-child .tag{font-size:10px}
+      .finance-overview-ask{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface);box-shadow:0 3px 14px rgba(15,45,30,.035)}
+      .finance-overview-ask-copy{min-width:0;flex:1}.finance-overview-ask-copy strong{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}.finance-overview-ask-copy span{display:block;color:var(--mute);font-size:11px;line-height:1.4}
+      .finance-overview-ask form{display:flex;gap:7px;align-items:center;flex:1.25;min-width:0}.finance-overview-ask input{width:100%;min-width:0;height:38px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px}
+      .finance-overview-ask button{height:38px;flex:0 0 auto;padding:0 13px;border:0;border-radius:8px;background:var(--accent);color:white;font:650 12px inherit;font-family:inherit;cursor:pointer}
+      @media(max-width:560px){.finance-overview-ask{align-items:stretch;flex-direction:column;gap:8px}.finance-overview-ask form{width:100%;flex:1}.finance-overview-ask button{padding:0 11px}}
       .finance-view-panel .chart-card{margin-bottom:14px}.finance-view-panel #document-reader,.finance-view-panel #transaction-center,.finance-view-panel #ledger-panel{margin-top:0}
       @media(max-width:560px){#finance-workspace-tabs{margin-left:-10px;margin-right:-10px;padding:9px 10px}.finance-view-intro h2{font-size:18px}.finance-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.finance-quick-actions button{justify-content:flex-start;min-height:42px;padding:9px}}
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
@@ -65,7 +69,25 @@
     syncOverviewInsight();
     const insightSource=byId('ins');
     if(insightSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncOverviewInsight).observe(insightSource,{childList:true,subtree:true,characterData:true});
-    if(ai)overview.append(ai);
+    const compactAsk=document.createElement('section');compactAsk.className='finance-overview-ask';
+    const askCopy=document.createElement('div');askCopy.className='finance-overview-ask-copy';
+    const askHeading=document.createElement('strong');askHeading.textContent='Ask AUREX';
+    const askSub=document.createElement('span');askSub.textContent='Get an explanation or explore what needs attention.';
+    askCopy.append(askHeading,askSub);
+    const compactForm=document.createElement('form');compactForm.setAttribute('aria-label','Ask AUREX from overview');
+    const compactInput=document.createElement('input');compactInput.type='text';compactInput.required=true;compactInput.maxLength=1500;compactInput.placeholder='Ask about cash, risk or performance…';compactInput.setAttribute('aria-label','Your question for AUREX');
+    const compactButton=document.createElement('button');compactButton.type='submit';compactButton.textContent='Ask';
+    compactForm.append(compactInput,compactButton);compactAsk.append(askCopy,compactForm);overview.append(compactAsk);
+    compactForm.addEventListener('submit',event=>{
+      event.preventDefault();
+      const actualInput=byId('ai-question'),actualForm=byId('ai-form');
+      if(!actualInput||!actualForm)return;
+      actualInput.value=compactInput.value.trim();
+      if(!actualInput.value)return;
+      selectTab('intelligence');
+      actualForm.requestSubmit();
+      compactInput.value='';
+    });
     overview.append(kpis);overview.append(chartCard);
     if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
     panelMap.invoices.append(intro('Invoices & transactions','Create, record and review the financial activity that updates your accounts.'),transactions);
@@ -74,7 +96,7 @@
     panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
     if(receivables)panelMap['working-capital'].append(receivables);
     panelMap.intelligence.append(intro('AUREX Intelligence','Understand the signals behind your financial position and ask questions about your records.'));
-    if(insightsCard)panelMap.intelligence.append(insightsCard);
+    if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);if(monitor)panelMap.activity.append(monitor);
     const assistantLauncher=document.createElement('button');
     assistantLauncher.type='button';
@@ -95,7 +117,7 @@
     document.head.append(launcherStyle);
     assistantLauncher.addEventListener('click',()=>{
       selectTab('overview');
-      window.setTimeout(()=>byId('ai-question')?.focus({preventScroll:true}),360);
+      window.setTimeout(()=>compactInput.focus({preventScroll:true}),360);
     });
     function selectTab(key,options){
       if(!panelMap[key])return;
