@@ -227,3 +227,11 @@ button,.btn,.sidebar-nav button,.sidebar-bottom button,.department-tile,.dialog-
   transition:background-color .14s ease,border-color .14s ease,color .14s ease,box-shadow .14s ease!important;
 }
 button:hover,.btn:hover,.department-tile:hover,.card:hover,.kpi:hover{transform:none!important}
+
+/* Keep native page scrolling lightweight on desktop and touch devices. */
+html,body{background-attachment:scroll!important;overscroll-behavior-y:auto}
+body{background-image:none!important}
+.kpi,.card,.chart-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important}
+.chart-card{box-shadow:0 3px 12px rgba(23,50,34,.045)!important}
+.scroll,.company-tabs,.department-dialog,.command-dialog{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+main{transform:none!important;will-change:auto!important}
