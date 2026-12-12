@@ -1022,12 +1022,13 @@ body::before{
 .dept-top>small{color:#72877a!important}.dept-arrow{color:#07885a!important}.department-tile strong{color:#173b29!important}.department-tile .dept-description{color:#667b6e!important}.dept-status{color:#73877a!important}.dept-status.live{color:#087b51!important}
 .constellation-footer{border-top-color:#dce9df!important;color:#718477!important}.department-workspace-preview{background:#f7faf7!important}
 @media(max-width:640px){.constellation-dialog{padding:15px 16px!important}.constellation-copy h2{color:#173b29!important}}
-/* Keep the account menu above dashboard content and explicitly toggle its panel. */
-.app-header,.header-actions,.account-menu{overflow:visible!important}
-.app-header{isolation:isolate}.header-actions{z-index:75!important}.account-menu{z-index:90!important}
-.account-dropdown:not(.is-open){display:none!important}
-body>.account-dropdown.is-open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:fixed!important;z-index:2147483000!important;overflow-y:auto!important;overscroll-behavior:contain!important}
-.account-dropdown.is-open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;position:fixed!important;z-index:2147483000!important;overflow-y:auto!important;overscroll-behavior:contain!important}
+/* Account menu: keep the panel anchored to its trigger and above workspace content. */
+.app-header{position:relative!important;z-index:1000!important;overflow:visible!important}
+.header-actions,.account-menu{position:relative;z-index:1001!important;overflow:visible!important}
+.account-menu{isolation:isolate}
+.account-dropdown{position:absolute!important;top:calc(100% + 8px)!important;right:0!important;left:auto!important;width:min(290px,calc(100vw - 24px))!important;max-height:min(70vh,520px);overflow-y:auto;z-index:1002!important}
+.account-dropdown[hidden]{display:none!important}
+.account-dropdown:not([hidden]){display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}
 
 
 /* Department selector: fluid, sequenced entrance reveal. */
