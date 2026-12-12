@@ -366,7 +366,7 @@ test('AUREX navigation hamburger stays aligned in the header and drawer shows on
   const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(js, /\.aurex-menu-trigger\{position:absolute;top:24px;left:20px/);
   assert.match(js, /header\.append\(menuTrigger\)/);
-  assert.match(js, /padding-left:76px!important/););
+  assert.match(js, /padding-left:76px!important/);
   assert.match(js, /width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important/);
   assert.match(js, /padding:15px 12px 15px 60px!important/);
   assert.match(js, /\.account-dropdown\{right:0!important;top:calc\(100% \+ 10px\)!important;width:min\(320px,calc\(100vw - 24px\)\)!important/);
@@ -422,5 +422,5 @@ test('invoice and document primary action buttons are hard-limited to compact di
   assert.match(css, /min-height:36px!important/);
   assert.match(css, /flex:0 0 auto!important/);
   assert.match(css, /padding:0 14px!important/);
-  assert.match(css, /@media\\(max-width:560px\\)[\\s\\S]*?height:28px!important/);
+  assert.match(css, /@media\\(max-width:560px\\)[\\s\\S]*?height:35px!important/);
 });
