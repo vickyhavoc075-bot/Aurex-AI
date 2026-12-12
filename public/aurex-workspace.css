@@ -1025,8 +1025,8 @@ body::before{
 /* Keep the account menu above dashboard content and explicitly toggle its panel. */
 .app-header,.header-actions,.account-menu{overflow:visible!important}
 .app-header{isolation:isolate}.header-actions{z-index:75!important}.account-menu{z-index:90!important}
-.account-menu:not([open])>.account-dropdown{display:none!important}
-.account-menu[open]>.account-dropdown{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}
+.account-menu:not(.is-open)>.account-dropdown{display:none!important}
+.account-menu.is-open>.account-dropdown{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}
 .account-dropdown{position:absolute!important;z-index:100!important}
 
 
