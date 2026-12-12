@@ -86,8 +86,8 @@
     const overview=panelMap.overview;overview.append(intro('Financial health at a glance',''));
     overview.append(kpis);
     const quick=document.createElement('div');quick.className='finance-quick-actions';quick.setAttribute('aria-label','Quick actions');
-    [['＋','New invoice','invoices'],['↥','Review documents','documents'],['⇄','Add transaction','banking'],['▤','Match bank','banking']].forEach(([symbol,label,target])=>{
-      const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>selectTab(target));quick.append(button);
+    [['＋','New invoice','invoices'],['↥','Review documents','documents'],['⇄','Add transaction','banking'],['▤','Match bank','banking','ledger-bank-form']].forEach(([symbol,label,target,focusId])=>{
+      const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>{selectTab(target);if(focusId)window.setTimeout(()=>byId(focusId)?.scrollIntoView({behavior:'smooth',block:'start'}),100);});quick.append(button);
     });
     if(monitor){const monitorTitle=monitor.querySelector('h2');if(monitorTitle)monitorTitle.textContent='Business health';}
     if(monitor){
