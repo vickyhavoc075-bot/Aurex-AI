@@ -6,6 +6,8 @@ import OpenAI from 'openai';
 import { cleanSnapshot, calculateSnapshot } from './finance-engine.js';
 import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal, toMinorUnits } from './ledger-engine.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from './fixed-asset-engine.js';
+import { ensureAutonomySchema, saveBudgetTarget, listBudgetTargets, listAutonomyInsights, startAutonomyMonitor } from './autonomy-engine.js';
+import { startDocumentWorker } from './document-worker.js';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -200,6 +202,8 @@ for (const account of DEFAULT_CHART_OF_ACCOUNTS) {
   seedLedgerAccount.run('demo-company',account.code,account.name,account.type,account.normalBalance);
 }
 
+ensureAutonomySchema(db);
+
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
 
@@ -274,6 +278,10 @@ app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:fals
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
+const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
+const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
+process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop()});
+process.once('SIGINT',()=>{autonomyMonitor.stop();documentWorker.stop()});
 
 const supportLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
 const supportMailerReady = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
@@ -878,6 +886,91 @@ app.get('/api/health', (_req,res) => res.json({
   database:'connected',
   product:'AUREX Finance Intelligence'
 }));
+
+app.get('/api/autonomy/status',(_req,res)=>{
+  const runtime=db.prepare('SELECT * FROM autonomy_runtime WHERE company_id=?').get('demo-company')||null;
+  const queued=db.prepare("SELECT COUNT(*) AS count FROM company_documents WHERE company_id=? AND extraction_status IN ('queued','processing')").get('demo-company').count;
+  res.json({worker:'server-side',intervalMs:1000,runtime,queuedDocuments:queued,
+    persistentDatabasePathConfigured:Boolean(process.env.DB_PATH),
+    note:'Monitoring runs in this server process. Hosting must keep the service awake and provide persistent storage.'});
+});
+app.get('/api/autonomy/insights',(_req,res)=>res.json({insights:listAutonomyInsights(db,'demo-company')}));
+app.get('/api/budgets',(_req,res)=>{
+  const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company')?.base_currency||'INR';
+  res.json({currency,targets:listBudgetTargets(db,'demo-company')});
+});
+app.post('/api/budgets',(req,res)=>{
+  try{
+    const target=saveBudgetTarget(db,req.body||{},'demo-company');
+    res.status(201).json({target});
+  }catch(error){res.status(400).json({error:error.message||'Budget target could not be saved.'})}
+});
+
+function requireDurableDocumentStorage(_req,res,next){
+  if(!accessGateEnabled)return res.status(503).json({error:'Server-side client documents are disabled until AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured.'});
+  if(!process.env.DB_PATH)return res.status(503).json({error:'Server-side client documents are disabled until DB_PATH points to persistent storage.'});
+  next();
+}
+const documentUploadLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+app.get('/api/company-documents',requireDurableDocumentStorage,(req,res)=>{
+  const clientName=String(req.query.clientName||'').trim().slice(0,120);
+  if(!clientName)return res.status(400).json({error:'A client name is required.'});
+  const rows=db.prepare(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
+    extraction_json,extraction_error,created_at,updated_at FROM company_documents
+    WHERE company_id=? AND client_name=? ORDER BY created_at DESC`).all('demo-company',clientName);
+  res.json({documents:rows.map(row=>({...row,extracted:row.extraction_json?JSON.parse(row.extraction_json):null,extraction_json:undefined}))});
+});
+app.post('/api/company-documents',documentUploadLimiter,requireDurableDocumentStorage,(req,res)=>{
+  try{
+    const clientName=String(req.body?.clientName||'').trim().slice(0,120);
+    const category=String(req.body?.category||'other').trim().slice(0,60);
+    const fileName=String(req.body?.fileName||'').trim().slice(0,180);
+    const mimeType=String(req.body?.mimeType||'application/octet-stream').toLowerCase().slice(0,120);
+    const encoded=req.body?.dataBase64;
+    if(!clientName||!fileName)return res.status(400).json({error:'Client and file names are required.'});
+    if(typeof encoded!=='string'||!encoded||encoded.length>21*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
+    const bytes=Buffer.from(encoded,'base64');
+    if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'File must be 15 MB or smaller.'});
+    const supported=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
+    const signatures={
+      'application/pdf':bytes.subarray(0,5).toString('ascii')==='%PDF-',
+      'image/jpeg':bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,
+      'image/png':bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+      'image/webp':bytes.length>=12&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP'
+    };
+    if(supported.has(mimeType)&&!signatures[mimeType])return res.status(415).json({error:'The file content does not match its declared format.'});
+    const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+    const existing=db.prepare('SELECT id,extraction_status FROM company_documents WHERE company_id=? AND client_name=? AND sha256=?').get('demo-company',clientName,hash);
+    if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
+    const id=crypto.randomUUID(),status=supported.has(mimeType)?'queued':'unsupported';
+    db.prepare(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,file_data,extraction_status)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id,'demo-company',clientName,category,fileName,mimeType,bytes.length,hash,bytes,status);
+    res.status(201).json({documentId:id,extractionStatus:status,stored:true});
+  }catch(error){console.error('AUREX company document upload failed:',error?.message||error);res.status(500).json({error:'The document could not be stored.'})}
+});
+app.get('/api/company-documents/:id/download',requireDurableDocumentStorage,(req,res)=>{
+  const row=db.prepare('SELECT file_name,mime_type,file_data FROM company_documents WHERE id=? AND company_id=?').get(req.params.id,'demo-company');
+  if(!row)return res.status(404).json({error:'Document not found.'});
+  res.setHeader('Content-Type',row.mime_type||'application/octet-stream');
+  res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\\\r\n]/g,'_')+'"');
+  res.send(row.file_data);
+});
+app.delete('/api/company-documents/:id',requireDurableDocumentStorage,(req,res)=>{
+  const result=db.prepare('DELETE FROM company_documents WHERE id=? AND company_id=?').run(req.params.id,'demo-company');
+  if(!result.changes)return res.status(404).json({error:'Document not found.'});
+  res.json({deleted:true});
+});
+app.post('/api/company-documents/:id/retry',requireDurableDocumentStorage,(req,res)=>{
+  const result=db.prepare("UPDATE company_documents SET extraction_status='queued',extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status='failed'").run(req.params.id,'demo-company');
+  if(!result.changes)return res.status(409).json({error:'Only failed document-reading jobs can be retried. Unsupported file formats cannot be retried yet.'});
+  res.json({queued:true});
+});
+app.post('/api/company-documents/:id/mark-reviewed',requireDurableDocumentStorage,(req,res)=>{
+  const result=db.prepare("UPDATE company_documents SET extraction_status='reviewed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status IN ('ready_for_review','needs_review')").run(req.params.id,'demo-company');
+  if(!result.changes)return res.status(409).json({error:'Only completed document extractions can be marked reviewed.'});
+  res.json({reviewed:true});
+});
+
 
 
 const documentLimiter = rateLimit({windowMs:60_000,limit:8,standardHeaders:true,legacyHeaders:false});
