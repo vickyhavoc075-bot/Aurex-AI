@@ -13,7 +13,7 @@
     if(!header||!kpis||!chartCard||!transactions||!documents||!ledger)return;
     const style=document.createElement('style');style.id='aurex-finance-workspace-layout';
     style.textContent=\`
-      #finance-workspace-tabs{position:sticky;top:0;z-index:30;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);scrollbar-width:thin}
+      #finance-workspace-container{display:block;border:0;padding:0;margin:0;background:transparent;min-width:0}\n      #finance-workspace-tabs{position:sticky;top:0;z-index:30;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);scrollbar-width:thin}
       #finance-workspace-tabs button{flex:0 0 auto;border:1px solid transparent;border-radius:9px;padding:9px 13px;background:transparent;color:var(--mute);font:600 13px/1.2 inherit;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .2s ease,color .2s ease,border-color .2s ease}
       #finance-workspace-tabs button:hover{background:color-mix(in srgb,var(--accent) 7%,var(--surface));color:var(--ink)}
       #finance-workspace-tabs button[aria-selected="true"]{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 34%,var(--line));color:var(--accent);box-shadow:0 3px 12px rgba(15,45,30,.06)}
@@ -32,13 +32,13 @@
     document.head.append(style);
     const tabs=[['overview','Overview'],['invoices','Invoices & transactions'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
     const nav=document.createElement('nav');nav.id='finance-workspace-tabs';nav.setAttribute('aria-label','Finance workspace sections');nav.setAttribute('role','tablist');
-    const panels=document.createElement('div');panels.id='finance-workspace-panels';const panelMap={};
+    const panels=document.createElement('div');panels.id='finance-workspace-panels';const root=document.createElement('section');root.id='finance-workspace-container';root.className='finance-workspace-container';const panelMap={};
     tabs.forEach(([key,label],index)=>{
       const button=document.createElement('button');button.type='button';button.id='finance-tab-'+key;button.dataset.financeTab=key;
       button.setAttribute('role','tab');button.setAttribute('aria-controls','finance-panel-'+key);button.setAttribute('aria-selected',String(index===0));button.tabIndex=index===0?0:-1;button.textContent=label;nav.append(button);
       const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
     });
-    header.insertAdjacentElement('afterend',nav);nav.insertAdjacentElement('afterend',panels);
+    root.append(nav,panels);header.insertAdjacentElement('afterend',root);
     function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;const p=document.createElement('p');p.textContent=description;copy.append(h,p);el.append(copy);return el;}
     const overview=panelMap.overview;overview.append(intro('Your financial position','The essentials first. Open a section above when you need to do detailed work.'));
     const quick=document.createElement('div');quick.className='finance-quick-actions';quick.setAttribute('aria-label','Quick actions');
