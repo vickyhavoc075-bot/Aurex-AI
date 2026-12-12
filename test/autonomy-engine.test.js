@@ -30,6 +30,7 @@ test('company-defined budget targets validate and save in minor currency units',
  const row=saveBudgetTarget(db,{metric:'cash_minimum',label:'Minimum cash reserve',targetAmount:25000,periodStart:'2026-01-01',periodEnd:'2026-12-31'});
  assert.equal(row.target_minor,2500000);assert.equal(listBudgetTargets(db).length,1);
  assert.throws(()=>saveBudgetTarget(db,{metric:'cash_minimum',label:'Bad',targetAmount:-1,periodStart:'2026-01-01',periodEnd:'2026-12-31'}));
+ assert.throws(()=>saveBudgetTarget(db,{metric:'cash_minimum',label:'Bad date',targetAmount:100,periodStart:'2026-02-30',periodEnd:'2026-12-31'}));
  db.close();
 });
 test('monitor creates a cash alert and resolves it when the ledger balance recovers',()=>{
