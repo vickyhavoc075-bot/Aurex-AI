@@ -25,6 +25,9 @@
       .finance-quick-actions button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);padding:9px 12px;font:600 12px/1.2 inherit;font-family:inherit;cursor:pointer;transition:border-color .2s ease,background .2s ease,transform .2s ease}
       .finance-quick-actions button:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 5%,var(--surface));transform:translateY(-1px)}
       .finance-quick-actions button span:first-child{color:var(--accent);font-size:15px}.finance-view-panel #kpis{margin-bottom:14px}
+      .finance-overview-insight{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--accent) 5%,var(--surface));color:var(--ink)}
+      .finance-overview-insight-mark{flex:0 0 auto;color:var(--accent);font-size:17px;line-height:1.2}.finance-overview-insight-copy{min-width:0;font-size:13px;line-height:1.45}.finance-overview-insight-copy strong{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:3px}.finance-overview-insight-copy p{margin:0;color:var(--ink)}
+      #finance-panel-overview #aurex-ai{margin-bottom:14px}#finance-panel-overview #ai-thread{max-height:112px!important;margin:9px 0!important}#finance-panel-overview #aurex-ai>div:first-child .tag{font-size:10px}
       .finance-view-panel .chart-card{margin-bottom:14px}.finance-view-panel #document-reader,.finance-view-panel #transaction-center,.finance-view-panel #ledger-panel{margin-top:0}
       @media(max-width:560px){#finance-workspace-tabs{margin-left:-10px;margin-right:-10px;padding:9px 10px}.finance-view-intro h2{font-size:18px}.finance-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.finance-quick-actions button{justify-content:flex-start;min-height:42px;padding:9px}}
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
@@ -45,7 +48,25 @@
     [['＋','Create / record invoice','invoices'],['↥','Read a document','documents'],['⇄','Record a transaction','invoices'],['▤','Reconcile bank','banking']].forEach(([symbol,label,target])=>{
       const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>selectTab(target));quick.append(button);
     });
-    overview.append(quick);if(monitor)overview.append(monitor);overview.append(kpis);overview.append(chartCard);
+    overview.append(quick);
+    const insightStrip=document.createElement('section');insightStrip.className='finance-overview-insight';insightStrip.setAttribute('aria-live','polite');
+    const insightMark=document.createElement('span');insightMark.className='finance-overview-insight-mark';insightMark.setAttribute('aria-hidden','true');insightMark.textContent='✧';
+    const insightCopy=document.createElement('div');insightCopy.className='finance-overview-insight-copy';
+    const insightLabel=document.createElement('strong');insightLabel.textContent='AUREX signal';
+    const insightText=document.createElement('p');insightText.textContent='AUREX is reviewing your cash position and working-capital signals.';
+    insightCopy.append(insightLabel,insightText);insightStrip.append(insightMark,insightCopy);overview.append(insightStrip);
+    function syncOverviewInsight(){
+      const source=byId('ins')?.querySelector('.ins');
+      if(!source)return;
+      const heading=source.querySelector('b,strong');const detail=source.querySelector('p');
+      const message=[heading?.textContent,detail?.textContent].filter(Boolean).join(' — ').trim();
+      if(message)insightText.textContent=message;
+    }
+    syncOverviewInsight();
+    const insightSource=byId('ins');
+    if(insightSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncOverviewInsight).observe(insightSource,{childList:true,subtree:true,characterData:true});
+    if(ai)overview.append(ai);
+    overview.append(kpis);overview.append(chartCard);
     if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
     panelMap.invoices.append(intro('Invoices & transactions','Create, record and review the financial activity that updates your accounts.'),transactions);
     panelMap.documents.append(intro('Document intelligence','Upload and read source documents, then verify extracted details before using them.'),documents);
@@ -53,8 +74,8 @@
     panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
     if(receivables)panelMap['working-capital'].append(receivables);
     panelMap.intelligence.append(intro('AUREX Intelligence','Understand the signals behind your financial position and ask questions about your records.'));
-    if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
-    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
+    if(insightsCard)panelMap.intelligence.append(insightsCard);
+    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);if(monitor)panelMap.activity.append(monitor);
     const assistantLauncher=document.createElement('button');
     assistantLauncher.type='button';
     assistantLauncher.id='aurex-intelligence-launcher';
@@ -73,7 +94,7 @@
     \`;
     document.head.append(launcherStyle);
     assistantLauncher.addEventListener('click',()=>{
-      selectTab('intelligence');
+      selectTab('overview');
       window.setTimeout(()=>byId('ai-question')?.focus({preventScroll:true}),360);
     });
     function selectTab(key,options){
