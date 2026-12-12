@@ -46,3 +46,11 @@ test('resumes depreciation from the previously accumulated amount without double
   assert.equal(next.depreciationMinor,300000);
   assert.equal(next.accumulatedAfterMinor,900000);
 });
+
+
+test('fixed asset depreciation uses ISO currency precision',()=>{
+ const zeroDecimal={...asset,currency:'XAF',cost:1200,residualValue:0,usefulLifeMonths:12};
+ const result=calculateStraightLineDepreciation(zeroDecimal,{throughDate:'2026-01-31'});
+ assert.equal(result.depreciableBaseMinor,1200);
+ assert.throws(()=>normalizeFixedAsset({...asset,currency:'ZZZ'},'ZZZ'),/currency is invalid/i);
+});
