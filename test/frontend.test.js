@@ -381,3 +381,17 @@ test('AUREX light background has gentle flowing motion with dark-mode and reduce
   assert.match(css, /:root\[data-theme="dark"\] body::before\{[\s\S]*?animation:none!important/);
   assert.match(css, /@media\(prefers-reduced-motion:reduce\)[\s\S]*?body::before\{animation:none!important/);
 });
+
+
+test('AUREX adds subtle random multicolour sparkle blinks across the workspace without blocking interaction', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(css, /\.aurex-sparkle-layer\{[\s\S]*?pointer-events:none/);
+  assert.match(css, /@keyframes aurex-sparkle-blink/);
+  assert.match(css, /prefers-reduced-motion:reduce\)[\s\S]*?\.aurex-sparkle-layer\{display:none/);
+  assert.match(js, /aurex-sparkle-layer/);
+  assert.match(js, /Math\.random\(\)\*560/);
+  assert.match(js, /sparkleColours/);
+  assert.match(js, /sparkleCount<18/);
+  assert.doesNotThrow(() => new Function(js));
+});
