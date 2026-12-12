@@ -986,9 +986,7 @@ app.get('/api/fx/rate',async(req,res)=>{
 app.get('/api/autonomy/status',(_req,res)=>{
   const runtime=db.prepare('SELECT * FROM autonomy_runtime WHERE company_id=?').get('demo-company')||null;
   const queued=db.prepare("SELECT COUNT(*) AS count FROM company_documents WHERE company_id=? AND extraction_status IN ('queued','processing')").get('demo-company').count;
-  res.json({worker:'server-side',intervalMs:1000,runtime,queuedDocuments:queued,
-    persistentDatabasePathConfigured:Boolean(process.env.DB_PATH),
-    note:'Monitoring runs in this server process. Hosting must keep the service awake and provide persistent storage.'});
+  res.json({worker:'server-side',intervalMs:1000,runtime,queuedDocuments:queued});
 });
 app.get('/api/autonomy/insights',(_req,res)=>res.json({insights:listAutonomyInsights(db,'demo-company')}));
 app.get('/api/budgets',(_req,res)=>{
