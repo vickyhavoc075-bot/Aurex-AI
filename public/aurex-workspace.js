@@ -90,6 +90,7 @@
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
+    if(['today','finance','intelligence','approvals'].includes(target))window.returnToAurexHome?.();
     setActive(target==='finance'?'departments':target);
     if(target==='departments'){
       lastFocus=document.activeElement;
