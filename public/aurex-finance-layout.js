@@ -187,6 +187,7 @@
     });
     panelMap.documents.append(intro('Document intelligence','Upload and read source documents, then verify extracted details before using them.'),documents);
     panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),ledger);
+    panelMap.banking.append(historyCard);
     panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
     if(receivables)panelMap['working-capital'].append(receivables);
     panelMap.intelligence.append(intro('AUREX Intelligence','Understand the signals behind your financial position and ask questions about your records.'));
