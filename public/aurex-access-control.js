@@ -36,6 +36,6 @@ function freezeUserPlanningSettings(){
  const recurring=document.getElementById('recurring-list');if(recurring)recurring.style.opacity='.72';
  const budgets=document.getElementById('budget-targets-list');if(budgets)budgets.style.opacity='.72';
 }
-function init(){styles();buildSettings();apply();freezeUserPlanningSettings();document.getElementById('settings-open')?.addEventListener('click',buildSettings,true);new MutationObserver(()=>{buildSettings();apply();freezeUserPlanningSettings()}).observe(document.body,{attributes:true,attributeFilter:['data-demo-role']});window.addEventListener('aurex:invoice-updated',()=>{if(role()==='user')invoicePanel()})}
+function init(){styles();buildSettings();apply();freezeUserPlanningSettings();document.getElementById('settings-open')?.addEventListener('click',buildSettings,true);new MutationObserver(()=>{buildSettings();apply();freezeUserPlanningSettings()}).observe(document.body,{attributes:true,attributeFilter:['data-demo-role']});['recurring-list','budget-targets-list'].forEach(id=>{const host=document.getElementById(id);if(host)new MutationObserver(freezeUserPlanningSettings).observe(host,{childList:true,subtree:true})});window.addEventListener('aurex:invoice-updated',()=>{if(role()==='user')invoicePanel()})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
