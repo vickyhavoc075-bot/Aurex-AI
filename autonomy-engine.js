@@ -35,6 +35,37 @@ export function ensureAutonomySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_company_documents_queue ON company_documents(extraction_status,created_at);
     CREATE INDEX IF NOT EXISTS idx_company_documents_client ON company_documents(company_id,client_name,created_at);
+    CREATE TABLE IF NOT EXISTS bank_statement_imports(
+      id TEXT PRIMARY KEY,company_id TEXT NOT NULL,document_id TEXT NOT NULL UNIQUE,
+      statement_start TEXT,statement_end TEXT,opening_balance REAL,closing_balance REAL,currency TEXT,
+      bank_name TEXT,account_last4 TEXT,status TEXT NOT NULL DEFAULT 'needs_review',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(company_id) REFERENCES companies(id),FOREIGN KEY(document_id) REFERENCES company_documents(id)
+    );
+    CREATE TABLE IF NOT EXISTS bank_statement_import_lines(
+      id TEXT PRIMARY KEY,import_id TEXT NOT NULL,company_id TEXT NOT NULL,line_date TEXT,
+      description TEXT NOT NULL,amount_minor INTEGER NOT NULL,
+      direction TEXT NOT NULL CHECK(direction IN ('credit','debit')),balance_minor INTEGER,reference TEXT,
+      status TEXT NOT NULL DEFAULT 'pending_review',matched_journal_id TEXT,review_note TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(import_id) REFERENCES bank_statement_imports(id) ON DELETE RESTRICT,
+      FOREIGN KEY(company_id) REFERENCES companies(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_statement_lines_review ON bank_statement_import_lines(company_id,status,line_date);
+  `);
+  const budgetSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='company_budgets'").get()?.sql||'';
+  if(!budgetSql.includes('gross_profit_target'))db.exec(`
+    CREATE TABLE company_budgets_new(
+      id TEXT PRIMARY KEY,company_id TEXT NOT NULL,
+      metric TEXT NOT NULL CHECK(metric IN ('revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit','gross_profit_target','inventory_limit','debt_limit','tax_liability_limit')),
+      label TEXT NOT NULL,target_minor INTEGER NOT NULL CHECK(target_minor>0),
+      period_start TEXT NOT NULL,period_end TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(company_id,metric,period_start,period_end),FOREIGN KEY(company_id) REFERENCES companies(id)
+    );
+    INSERT INTO company_budgets_new SELECT * FROM company_budgets;
+    DROP TABLE company_budgets;
+    ALTER TABLE company_budgets_new RENAME TO company_budgets;
   `);
 }
 
