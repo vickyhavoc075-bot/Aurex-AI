@@ -364,10 +364,11 @@ test('AUREX background pairs soft white with a stronger emerald flowing pattern'
 test('AUREX navigation hamburger stays aligned in the header and drawer shows only one close X', async () => {
   const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(js, /\.aurex-menu-trigger\{top:30px!important;left:12px!important;width:30px!important;height:30px!important/);
-  assert.match(js, /\.app-header\{padding-left:58px!important;overflow:visible!important\}/);
-  assert.match(js, /width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important/);
-  assert.match(js, /padding:12px 10px 12px 54px!important/);
+  assert.match(js, /\.aurex-menu-trigger\{position:absolute;top:24px;left:20px/);
+  assert.match(js, /header\.append\(menuTrigger\)/);
+  assert.match(js, /padding-left:76px!important/););
+  assert.match(js, /width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important/);
+  assert.match(js, /padding:15px 12px 15px 60px!important/);
   assert.match(js, /\.account-dropdown\{right:0!important;top:calc\(100% \+ 10px\)!important;width:min\(320px,calc\(100vw - 24px\)\)!important/);
   assert.match(js, /max-height:min\(72vh,560px\)!important;overflow-y:auto!important/);
   assert.match(js, /\.account-menu-item>span:first-child\{display:grid!important/);
@@ -416,10 +417,10 @@ test('invoice and document intelligence action buttons use compact standard sizi
 test('invoice and document primary action buttons are hard-limited to compact dimensions inside their cards', async () => {
   const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /#document-reader #ocr-read,[\\s\\S]*?#transaction-center #transaction-form button\\[type="submit"\\]/);
-  assert.match(css, /max-width:150px!important/);
-  assert.match(css, /height:30px!important/);
-  assert.match(css, /min-height:30px!important/);
+  assert.match(css, /min-width:112px!important/);
+  assert.match(css, /height:36px!important/);
+  assert.match(css, /min-height:36px!important/);
   assert.match(css, /flex:0 0 auto!important/);
-  assert.match(css, /padding:4px 9px!important/);
+  assert.match(css, /padding:0 14px!important/);
   assert.match(css, /@media\\(max-width:560px\\)[\\s\\S]*?height:28px!important/);
 });
