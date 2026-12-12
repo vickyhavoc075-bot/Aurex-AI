@@ -15,6 +15,7 @@ jobs:
       - run: npm install
       - name: Report dependency security advisories
         run: |
+          npm view read-excel-file version
           npm view exceljs version
           npm view nodemailer version
           npm audit --json > /tmp/aurex-npm-audit.json || true
