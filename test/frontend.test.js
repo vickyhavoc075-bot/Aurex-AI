@@ -162,3 +162,18 @@ test('server prevents loan principal repayment beyond recorded lender funding', 
   assert.match(server, /journal\.sourceType === 'loan_repayment'/);
   assert.match(server, /loan principal repayment exceeds the amount of principal recorded as received/i);
 });
+
+test('AUREX redesigned workspace assets and nine-department selector are wired', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(html, /aurex-workspace\.css/);
+  assert.match(html, /aurex-workspace\.js/);
+  assert.match(html, /class="app-sidebar"/);
+  assert.match(html, /id="department-overlay"/);
+  assert.equal((html.match(/class="department-tile/g) || []).length, 9);
+  assert.match(html, /data-view="intelligence"/);
+  assert.match(html, /data-view="approvals"/);
+  assert.match(workspaceCss, /#10243f|#071426/i);
+  assert.match(workspaceJs, /requestAnimationFrame/);
+  assert.doesNotThrow(() => new Function(workspaceJs));
+});
