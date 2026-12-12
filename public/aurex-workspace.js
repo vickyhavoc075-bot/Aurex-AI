@@ -29,11 +29,20 @@
 
   const routes=[
     {name:'Today dashboard',keywords:'home dashboard overview cash forecast',target:'today'},
-    {name:'Finance workspace',keywords:'finance invoices bills banking expenses',target:'finance'},
-    {name:'AUREX Intelligence',keywords:'intelligence monitoring insights forecast',target:'intelligence'},
+    {name:'Department selector',keywords:'departments teams workspaces',target:'departments'},
+    {name:'Finance overview',keywords:'finance dashboard cash position forecast',target:'finance'},
+    {name:'Invoicing',keywords:'invoice invoices sales bills supplier billing',target:'invoices'},
+    {name:'Documents',keywords:'documents upload OCR files extraction',target:'documents'},
+    {name:'Banking & ledger',keywords:'banking transactions reconciliation ledger accounts',target:'banking'},
+    {name:'Working capital',keywords:'working capital receivables payables collections',target:'working-capital'},
+    {name:'Clients & suppliers',keywords:'clients customers suppliers directory company profiles',target:'clients'},
+    {name:'AUREX Intelligence',keywords:'intelligence monitoring insights forecast AI',target:'intelligence'},
     {name:'Activity & audit trail',keywords:'activity history audit log recorded actions',target:'activity'},
     {name:'Reports & exports',keywords:'reports export profit loss cashflow',target:'reports'},
-    {name:'Settings',keywords:'settings preferences company currency',target:'settings'}
+    {name:'Help & support',keywords:'help support ticket contact issue',target:'support'},
+    {name:'User management',keywords:'users employees access permissions accounts',target:'users'},
+    {name:'Change password',keywords:'password account security credentials',target:'password'},
+    {name:'Settings',keywords:'settings preferences company currency appearance',target:'settings'}
   ];
   let lastFocus=null;
   let departmentOpenedFromLogin=false;
@@ -73,7 +82,7 @@
     if(!matches.length){
       const empty=document.createElement('div');
       empty.className='command-hint';
-      empty.textContent='No matching page found. Try Finance, Reports or Settings.';
+      empty.textContent='No matching page found. Try Finance, Clients, Documents or Settings.';
       results.append(empty);
       return;
     }
@@ -90,8 +99,10 @@
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
-    if(['today','finance','intelligence','activity'].includes(target))window.returnToAurexHome?.();
-    setActive(target==='finance'?'departments':target);
+    const homeTargets=['today','finance','departments','invoices','documents','banking','working-capital','clients','intelligence','activity','support','users','password'];
+    if(homeTargets.includes(target))window.returnToAurexHome?.();
+    const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','clients','support','users','password'].includes(target)?'today':target;
+    setActive(activeTarget);
     if(target==='departments'){
       lastFocus=document.activeElement;
       department.classList.add('open');
@@ -99,18 +110,14 @@
       return;
     }
     if(target==='command'){openCommand();return;}
-    if(target==='finance'){
-      window.scrollTo({top:0,left:0,behavior:'auto'});
-      return;
-    }
+    if(target==='finance'||target==='today'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
-    if(target==='intelligence'){window.aurexSelectFinanceTab?.('intelligence');return;}
-    if(target==='activity'){window.aurexSelectFinanceTab?.('activity');return;}
-    if(target==='today'){window.aurexSelectFinanceTab?.('overview');return;}
-    const targetIds={today:'kpis',finance:'transaction-center'};
-    const element=byId(targetIds[target]);
-    if(element)element.scrollIntoView({behavior:'auto',block:'start'});
+    if(target==='clients'){byId('clients-open')?.click();return;}
+    if(target==='support'){byId('account-support')?.click();return;}
+    if(target==='users'){byId('account-users-open')?.click();return;}
+    if(target==='password'){byId('account-password-open')?.click();return;}
+    if(['invoices','documents','banking','working-capital','intelligence','activity'].includes(target)){window.aurexSelectFinanceTab?.(target==='activity'?'activity':target);return;}
   }
   function closeDepartment(){
     department.classList.remove('open');
