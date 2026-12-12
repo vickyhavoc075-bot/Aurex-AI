@@ -7,6 +7,26 @@
   const results=byId('command-results');
   if(!department||!command||!search||!results)return;
 
+  // Explicit account-menu control avoids inconsistent native <details> tap behaviour on mobile.
+  const accountMenu=document.querySelector('.account-menu');
+  if(accountMenu){
+    const accountTrigger=accountMenu.querySelector('summary');
+    const syncAccountMenu=()=>accountTrigger?.setAttribute('aria-expanded',String(accountMenu.open));
+    accountTrigger?.setAttribute('aria-expanded','false');
+    accountTrigger?.addEventListener('click',event=>{
+      event.preventDefault();
+      accountMenu.open=!accountMenu.open;
+      syncAccountMenu();
+    });
+    accountMenu.addEventListener('toggle',syncAccountMenu);
+    document.addEventListener('click',event=>{
+      if(!accountMenu.contains(event.target)){accountMenu.open=false;syncAccountMenu();}
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&accountMenu.open){accountMenu.open=false;syncAccountMenu();accountTrigger?.focus();}
+    });
+  }
+
   const routes=[
     {name:'Today dashboard',keywords:'home dashboard overview cash forecast',target:'today'},
     {name:'Finance workspace',keywords:'finance invoices bills banking expenses',target:'finance'},
@@ -132,7 +152,7 @@
     view.querySelector('#department-preview-title').textContent=profile.name;
     view.querySelector('.department-preview-summary').textContent=profile.summary;
     const grid=view.querySelector('.department-preview-grid');
-    profile.features.forEach(item=>{const card=document.createElement('article');card.className='department-preview-card';const number=document.createElement('small');number.textContent=item[0]+' / WORKSPACE LAYER';const heading=document.createElement('b');heading.textContent=item[1];const detail=document.createElement('span');detail.textContent=item[2];card.append(number,heading,detail);grid.append(card);});
+    profile.features.forEach(item=>{const card=document.createElement('article');card.className='department-preview-card';const number=document.createElement('small');number.textContent=item[0]+' / CAPABILITY';const heading=document.createElement('b');heading.textContent=item[1];const detail=document.createElement('span');detail.textContent=item[2];card.append(number,heading,detail);grid.append(card);});
     view.querySelector('.department-preview-back').addEventListener('click',()=>{view.remove();department.classList.add('open');department.querySelector('[data-department="'+key+'"]')?.focus();});
     document.body.append(view);view.querySelector('.department-preview-back').focus();
   }
