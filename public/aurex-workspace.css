@@ -823,3 +823,24 @@ body.aurex-drawer-is-open .aurex-menu-trigger{visibility:hidden!important;pointe
   .aurex-menu-trigger{top:14px!important;left:14px!important;width:38px!important;height:38px!important}
   .app-header{padding-left:62px!important}
 }
+
+
+/* Slow, low-distraction movement in the light-mode emerald background ribbons. */
+@keyframes aurex-background-flow{
+  0%{transform:translate3d(-1.2%,0,0) scale(1);opacity:.62}
+  50%{transform:translate3d(1.1%,.7%,0) scale(1.018);opacity:.82}
+  100%{transform:translate3d(-.4%,1.2%,0) scale(1.008);opacity:.68}
+}
+body::before{
+  transform:translate3d(0,0,0);
+  transform-origin:center;
+  animation:aurex-background-flow 34s ease-in-out infinite alternate;
+  will-change:transform,opacity;
+}
+:root[data-theme="dark"] body::before{
+  display:none!important;
+  animation:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  body::before{animation:none!important;transform:none!important;will-change:auto!important}
+}
