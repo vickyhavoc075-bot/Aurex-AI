@@ -46,17 +46,17 @@
       const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
     });
     root.append(nav,panels);header.insertAdjacentElement('afterend',root);
-    function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;const p=document.createElement('p');p.textContent=description;copy.append(h,p);el.append(copy);return el;}
-    const overview=panelMap.overview;overview.append(intro('Your financial position','The essentials first. Open a section above when you need to do detailed work.'));
+    function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;copy.append(h);if(description){const p=document.createElement('p');p.textContent=description;copy.append(p)}el.append(copy);return el;}
+    const overview=panelMap.overview;overview.append(intro('Financial health at a glance',''));
     const quick=document.createElement('div');quick.className='finance-quick-actions';quick.setAttribute('aria-label','Quick actions');
-    [['＋','Create / record invoice','invoices'],['↥','Read a document','documents'],['⇄','Record a transaction','invoices'],['▤','Reconcile bank','banking']].forEach(([symbol,label,target])=>{
+    [['＋','New invoice','invoices'],['↥','Review documents','documents'],['⇄','Add transaction','invoices'],['▤','Match bank','banking']].forEach(([symbol,label,target])=>{
       const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>selectTab(target));quick.append(button);
     });
     overview.append(quick);
     const insightStrip=document.createElement('section');insightStrip.className='finance-overview-insight';insightStrip.setAttribute('aria-live','polite');
     const insightMark=document.createElement('span');insightMark.className='finance-overview-insight-mark';insightMark.setAttribute('aria-hidden','true');insightMark.textContent='✧';
     const insightCopy=document.createElement('div');insightCopy.className='finance-overview-insight-copy';
-    const insightLabel=document.createElement('strong');insightLabel.textContent='AUREX signal';
+    const insightLabel=document.createElement('strong');insightLabel.textContent='Liquidity outlook';
     const insightText=document.createElement('p');insightText.textContent='AUREX is reviewing your cash position and working-capital signals.';
     insightCopy.append(insightLabel,insightText);insightStrip.append(insightMark,insightCopy);overview.append(insightStrip);
     function syncOverviewInsight(){
