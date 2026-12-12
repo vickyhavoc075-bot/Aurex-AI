@@ -222,9 +222,9 @@ test('transaction supporting-document downloads use the server document endpoint
 });
 
 test('client profile screen inserts beside the Finance workspace, not inside a moved KPI node', async () => {
-  assert.match(html, /workspace=\\$\\('finance-workspace-container'\\)/);
-  assert.match(html, /anchor&&anchor.parentElement===main\\)main.insertBefore\\(p,anchor\\);else main.append\\(p\\)/);
-  assert.doesNotMatch(html, /insertBefore\\(p,\\$\\('kpis'\\)\\)/);
+  assert.match(html, /workspace=\$\('finance-workspace-container'\)/);
+  assert.match(html, /anchor&&anchor.parentElement===main\)main.insertBefore\(p,anchor\);else main.append\(p\)/);
+  assert.doesNotMatch(html, /insertBefore\(p,\$\('kpis'\)\)/);
 });
 
 test('company profile back action returns to the client directory exactly once', async () => {
