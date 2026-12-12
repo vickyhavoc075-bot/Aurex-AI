@@ -15,6 +15,8 @@ jobs:
       - run: npm install
       - name: Report dependency security advisories
         run: |
+          npm view exceljs version
+          npm view nodemailer version
           npm audit --json > /tmp/aurex-npm-audit.json || true
-          node -e "const a=require('/tmp/aurex-npm-audit.json'); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(JSON.stringify({name,severity:v.severity,direct:v.isDirect,range:v.range,advisories:(v.via||[]).filter(x=>typeof x==='object').map(x=>x.title),fixAvailable:v.fixAvailable}));"
+          node -e "const a=require('/tmp/aurex-npm-audit.json'); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(JSON.stringify({name,severity:v.severity,direct:v.isDirect,range:v.range,via:v.via,advisories:(v.via||[]).filter(x=>typeof x==='object').map(x=>x.title),fixAvailable:v.fixAvailable}));"
       - run: npm test
