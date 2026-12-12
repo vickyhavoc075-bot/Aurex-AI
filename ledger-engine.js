@@ -1,9 +1,11 @@
-const CURRENCY_MINOR_UNITS = new Map([
-  ['BHD', 3], ['IQD', 3], ['JOD', 3], ['KWD', 3], ['OMR', 3], ['TND', 3],
-  ['JPY', 0], ['KRW', 0], ['VND', 0], ['CLP', 0]
-]);
-
-function currencyExponent(currency) { return CURRENCY_MINOR_UNITS.get(String(currency).toUpperCase()) ?? 2; }
+function currencyExponent(currency) {
+  const code=String(currency||'').toUpperCase();
+  try {
+    return new Intl.NumberFormat('en',{style:'currency',currency:code}).resolvedOptions().maximumFractionDigits;
+  } catch {
+    throw new Error('Currency must be a valid ISO 4217 currency code.');
+  }
+}
 
 export function toMinorUnits(value, currency = 'INR') {
   const amount = Number(value);
