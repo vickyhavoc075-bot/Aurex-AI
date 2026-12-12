@@ -13,14 +13,14 @@
     if(!header||!kpis||!chartCard||!transactions||!documents||!ledger)return;
     const style=document.createElement('style');style.id='aurex-finance-workspace-layout';
     style.textContent=`
-      #autonomy-monitor-card{position:relative;display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:18px;overflow:hidden;margin:0 0 16px;padding:18px 20px;border:1px solid color-mix(in srgb,var(--accent) 24%,var(--line));border-radius:14px;background:radial-gradient(circle at 54px 50%,color-mix(in srgb,var(--accent) 10%,var(--surface)),var(--surface) 68%)}
-      #autonomy-monitor-card:before{content:"";width:76px;height:76px;grid-column:1;grid-row:1 / span 2;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);box-shadow:inset 0 0 0 8px color-mix(in srgb,var(--accent) 4%,transparent),inset 0 0 0 17px color-mix(in srgb,var(--accent) 7%,transparent),0 0 24px color-mix(in srgb,var(--accent) 9%,transparent);background:radial-gradient(circle,var(--accent) 0 4px,transparent 5px 100%);position:relative;animation:aurex-health-pulse 3.2s ease-in-out infinite}
+      #autonomy-monitor-card{--health-color:#8b9690;position:relative;display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:18px;overflow:hidden;margin:0 0 16px;padding:18px 20px;border:1px solid color-mix(in srgb,var(--health-color) 24%,var(--line));border-radius:14px;background:radial-gradient(circle at 54px 50%,color-mix(in srgb,var(--health-color) 10%,var(--surface)),var(--surface) 68%)}
+      #autonomy-monitor-card:before{content:"";width:76px;height:76px;grid-column:1;grid-row:1 / span 2;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);box-shadow:inset 0 0 0 8px color-mix(in srgb,var(--health-color) 4%,transparent),inset 0 0 0 17px color-mix(in srgb,var(--health-color) 7%,transparent),0 0 24px color-mix(in srgb,var(--health-color) 9%,transparent);background:radial-gradient(circle,var(--health-color) 0 4px,transparent 5px 100%);position:relative;animation:aurex-health-pulse 3.2s ease-in-out infinite}
       #autonomy-monitor-card h2{grid-column:2;grid-row:1;margin:0;font:600 16px/1.25 Georgia,serif;color:var(--ink)}
       #autonomy-monitor-card #autonomy-status{grid-column:2;grid-row:2;margin:5px 0 0;display:flex;align-items:center;gap:8px;font-size:11px;line-height:1.4;color:var(--mute)}
-      #autonomy-monitor-card #autonomy-status:before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 12%,transparent)}
+      #autonomy-monitor-card #autonomy-status:before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--health-color);box-shadow:0 0 0 4px color-mix(in srgb,var(--health-color) 12%,transparent)}
       #autonomy-monitor-card #autonomy-insights{grid-column:1 / -1;margin-top:4px;padding-top:12px;border-top:1px solid var(--line);font-size:12px}
       #autonomy-monitor-card #autonomy-insights:empty{display:none}
-      @keyframes aurex-health-pulse{0%,100%{box-shadow:inset 0 0 0 8px color-mix(in srgb,var(--accent) 4%,transparent),inset 0 0 0 17px color-mix(in srgb,var(--accent) 7%,transparent),0 0 18px color-mix(in srgb,var(--accent) 8%,transparent)}50%{box-shadow:inset 0 0 0 8px color-mix(in srgb,var(--accent) 7%,transparent),inset 0 0 0 17px color-mix(in srgb,var(--accent) 11%,transparent),0 0 28px color-mix(in srgb,var(--accent) 14%,transparent)}}
+      @keyframes aurex-health-pulse{0%,100%{box-shadow:inset 0 0 0 8px color-mix(in srgb,var(--accent) 4%,transparent),inset 0 0 0 17px color-mix(in srgb,var(--accent) 7%,transparent),0 0 18px color-mix(in srgb,var(--health-color) 8%,transparent)}50%{box-shadow:inset 0 0 0 8px color-mix(in srgb,var(--accent) 7%,transparent),inset 0 0 0 17px color-mix(in srgb,var(--health-color) 11%,transparent),0 0 28px color-mix(in srgb,var(--health-color) 14%,transparent)}}
       @media(max-width:560px){#autonomy-monitor-card{grid-template-columns:66px minmax(0,1fr);gap:12px;padding:14px}#autonomy-monitor-card:before{width:56px;height:56px}}
       @media(prefers-reduced-motion:reduce){#autonomy-monitor-card:before{animation:none}}
       #finance-workspace-container{display:block;border:0;padding:0;margin:0;background:transparent;min-width:0}\n      #finance-workspace-tabs{position:sticky;top:0;z-index:30;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);scrollbar-width:thin}
@@ -74,6 +74,20 @@
     });
     overview.append(quick);
     if(monitor){const monitorTitle=monitor.querySelector('h2');if(monitorTitle)monitorTitle.textContent='Business health';overview.append(monitor);}
+    if(monitor){
+      const status=byId('autonomy-status'),signals=byId('autonomy-insights');
+      const syncHealthState=()=>{
+        const source=((status?.textContent||'')+' '+(signals?.textContent||'')).toLowerCase();
+        const state=/\b(error|failed|offline|unavailable|critical)\b/.test(source)?'critical':/\b(warning|issue|mismatch|not configured|overdue|missing)\b/.test(source)?'attention':/\b(healthy|connected|active|running|operational)\b/.test(source)?'healthy':'checking';
+        monitor.dataset.healthState=state;
+        monitor.style.setProperty('--health-color',state==='critical'?'#c65b55':state==='attention'?'#c18a36':state==='healthy'?'#438b68':'#8b9690');
+      };
+      syncHealthState();
+      if(typeof MutationObserver!=='undefined'){
+        if(status)new MutationObserver(syncHealthState).observe(status,{childList:true,subtree:true,characterData:true});
+        if(signals)new MutationObserver(syncHealthState).observe(signals,{childList:true,subtree:true,characterData:true});
+      }
+    }
     const insightStrip=document.createElement('section');insightStrip.className='finance-overview-insight';insightStrip.setAttribute('aria-live','polite');
     const insightMark=document.createElement('span');insightMark.className='finance-overview-insight-mark';insightMark.setAttribute('aria-hidden','true');insightMark.textContent='✧';
     const insightCopy=document.createElement('div');insightCopy.className='finance-overview-insight-copy';
