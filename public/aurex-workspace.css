@@ -335,3 +335,95 @@ main{transform:none!important;will-change:auto!important}
 .aurex-star::after{content:"";position:absolute;width:var(--tail);height:2px;right:2px;top:1.5px;transform:translateX(-100%) rotate(0deg);transform-origin:right center;background:linear-gradient(90deg,transparent,rgba(112,202,255,.12),rgba(174,231,255,.9));filter:drop-shadow(0 0 3px rgba(106,192,255,.55));border-radius:50%}
 @keyframes aurex-starfall{0%{transform:translate3d(-10vw,-10vh,0) scale(.72);opacity:0}8%{opacity:.95}82%{opacity:.82}100%{transform:translate3d(115vw,115vh,0) scale(1);opacity:0}}
 @media(prefers-reduced-motion:reduce){:root[data-theme="dark"] .aurex-star{animation:none!important;display:none!important}}
+
+
+/* Stronger, colourful component framing: clear boundaries without clutter. */
+:root{
+  --aurex-border-strong:#c7d9ce;
+  --aurex-border-cyan:#b8dfe8;
+  --aurex-border-violet:#d4c8f2;
+  --aurex-border-amber:#f0d7a9;
+  --aurex-border-rose:#f0c5d1;
+}
+:root[data-theme="dark"]{
+  --aurex-border-strong:#35546b;
+  --aurex-border-cyan:#285d70;
+  --aurex-border-violet:#514477;
+  --aurex-border-amber:#66512f;
+  --aurex-border-rose:#694052;
+}
+/* Main panels, chart frames and metric tiles get a visibly defined edge. */
+.card,.chart-card,.app-header,.kpi,.company-stat,.company-empty,
+.account-dropdown,.settings-grid,.company-doc-category,.company-doc-row{
+  border:1.5px solid var(--aurex-border-strong)!important;
+  box-shadow:0 2px 0 rgba(20,55,38,.035),0 7px 20px rgba(20,55,38,.055)!important;
+}
+.card,.chart-card{border-radius:14px!important}
+.kpi{border-radius:13px!important;box-shadow:0 2px 0 rgba(20,55,38,.04),0 6px 16px rgba(20,55,38,.06)!important}
+.company-stat:nth-child(4n+1),.tx-category-card:nth-child(4n+1){border-color:var(--aurex-border-strong)!important}
+.company-stat:nth-child(4n+2),.tx-category-card:nth-child(4n+2){border-color:var(--aurex-border-cyan)!important}
+.company-stat:nth-child(4n+3),.tx-category-card:nth-child(4n+3){border-color:var(--aurex-border-violet)!important}
+.company-stat:nth-child(4n),.tx-category-card:nth-child(4n){border-color:var(--aurex-border-amber)!important}
+.company-stat{border-left:4px solid #0d9b72!important;border-radius:12px!important}
+.company-stat:nth-child(4n+2){border-left-color:#0891b2!important}
+.company-stat:nth-child(4n+3){border-left-color:#7956d8!important}
+.company-stat:nth-child(4n){border-left-color:#d97706!important}
+.tx-category-card{border-width:1.5px!important;border-radius:13px!important;box-shadow:0 3px 12px rgba(25,65,45,.055)!important}
+.tx-category-card:nth-child(6n+1) .tx-count{color:#07845b!important}
+.tx-category-card:nth-child(6n+2) .tx-count{color:#087f9b!important}
+.tx-category-card:nth-child(6n+3) .tx-count{color:#7956d8!important}
+.tx-category-card:nth-child(6n+4) .tx-count{color:#c0780a!important}
+.tx-category-card:nth-child(6n+5) .tx-count{color:#d34f75!important}
+.tx-category-card:nth-child(6n) .tx-count{color:#1685a5!important}
+/* Tabs are distinct, outlined controls; the selected tab remains emerald. */
+.company-tabs{gap:9px!important;padding:10px 0 16px!important}
+.company-tabs button{
+  border:1.5px solid #c8ded1!important;
+  background:#f3faf6!important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.72),0 2px 5px rgba(20,65,42,.045)!important;
+  font-weight:650!important;
+}
+.company-tabs button:nth-child(4n+2){border-color:#b8dfe8!important;background:#f1fafc!important}
+.company-tabs button:nth-child(4n+3){border-color:#d4c8f2!important;background:#f7f4ff!important}
+.company-tabs button:nth-child(4n){border-color:#f0d7a9!important;background:#fff9ee!important}
+.company-tabs button.active{
+  border:2px solid #06734f!important;background:linear-gradient(120deg,#07845b,#079b86)!important;
+  box-shadow:0 3px 0 rgba(4,95,63,.12),0 5px 13px rgba(7,132,91,.18)!important;
+}
+/* Give graph area a real frame and a clear inner plotting surface. */
+.chart-card,#chart{
+  border:1.5px solid #b9d9ca!important;
+  border-radius:14px!important;
+}
+#chart{padding:12px!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.65),0 4px 14px rgba(13,90,61,.055)!important}
+.chart-card h2{display:flex;align-items:center;gap:8px}
+.chart-card h2::before{content:"";width:9px;height:9px;flex:0 0 9px;border-radius:3px;background:linear-gradient(135deg,#07845b,#0891b2)}
+/* Form controls and interactive tiles get stronger keyboard-visible edges. */
+input:not([type="checkbox"]):not([type="radio"]),select,textarea{
+  border:1.5px solid #c5d8cd!important;border-radius:9px!important;
+}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:3px solid rgba(8,145,178,.32)!important;outline-offset:2px!important;
+}
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .chart-card,
+:root[data-theme="dark"] .app-header,
+:root[data-theme="dark"] .kpi,
+:root[data-theme="dark"] .company-stat,
+:root[data-theme="dark"] .company-empty,
+:root[data-theme="dark"] .account-dropdown,
+:root[data-theme="dark"] .settings-grid,
+:root[data-theme="dark"] .company-doc-category,
+:root[data-theme="dark"] .company-doc-row{
+  border-color:var(--aurex-border-strong)!important;
+  box-shadow:0 2px 0 rgba(0,0,0,.12),0 8px 22px rgba(0,0,0,.14)!important;
+}
+:root[data-theme="dark"] .company-tabs button{border-width:1.5px!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.035)!important}
+:root[data-theme="dark"] .company-tabs button:nth-child(4n+2){border-color:var(--aurex-border-cyan)!important;background:#102b3b!important}
+:root[data-theme="dark"] .company-tabs button:nth-child(4n+3){border-color:var(--aurex-border-violet)!important;background:#211d3a!important}
+:root[data-theme="dark"] .company-tabs button:nth-child(4n){border-color:var(--aurex-border-amber)!important;background:#342916!important}
+:root[data-theme="dark"] .company-tabs button.active{border:2px solid #39d5a0!important;background:linear-gradient(120deg,#087c61,#119b79)!important}
+:root[data-theme="dark"] #chart,:root[data-theme="dark"] .chart-card{border-color:#315f59!important}
+:root[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+:root[data-theme="dark"] select,:root[data-theme="dark"] textarea{border-color:#35516b!important}
+@media(max-width:560px){.card,.chart-card{padding:14px!important}#chart{padding:8px!important}.company-tabs{gap:7px!important}}
