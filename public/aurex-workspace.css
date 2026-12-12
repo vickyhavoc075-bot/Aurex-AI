@@ -640,3 +640,127 @@ main::before{
   .app-header,.kpi,.grid>.card:first-child,.grid>.card:last-child{animation:none!important}
   .kpi:hover,.card:hover,.tx-category-card:hover,.company-stat:hover,.department-tile.available:hover{transform:none!important}
 }
+
+
+/* Colour-rich workspace pass: every tab, data table and chart surface gets a deliberate accent. */
+:root{
+  --aurex-tab-green:#0b9668;--aurex-tab-cyan:#138da8;--aurex-tab-violet:#7655c9;
+  --aurex-tab-amber:#bd790d;--aurex-tab-rose:#c94d70;--aurex-tab-blue:#4776c8;
+  --aurex-table-head:#eaf6ef;--aurex-table-line:#dcebe2;
+}
+:root[data-theme="dark"]{
+  --aurex-tab-green:#49d5a0;--aurex-tab-cyan:#52c7df;--aurex-tab-violet:#b19af4;
+  --aurex-tab-amber:#f4c16c;--aurex-tab-rose:#ff91aa;--aurex-tab-blue:#8fb4ff;
+  --aurex-table-head:#15372f;--aurex-table-line:#29485a;
+}
+
+/* Sidebar and section tabs: clear colour cues without turning the interface into a rainbow. */
+.sidebar-nav button{border:1px solid transparent!important;border-radius:11px!important}
+.sidebar-nav button:nth-child(6n+1) .nav-icon{color:var(--aurex-tab-green)!important}
+.sidebar-nav button:nth-child(6n+2) .nav-icon{color:var(--aurex-tab-cyan)!important}
+.sidebar-nav button:nth-child(6n+3) .nav-icon{color:var(--aurex-tab-violet)!important}
+.sidebar-nav button:nth-child(6n+4) .nav-icon{color:var(--aurex-tab-amber)!important}
+.sidebar-nav button:nth-child(6n+5) .nav-icon{color:var(--aurex-tab-rose)!important}
+.sidebar-nav button:nth-child(6n) .nav-icon{color:var(--aurex-tab-blue)!important}
+.sidebar-nav button.active{background:linear-gradient(100deg,#e7f7ee,#f0fbf6)!important;border-color:#a8dbc0!important;box-shadow:inset 3px 0 #0b9668,0 3px 10px rgba(11,150,104,.08)!important}
+:root[data-theme="dark"] .sidebar-nav button.active{background:linear-gradient(100deg,#123d31,#163329)!important;border-color:#34765c!important;box-shadow:inset 3px 0 #49d5a0!important}
+
+.company-tabs,.company-tabs[role="tablist"],.tabs,[role="tablist"]{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px!important;
+}
+.company-tabs button,.tabs button,[role="tablist"] button{
+  border:1.5px solid #cfe4d7!important;border-radius:10px!important;
+  background:linear-gradient(145deg,#fff,#f5fbf7)!important;color:#315c47!important;
+  padding:9px 13px!important;font-weight:650!important;
+  box-shadow:0 2px 6px rgba(18,75,48,.045)!important;
+}
+.company-tabs button:nth-child(6n+2),.tabs button:nth-child(6n+2),[role="tablist"] button:nth-child(6n+2){border-color:#b9dfe8!important;background:linear-gradient(145deg,#f1fbfd,#fff)!important;color:#176b80!important}
+.company-tabs button:nth-child(6n+3),.tabs button:nth-child(6n+3),[role="tablist"] button:nth-child(6n+3){border-color:#d7cafa!important;background:linear-gradient(145deg,#f7f4ff,#fff)!important;color:#6548a9!important}
+.company-tabs button:nth-child(6n+4),.tabs button:nth-child(6n+4),[role="tablist"] button:nth-child(6n+4){border-color:#f0d8ad!important;background:linear-gradient(145deg,#fff9ed,#fff)!important;color:#94600e!important}
+.company-tabs button:nth-child(6n+5),.tabs button:nth-child(6n+5),[role="tablist"] button:nth-child(6n+5){border-color:#f0c9d5!important;background:linear-gradient(145deg,#fff4f7,#fff)!important;color:#a33e5d!important}
+.company-tabs button:nth-child(6n),.tabs button:nth-child(6n),[role="tablist"] button:nth-child(6n){border-color:#c9d8f4!important;background:linear-gradient(145deg,#f3f7ff,#fff)!important;color:#4264a2!important}
+.company-tabs button.active,.tabs button.active,[role="tablist"] button[aria-selected="true"],[role="tablist"] button.active{
+  color:#fff!important;border-color:#087f59!important;background:linear-gradient(115deg,#087f59,#10a878)!important;
+  box-shadow:0 5px 13px rgba(8,127,89,.20)!important;
+}
+.company-tabs button:hover,.tabs button:hover,[role="tablist"] button:hover{transform:translateY(-1px)!important;filter:saturate(1.08)}
+:root[data-theme="dark"] .company-tabs button,:root[data-theme="dark"] .tabs button,:root[data-theme="dark"] [role="tablist"] button{
+  background:#10263b!important;border-color:#35536b!important;color:#d9e8f1!important;
+}
+:root[data-theme="dark"] .company-tabs button:nth-child(6n+2),:root[data-theme="dark"] .tabs button:nth-child(6n+2){background:#10313b!important;border-color:#286071!important;color:#83d9e8!important}
+:root[data-theme="dark"] .company-tabs button:nth-child(6n+3),:root[data-theme="dark"] .tabs button:nth-child(6n+3){background:#252044!important;border-color:#54458a!important;color:#c4b5fd!important}
+:root[data-theme="dark"] .company-tabs button:nth-child(6n+4),:root[data-theme="dark"] .tabs button:nth-child(6n+4){background:#392e1b!important;border-color:#725323!important;color:#f4cc83!important}
+:root[data-theme="dark"] .company-tabs button:nth-child(6n+5),:root[data-theme="dark"] .tabs button:nth-child(6n+5){background:#3b2030!important;border-color:#754057!important;color:#ffafc3!important}
+:root[data-theme="dark"] .company-tabs button.active,:root[data-theme="dark"] .tabs button.active,:root[data-theme="dark"] [role="tablist"] button[aria-selected="true"]{background:linear-gradient(115deg,#087f59,#0aa879)!important;border-color:#42d6a2!important;color:#fff!important}
+
+/* Tables: tinted header bands, alternating rows, category highlights and clear hover states. */
+table{
+  border-collapse:separate!important;border-spacing:0!important;
+  border:1px solid var(--aurex-table-line)!important;border-radius:12px!important;overflow:hidden;
+  background:var(--surface)!important;
+}
+table thead th,table tr:first-child th,table th{
+  background:linear-gradient(100deg,var(--aurex-table-head),#f4faf7)!important;
+  color:#285c43!important;border-bottom:1px solid #cfe4d7!important;
+  font-size:10px!important;font-weight:800!important;letter-spacing:.65px!important;text-transform:uppercase;
+  padding:12px 10px!important;white-space:nowrap;
+}
+table tbody tr:nth-child(even) td{background:#f7fbf8}
+table tbody tr:nth-child(odd) td{background:#fff}
+table tbody tr:hover td{background:#eaf7ef!important}
+table td{padding:10px!important;border-bottom:1px solid #e6efe9!important;color:var(--ink)}
+table tbody tr:last-child td{border-bottom:0!important}
+table td:first-child{font-weight:600}
+:root[data-theme="dark"] table{border-color:#2b4a5e!important;background:#0d2036!important}
+:root[data-theme="dark"] table thead th,:root[data-theme="dark"] table tr:first-child th,:root[data-theme="dark"] table th{background:linear-gradient(100deg,#15372f,#142b3c)!important;color:#a8e8cb!important;border-color:#315365!important}
+:root[data-theme="dark"] table tbody tr:nth-child(even) td{background:#10263b}
+:root[data-theme="dark"] table tbody tr:nth-child(odd) td{background:#0d2036}
+:root[data-theme="dark"] table tbody tr:hover td{background:#173c3b!important}
+:root[data-theme="dark"] table td{border-color:#29445d!important}
+
+/* Chart frame, plot area, SVG grid, labels and legends. Keep data colours distinct and legible. */
+.chart-card{border-top:3px solid #0b9668!important}
+#chart{
+  position:relative;border:1px solid #cfe5d8!important;
+  background:linear-gradient(180deg,#f2faf5 0%,#fff 100%)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 14px rgba(20,90,55,.045)!important;
+}
+#chart svg{overflow:visible}
+#chart svg text{fill:#60766a!important;font-family:Inter,system-ui,sans-serif!important}
+#chart svg line{stroke:#dcebe2}
+#chart svg .grid-line,#chart svg .tick line{stroke:#e2eee7!important}
+#chart svg .axis-line{stroke:#9cb9a7!important}
+#chart svg .legend text{font-weight:650}
+#chart svg .series-revenue{stroke:#0b9668!important}
+#chart svg .series-expense{stroke:#d97706!important}
+#chart svg .series-cash{stroke:#138da8!important}
+:root[data-theme="dark"] .chart-card{border-top-color:#49d5a0!important}
+:root[data-theme="dark"] #chart{border-color:#315c57!important;background:linear-gradient(180deg,#102c32 0%,#0d2036 100%)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.025)!important}
+:root[data-theme="dark"] #chart svg text{fill:#b5cbd1!important}
+:root[data-theme="dark"] #chart svg line,:root[data-theme="dark"] #chart svg .grid-line,:root[data-theme="dark"] #chart svg .tick line{stroke:#29485a!important}
+:root[data-theme="dark"] #chart svg .axis-line{stroke:#668a8b!important}
+
+/* All data panels and secondary cards get subtle colour identity and matching dark surfaces. */
+.company-stat,.company-empty,.company-doc-category,.company-doc-row,.settings-grid,.account-dropdown,
+#transaction-center,#ledger-panel,#document-reader,#reports-panel,#settings-panel{
+  border-color:#d8e9df!important;
+}
+.company-stat:nth-child(4n+2),.company-doc-category:nth-child(4n+2){border-left:3px solid #138da8!important}
+.company-stat:nth-child(4n+3),.company-doc-category:nth-child(4n+3){border-left:3px solid #7655c9!important}
+.company-stat:nth-child(4n),.company-doc-category:nth-child(4n){border-left:3px solid #bd790d!important}
+.company-empty{background:linear-gradient(110deg,#f4faf6,#fff)!important}
+:root[data-theme="dark"] .company-stat,:root[data-theme="dark"] .company-empty,:root[data-theme="dark"] .company-doc-category,:root[data-theme="dark"] .company-doc-row,:root[data-theme="dark"] .settings-grid,:root[data-theme="dark"] .account-dropdown{border-color:#29485a!important}
+:root[data-theme="dark"] .company-empty{background:linear-gradient(110deg,#102b35,#0d2036)!important}
+:root[data-theme="dark"] .company-stat:nth-child(4n+2),:root[data-theme="dark"] .company-doc-category:nth-child(4n+2){border-left-color:#52c7df!important}
+:root[data-theme="dark"] .company-stat:nth-child(4n+3),:root[data-theme="dark"] .company-doc-category:nth-child(4n+3){border-left-color:#b19af4!important}
+:root[data-theme="dark"] .company-stat:nth-child(4n),:root[data-theme="dark"] .company-doc-category:nth-child(4n){border-left-color:#f4c16c!important}
+
+@media(max-width:560px){
+  .company-tabs,.tabs,[role="tablist"]{gap:6px!important}
+  .company-tabs button,.tabs button,[role="tablist"] button{padding:8px 10px!important;font-size:11px!important}
+  table{font-size:12px!important}
+  table th,table td{padding:8px 7px!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .company-tabs button:hover,.tabs button:hover,[role="tablist"] button:hover{transform:none!important}
+}
