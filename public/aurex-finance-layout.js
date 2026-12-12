@@ -123,7 +123,9 @@
       .finance-user-scope-note{margin:10px 0 0;color:var(--mute);font-size:10px;line-height:1.4}
       body[data-demo-role=user] #finance-workspace-container #kpis,
       body[data-demo-role=user] #finance-workspace-container .finance-recent,
-      body[data-demo-role=user] #finance-workspace-container .finance-due-grid{display:none!important}
+      body[data-demo-role=user] #finance-workspace-container .finance-due-grid,
+      body[data-demo-role=user] #finance-workspace-container .finance-overview-ask,
+      body[data-demo-role=user] #finance-workspace-container .finance-quick-actions button:nth-child(n+3){display:none!important}
       body:not([data-demo-role=user]) #finance-workspace-container .finance-user-activity,
       body:not([data-demo-role=user]) #finance-workspace-container .finance-user-today{display:none!important}
       @media(max-width:900px){.finance-user-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -262,7 +264,7 @@
     overview.append(userToday,monthly);
     function localDayKey(value){const d=value instanceof Date?value:new Date(value);if(!Number.isFinite(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
     function syncUserActivity(){
-      let records=[];try{const saved=JSON.parse(localStorage.getItem('aurex-demo-state-v1')||'{}');records=Array.isArray(saved.transactions)?saved.transactions:[]}catch(error){records=[]}
+      let saved={},records=[];try{saved=JSON.parse(localStorage.getItem('aurex-demo-state-v1')||'{}');records=Array.isArray(saved.transactions)?saved.transactions:[]}catch(error){saved={};records=[]}
       const now=new Date(),today=localDayKey(now),month=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
       const recorded=records.filter(item=>item&&item.recordedAt&&Number.isFinite(new Date(item.recordedAt).getTime()));
       const monthRows=recorded.filter(item=>localDayKey(item.recordedAt).slice(0,7)===month);
