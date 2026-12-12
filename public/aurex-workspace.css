@@ -953,3 +953,12 @@ body::before{
     font-size:12px!important;
   }
 }
+
+
+/* Inline settings feedback should not inherit the decorative live-status dot. */
+#settings-panel #cfg-status::before,
+#settings-panel #recurring-status::before,
+#settings-panel #budget-target-status::before{
+  display:none!important;
+  content:none!important;
+}
