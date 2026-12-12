@@ -31,7 +31,7 @@
     {name:'Today dashboard',keywords:'home dashboard overview cash forecast',target:'today'},
     {name:'Finance workspace',keywords:'finance invoices bills banking expenses',target:'finance'},
     {name:'AUREX Intelligence',keywords:'intelligence monitoring insights forecast',target:'intelligence'},
-    {name:'Approvals & review',keywords:'approvals review pending actions documents',target:'approvals'},
+    {name:'Activity & audit trail',keywords:'activity history audit log recorded actions',target:'activity'},
     {name:'Reports & exports',keywords:'reports export profit loss cashflow',target:'reports'},
     {name:'Settings',keywords:'settings preferences company currency',target:'settings'}
   ];
@@ -90,7 +90,7 @@
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
-    if(['today','finance','intelligence','approvals'].includes(target))window.returnToAurexHome?.();
+    if(['today','finance','intelligence','activity'].includes(target))window.returnToAurexHome?.();
     setActive(target==='finance'?'departments':target);
     if(target==='departments'){
       lastFocus=document.activeElement;
@@ -106,7 +106,7 @@
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
     if(target==='intelligence'){window.aurexSelectFinanceTab?.('intelligence');return;}
-    if(target==='approvals'){window.aurexSelectFinanceTab?.('activity');return;}
+    if(target==='activity'){window.aurexSelectFinanceTab?.('activity');return;}
     if(target==='today'){window.aurexSelectFinanceTab?.('overview');return;}
     const targetIds={today:'kpis',finance:'transaction-center'};
     const element=byId(targetIds[target]);
