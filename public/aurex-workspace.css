@@ -57,3 +57,6 @@ body.demo-locked main{margin-left:0}
 @media (min-width:1101px){
   .grid{grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr)}
 }
+@media (min-width:561px) and (max-width:720px){
+  .department-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
