@@ -7,25 +7,21 @@
   const results=byId('command-results');
   if(!department||!command||!search||!results)return;
 
-  // Explicit account-menu control avoids inconsistent native <details> tap behaviour on mobile.
+  // Accessible account dropdown works independently of other overlays.
   const accountMenu=document.querySelector('.account-menu');
   if(accountMenu){
-    const accountTrigger=accountMenu.querySelector('summary');
-    const syncAccountMenu=()=>accountTrigger?.setAttribute('aria-expanded',String(accountMenu.open));
-    accountTrigger?.setAttribute('aria-expanded','false');
-    accountTrigger?.addEventListener('click',event=>{
-      event.preventDefault();
-      accountMenu.open=!accountMenu.open;
-      syncAccountMenu();
-    });
-    accountMenu.addEventListener('toggle',syncAccountMenu);
-    document.addEventListener('click',event=>{
-      if(!accountMenu.contains(event.target)){accountMenu.open=false;syncAccountMenu();}
-    });
-    document.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&accountMenu.open){accountMenu.open=false;syncAccountMenu();accountTrigger?.focus();}
-    });
+    const accountTrigger=accountMenu.querySelector('.account-trigger');
+    const accountDropdown=accountMenu.querySelector('.account-dropdown');
+    const closeAccountMenu=()=>{if(accountDropdown)accountDropdown.hidden=true;accountTrigger?.setAttribute('aria-expanded','false');};
+    const openAccountMenu=()=>{if(accountDropdown)accountDropdown.hidden=false;accountTrigger?.setAttribute('aria-expanded','true');};
+    closeAccountMenu();
+    accountTrigger?.addEventListener('click',event=>{event.preventDefault();if(accountDropdown?.hidden)openAccountMenu();else closeAccountMenu();});
+    document.addEventListener('click',event=>{if(!accountMenu.contains(event.target))closeAccountMenu();});
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&accountDropdown&&!accountDropdown.hidden){closeAccountMenu();accountTrigger?.focus();}});
+    accountMenu.querySelectorAll('button.account-menu-item').forEach(item=>item.addEventListener('click',closeAccountMenu));
   }
+  const department=byId('department-overlay'),command=byId('command-overlay'),search=byId('command-search'),results=byId('command-results');
+  if(!department||!command||!search||!results)return;
 
   const routes=[
     {name:'Today dashboard',keywords:'home dashboard overview cash forecast',target:'today'},
