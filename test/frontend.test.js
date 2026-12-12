@@ -610,7 +610,7 @@ test('department hub uses the Finance white-and-emerald theme and account menu h
   assert.match(css, /AUREX connected business hub/);
   assert.match(css, /\.constellation-dialog\{[^}]*#fbfdfb/s);
   assert.match(css, /\.account-dropdown\.is-open\{display:block!important/);
-  assert.match(js, /Accessible account dropdown works independently of other overlays/);
+  assert.match(js, /Render the account menu in the document layer/);
   assert.match(js, /accountMenu\.classList\.add\('is-open'\)/);
   assert.match(js, /accountMenu\.classList\.remove\('is-open'\)/);
   assert.match(js, /aria-expanded/);
