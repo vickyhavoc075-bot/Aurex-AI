@@ -97,6 +97,9 @@ body.demo-locked main{display:none}
 .demo-access-picker span{font-size:10px;font-weight:750;letter-spacing:1.2px;color:var(--mute)}
 .demo-access-picker select{width:100%;border:0;outline:0;background:transparent;color:var(--ink);font:600 13px inherit;font-family:inherit;cursor:pointer}
 .demo-login-card{width:min(440px,100%);padding:30px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:0 24px 70px rgba(15,23,42,.12)}
+.demo-login-field{display:grid;gap:7px;margin:14px 0;color:var(--ink);font-size:12px;font-weight:650}
+.demo-login-field input,.demo-login-field select{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;font-weight:450;box-sizing:border-box}
+.demo-login-error{padding:10px 12px;border:1px solid rgba(180,35,24,.25);border-radius:8px;background:rgba(180,35,24,.06);color:var(--bad)!important}
 .demo-brand{font:700 30px Georgia,serif;letter-spacing:3px;margin-bottom:6px}
 .demo-kicker{font-size:11px;letter-spacing:2px;color:var(--accent);font-weight:700;text-transform:uppercase}
 .demo-login-card h1{font:600 23px Georgia,serif;margin:18px 0 8px}
@@ -138,23 +141,41 @@ body.demo-locked main{display:none}
   <label class="demo-access-picker" for="demo-access-type">
     <span>ACCESS TYPE</span>
     <select id="demo-access-type" aria-label="Select access type">
-      <option value="user">User</option>
-      <option value="admin">Admin</option>
       <option value="developer">Developer</option>
+      <option value="admin">Admin</option>
+      <option value="user" selected>User</option>
     </select>
   </label>
   <section class="demo-login-card" aria-labelledby="demo-login-title">
     <div class="demo-kicker">Business operating intelligence</div>
     <div class="demo-brand">AUREX</div>
     <p>The Intelligence That Runs Business</p>
-    <h1 id="demo-login-title">Employee access</h1>
-    <p>This is a temporary prototype demo. Sign-in is currently skipped so you can explore the employee workspace.</p>
-    <div class="demo-credentials" aria-label="Demo employee credentials">
-      <div class="demo-credential"><span>Demo username</span><b>employee@aurex.demo</b></div>
-      <div class="demo-credential"><span>Demo password</span><b>AurexDemo2026!</b></div>
-    </div>
-    <button class="btn" id="demo-continue" type="button">Continue as employee</button>
-    <p class="demo-temporary">Temporary demo access · Authentication will be added before launch.</p>
+    <h1 id="demo-login-title">User login</h1>
+    <p id="demo-login-description">Sign in to your assigned department workspace with your employee account.</p>
+    <form id="demo-login-form" novalidate>
+      <label class="demo-login-field" for="demo-login-email">Work email
+        <input id="demo-login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" required maxlength="180">
+      </label>
+      <label class="demo-login-field" for="demo-login-password">Password
+        <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required maxlength="128">
+      </label>
+      <label class="demo-login-field" id="demo-login-department-wrap" for="demo-login-department">Department
+        <select id="demo-login-department" name="department">
+          <option value="finance">Finance</option>
+          <option value="sales">Sales &amp; Revenue</option>
+          <option value="inventory">Inventory</option>
+          <option value="workforce">Workforce / HR</option>
+          <option value="procurement">Supplier / Procurement</option>
+          <option value="customer">Customer</option>
+          <option value="operations">Operations</option>
+          <option value="risk">Risk &amp; Compliance</option>
+          <option value="strategy">Projects &amp; Strategy</option>
+        </select>
+      </label>
+      <button class="btn" id="demo-continue" type="submit">Login as User</button>
+      <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
+    </form>
+    <p class="demo-temporary">Prototype login preview · Credentials are not yet verified by an employee authentication service.</p>
   </section>
 </div>
 
@@ -1389,27 +1410,43 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 <script>
 (function(){
   var gate=document.getElementById('demo-login');
+  var form=document.getElementById('demo-login-form');
   var button=document.getElementById('demo-continue');
   var picker=document.getElementById('demo-access-type');
-  if(!gate||!button||!picker)return;
-  var labels={user:'User',admin:'Admin',developer:'Developer'};
+  var title=document.getElementById('demo-login-title');
+  var description=document.getElementById('demo-login-description');
+  var departmentWrap=document.getElementById('demo-login-department-wrap');
+  var error=document.getElementById('demo-login-error');
+  if(!gate||!form||!button||!picker)return;
+  var profiles={
+    developer:{title:'Developer login',description:'AUREX platform team access for development, system configuration and all department workspaces.',button:'Login as Developer',department:false},
+    admin:{title:'Department Admin login',description:'Sign in to manage employees, settings and permissions within your assigned department.',button:'Login as Admin',department:true},
+    user:{title:'Department User login',description:'Sign in to your assigned department workspace with the access granted by your department Admin.',button:'Login as User',department:true}
+  };
   function applyAccessType(value){
-    var role=labels[value]?value:'user';
+    var role=profiles[value]?value:'user';
+    var profile=profiles[role];
     picker.value=role;
-    button.textContent='Continue as '+labels[role];
+    title.textContent=profile.title;
+    description.textContent=profile.description;
+    button.textContent=profile.button;
+    departmentWrap.hidden=!profile.department;
     document.body.dataset.demoRole=role;
-    var accountName=document.querySelector('.account-label b');
-    var accountRole=document.querySelector('.account-label small');
-    if(accountName)accountName.textContent=labels[role]+' preview';
-    if(accountRole)accountRole.textContent='Prototype access';
+    if(error){error.hidden=true;error.textContent=''}
     try{sessionStorage.setItem('aurex-demo-access-type',role)}catch(e){}
   }
   picker.addEventListener('change',function(){applyAccessType(picker.value)});
-  button.addEventListener('click',function(){
+  form.addEventListener('submit',function(event){
+    event.preventDefault();
+    var email=document.getElementById('demo-login-email');
+    var password=document.getElementById('demo-login-password');
+    if(!email.checkValidity()){email.reportValidity();return}
+    if(!password.value){password.focus();password.reportValidity();return}
     applyAccessType(picker.value);
-    document.body.classList.remove('demo-locked');
-    gate.hidden=true;
-    try{sessionStorage.setItem('aurex-demo-employee-entry','1')}catch(e){}
+    if(error){
+      error.textContent='Prototype only: employee sign-in is not enabled yet. These fields do not authenticate an account. Use the preview entry only after the authentication service is connected.';
+      error.hidden=false;
+    }
   });
   try{
     var saved=sessionStorage.getItem('aurex-demo-access-type')||'user';
