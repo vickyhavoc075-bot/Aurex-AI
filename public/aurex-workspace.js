@@ -155,13 +155,13 @@
     .app-sidebar{position:fixed!important;inset:0 auto 0 0!important;z-index:120!important;display:flex!important;flex-direction:column!important;width:min(318px,88vw)!important;height:100dvh!important;padding:24px 18px 20px!important;background:var(--surface)!important;border-right:1px solid var(--line)!important;border-radius:0 18px 18px 0!important;box-shadow:18px 0 48px rgba(14,45,28,.14)!important;transform:translateX(-105%)!important;visibility:hidden;pointer-events:none;transition:transform .42s cubic-bezier(.22,.78,.24,1),visibility .42s!important}
     .app-sidebar.drawer-open{transform:translateX(0)!important;visibility:visible;pointer-events:auto}
     .aurex-drawer-backdrop.drawer-open{opacity:1;visibility:visible;pointer-events:auto}
-    .sidebar-brand{position:relative!important;width:100%;padding:3px 48px 27px 7px!important}
+    .sidebar-brand{display:flex!important;position:relative!important;width:100%;padding:3px 48px 27px 7px!important}
     .aurex-drawer-close{position:absolute;top:0;right:0;width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:26px/1 system-ui;cursor:pointer;transition:background-color .2s ease,border-color .2s ease,transform .2s ease!important}
     .aurex-drawer-close:hover{background:#edf8f1;border-color:#a8d6b8;transform:rotate(90deg)!important}
     .sidebar-brand>span:last-child,.sidebar-label,.sidebar-nav button .nav-text,.sidebar-bottom button .nav-text,.sidebar-status{display:initial!important}
     .sidebar-nav{width:100%!important;display:grid!important;gap:6px!important}
-    .sidebar-nav button,.sidebar-bottom button{justify-content:flex-start!important;padding:12px 13px!important;min-height:46px!important}
-    .sidebar-status{margin-top:15px!important}
+    .sidebar-nav button,.sidebar-bottom button{display:flex!important;justify-content:flex-start!important;padding:12px 13px!important;min-height:46px!important}
+    .sidebar-status{display:block!important;margin-top:15px!important}.sidebar-bottom{display:block!important}
     main{max-width:1680px!important;width:calc(100% - 48px)!important;margin:0 auto!important;padding:28px clamp(18px,3.2vw,52px) 64px!important}
     .app-header{padding-left:66px!important}
     body.demo-locked .aurex-menu-trigger,body.demo-locked .aurex-drawer-backdrop{display:none!important}
