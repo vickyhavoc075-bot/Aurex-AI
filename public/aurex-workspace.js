@@ -1,18 +1,53 @@
 (function(){
   'use strict';
   const byId=id=>document.getElementById(id);
-  // Accessible account dropdown works independently of other overlays.
+  // Render the account menu in the document layer so dashboard cards and overflow containers cannot cover it.
   const accountMenu=document.querySelector('.account-menu');
   if(accountMenu){
     const accountTrigger=accountMenu.querySelector('.account-trigger');
     const accountDropdown=accountMenu.querySelector('.account-dropdown');
-    const closeAccountMenu=()=>{accountMenu.classList.remove('is-open');accountTrigger?.setAttribute('aria-expanded','false');};
-    const openAccountMenu=()=>{accountMenu.classList.add('is-open');accountTrigger?.setAttribute('aria-expanded','true');};
+    if(accountDropdown&&accountDropdown.parentElement!==document.body)document.body.appendChild(accountDropdown);
+    const positionAccountDropdown=()=>{
+      if(!accountTrigger||!accountDropdown)return;
+      const rect=accountTrigger.getBoundingClientRect(),gap=8,pad=12;
+      const width=Math.min(290,window.innerWidth-pad*2);
+      const left=Math.max(pad,Math.min(window.innerWidth-width,rect.right-width));
+      accountDropdown.style.width=width+'px';
+      accountDropdown.style.left=left+'px';
+      accountDropdown.style.right='auto';
+      accountDropdown.style.position='fixed';
+      accountDropdown.style.zIndex='100000';
+      const estimatedHeight=Math.min(accountDropdown.scrollHeight||360,window.innerHeight-pad*2);
+      const below=window.innerHeight-rect.bottom-gap-pad;
+      const top=below>=Math.min(estimatedHeight,220)?rect.bottom+gap:Math.max(pad,rect.top-gap-estimatedHeight);
+      accountDropdown.style.top=top+'px';
+      accountDropdown.style.maxHeight='calc(100dvh - 24px)';
+    };
+    const closeAccountMenu=()=>{
+      accountMenu.classList.remove('is-open');
+      accountDropdown?.classList.remove('is-open');
+      accountTrigger?.setAttribute('aria-expanded','false');
+    };
+    const openAccountMenu=()=>{
+      accountMenu.classList.add('is-open');
+      accountDropdown?.classList.add('is-open');
+      accountTrigger?.setAttribute('aria-expanded','true');
+      positionAccountDropdown();
+    };
     closeAccountMenu();
-    accountTrigger?.addEventListener('click',event=>{event.preventDefault();if(!accountMenu.classList.contains('is-open'))openAccountMenu();else closeAccountMenu();});
-    document.addEventListener('click',event=>{if(!accountMenu.contains(event.target))closeAccountMenu();});
-    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&accountMenu.classList.contains('is-open')){closeAccountMenu();accountTrigger?.focus();}});
-    accountMenu.querySelectorAll('button.account-menu-item').forEach(item=>item.addEventListener('click',closeAccountMenu));
+    accountTrigger?.addEventListener('click',event=>{
+      event.preventDefault();
+      if(accountMenu.classList.contains('is-open'))closeAccountMenu();else openAccountMenu();
+    });
+    document.addEventListener('click',event=>{
+      if(!accountMenu.contains(event.target)&&!accountDropdown?.contains(event.target))closeAccountMenu();
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&accountMenu.classList.contains('is-open')){closeAccountMenu();accountTrigger?.focus();}
+    });
+    window.addEventListener('resize',()=>{if(accountMenu.classList.contains('is-open'))positionAccountDropdown();});
+    window.addEventListener('scroll',()=>{if(accountMenu.classList.contains('is-open'))positionAccountDropdown();},true);
+    accountDropdown?.querySelectorAll('button.account-menu-item').forEach(item=>item.addEventListener('click',closeAccountMenu));
   }
   const department=byId('department-overlay'),command=byId('command-overlay'),search=byId('command-search'),results=byId('command-results');
   if(!department||!command||!search||!results)return;
