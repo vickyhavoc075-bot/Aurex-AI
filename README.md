@@ -24,7 +24,7 @@ Do not use the default application-directory database for business records on an
 
 ### Preview access gate
 
-The server supports an HTTP Basic Access gate. Set both of these as private Render environment variables to protect the preview site and API:
+The server supports an HTTP Basic Access gate. Set both of these as private Render environment variables to protect the preview site and API. Production refuses to start unless both are set and the password is at least 24 characters:
 
 ```text
 AUREX_ACCESS_USERNAME=<choose a private username>
