@@ -312,3 +312,17 @@ test('AUREX cards, KPI tiles, tabs and graph panels have stronger colourful bord
   assert.match(workspaceCss, /\.chart-card,#chart/);
   assert.match(workspaceCss, /:root\[data-theme="dark"\] \.company-tabs button\.active/);
 });
+
+
+test('AUREX signature visual system includes premium emerald hero, layered panels, motion and navy dark mode', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /AUREX Signature Experience/);
+  assert.match(css, /\.app-header::before/);
+  assert.match(css, /linear-gradient\(112deg,#062f23 0%,#07543a 48%,#087d59 100%\)/);
+  assert.match(css, /\.kpi::before/);
+  assert.match(css, /#ins \.ins:nth-child\(3n\+2\)/);
+  assert.match(css, /@keyframes aurex-enter/);
+  assert.match(css, /:root\[data-theme="dark"\] \.app-header/);
+  assert.match(css, /@media\(max-width:560px\)/);
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
+});
