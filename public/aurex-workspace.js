@@ -228,13 +228,15 @@
     document.body.append(menuTrigger,backdrop);
     function openDrawer(){
       sidebar.classList.add('drawer-open');backdrop.classList.add('drawer-open');
+      document.body.classList.add('aurex-drawer-is-open');
       menuTrigger.setAttribute('aria-expanded','true');
-      menuTrigger.setAttribute('aria-label','Close navigation menu');
-      menuTrigger.innerHTML='<span aria-hidden="true">×</span>';
+      menuTrigger.setAttribute('aria-label','Open navigation menu');
+      menuTrigger.innerHTML='<span aria-hidden="true">☰</span>';
       closeButton.focus();
     }
     function closeDrawer(restoreFocus){
       sidebar.classList.remove('drawer-open');backdrop.classList.remove('drawer-open');
+      document.body.classList.remove('aurex-drawer-is-open');
       menuTrigger.setAttribute('aria-expanded','false');
       menuTrigger.setAttribute('aria-label','Open navigation menu');
       menuTrigger.innerHTML='<span aria-hidden="true">☰</span>';
