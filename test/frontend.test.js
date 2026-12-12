@@ -411,7 +411,9 @@ test('invoice and document intelligence action buttons use consistent natural-wi
   assert.match(css, /min-width:112px!important/);
   assert.match(css, /height:36px!important/);
   assert.match(css, /padding:0 14px!important/);
-  assert.match(css, /align-self:flex-start!important/);
+  assert.match(css, /align-self:center!important/);
+  assert.match(css, /align-self:stretch!important/);
+  assert.match(css, /padding-top:24px!important/);
   assert.match(css, /align-items:center!important/);
   assert.match(css, /height:35px!important/);
   assert.match(css, /font-size:12px!important/);
