@@ -340,3 +340,14 @@ test('AUREX colour pass styles all workspace tabs, table rows, chart plot surfac
   assert.match(css, /:root\[data-theme="dark"\] #chart svg text/);
   assert.match(css, /prefers-reduced-motion:reduce/);
 });
+
+
+test('AUREX light workspace background blends soft white with a subtle sage flowing pattern', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /Two-tone canvas: soft white blended with a single sage-green flowing pattern/);
+  assert.match(css, /background-color:#f8faf7!important/);
+  assert.match(css, /radial-gradient\(ellipse 72% 54% at 0% 0%/);
+  assert.match(css, /radial-gradient\(ellipse 58% 48% at 100% 16%/);
+  assert.match(css, /linear-gradient\(128deg,#fbfcfa 0%,#f5f8f4 48%,#f9fbf8 100%\)/);
+  assert.match(css, /:root\[data-theme="dark"\] body::before\{display:none!important\}/);
+});
