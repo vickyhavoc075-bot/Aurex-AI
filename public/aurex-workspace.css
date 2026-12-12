@@ -873,3 +873,39 @@ body::before{
   .aurex-sparkle-layer{display:none!important}
   .aurex-sparkle{animation:none!important}
 }
+
+
+/* Keep invoice and document-intelligence actions compact and conventionally sized. */
+#document-reader .btn,
+#transaction-center form button[type="submit"]{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  width:auto!important;
+  min-width:0!important;
+  min-height:36px!important;
+  padding:8px 14px!important;
+  border-radius:8px!important;
+  font-size:13px!important;
+  font-weight:600!important;
+  line-height:1.25!important;
+  letter-spacing:normal!important;
+  white-space:nowrap!important;
+  box-shadow:0 2px 5px rgba(15,60,40,.10)!important;
+}
+#document-reader .company-action-row,
+#transaction-center form>div:last-child{
+  align-items:center!important;
+}
+#document-reader .btn:hover,
+#transaction-center form button[type="submit"]:hover{
+  transform:translateY(-1px);
+}
+@media(max-width:560px){
+  #document-reader .btn,
+  #transaction-center form button[type="submit"]{
+    min-height:34px!important;
+    padding:7px 11px!important;
+    font-size:12px!important;
+  }
+}
