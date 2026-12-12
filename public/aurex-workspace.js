@@ -26,17 +26,25 @@
     const closeAccountMenu=()=>{
       accountMenu.classList.remove('is-open');
       accountDropdown?.classList.remove('is-open');
+      if(accountDropdown){accountDropdown.style.setProperty('display','none','important');accountDropdown.setAttribute('aria-hidden','true');}
       accountTrigger?.setAttribute('aria-expanded','false');
     };
     const openAccountMenu=()=>{
+      if(!accountDropdown||!accountTrigger)return;
       accountMenu.classList.add('is-open');
-      accountDropdown?.classList.add('is-open');
-      accountTrigger?.setAttribute('aria-expanded','true');
+      accountDropdown.classList.add('is-open');
+      accountDropdown.removeAttribute('aria-hidden');
+      accountDropdown.style.setProperty('display','block','important');
+      accountDropdown.style.setProperty('visibility','visible','important');
+      accountDropdown.style.setProperty('opacity','1','important');
+      accountDropdown.style.setProperty('pointer-events','auto','important');
       positionAccountDropdown();
+      accountTrigger.setAttribute('aria-expanded','true');
     };
     closeAccountMenu();
     accountTrigger?.addEventListener('click',event=>{
       event.preventDefault();
+      event.stopPropagation();
       if(accountMenu.classList.contains('is-open'))closeAccountMenu();else openAccountMenu();
     });
     document.addEventListener('click',event=>{
