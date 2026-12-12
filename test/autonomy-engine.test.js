@@ -67,3 +67,23 @@ test('gross profit target uses revenue less returns and cost of goods sold',()=>
  const insight=listAutonomyInsights(db).find(x=>x.title==='Gross profit floor needs attention');
  assert.ok(insight);assert.match(insight.detail,/550.00/);db.close();
 });
+
+
+test('receivables and payables limits measure outstanding balances at the period end',()=>{
+ const db=fixture();
+ saveBudgetTarget(db,{metric:'receivables_limit',label:'Receivables cap',targetAmount:500,periodStart:'2026-03-01',periodEnd:'2026-03-31'});
+ saveBudgetTarget(db,{metric:'payables_limit',label:'Payables cap',targetAmount:500,periodStart:'2026-03-01',periodEnd:'2026-03-31'});
+ db.prepare("INSERT INTO journal_entries VALUES('old-invoice','demo-company','2026-02-10')").run();
+ db.prepare("INSERT INTO journal_entries VALUES('march-receipt','demo-company','2026-03-10')").run();
+ db.prepare("INSERT INTO journal_entries VALUES('old-bill','demo-company','2026-02-12')").run();
+ db.prepare("INSERT INTO journal_entries VALUES('march-payment','demo-company','2026-03-12')").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('old-invoice','demo-company','1100',100000,0)").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('march-receipt','demo-company','1100',0,25000)").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('old-bill','demo-company','2000',0,90000)").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('march-payment','demo-company','2000',30000,0)").run();
+ runAutonomyCheck(db,{asOf:new Date('2026-03-31T23:59:59Z')});
+ const insights=listAutonomyInsights(db).filter(x=>x.status==='open');
+ assert.match(insights.find(x=>x.title==='Receivables cap needs attention')?.detail||'',/750\\.00/);
+ assert.match(insights.find(x=>x.title==='Payables cap needs attention')?.detail||'',/600\\.00/);
+ db.close();
+});
