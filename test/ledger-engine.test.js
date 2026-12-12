@@ -287,3 +287,11 @@ test('end-to-end GST set-off clears output liability and reduces input credit an
   assert.equal(balances['1000']||0,-12000,'cash pays only the net liability after input credit set-off');
   assert.equal(entries.reduce((n,x)=>n+x.totalDebitMinor,0),entries.reduce((n,x)=>n+x.totalCreditMinor,0),'all GST journals remain balanced');
 });
+
+
+test('monetary minor units follow ISO currency decimal precision',()=>{
+ assert.equal(toMinorUnits(123,'JPY'),123);
+ assert.equal(toMinorUnits(12.345,'KWD'),12345);
+ assert.equal(toMinorUnits(12.34,'USD'),1234);
+ assert.throws(()=>toMinorUnits(10,'ZZZ'),/valid ISO 4217/);
+});
