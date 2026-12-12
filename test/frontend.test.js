@@ -189,6 +189,9 @@ test('workspace navigation points to visible destinations and the globe is disab
   assert.doesNotMatch(workspaceJs, /approvals:'ocr-review'/);
   assert.ok(workspaceJs.includes("history.scrollRestoration='manual'"));
   assert.ok(workspaceJs.includes("window.addEventListener('pageshow',resetInitialScroll)"));
+  assert.ok(!workspaceJs.includes("'smooth'"));
+  assert.ok(!html.includes("behavior:'smooth'"));
+  assert.ok(!html.includes('behavior:"smooth"'));
   assert.ok(workspaceCss.includes('#globe{display:none!important}'));
   assert.ok(workspaceCss.includes('main{'));
   assert.ok(workspaceCss.includes('z-index:2'));
