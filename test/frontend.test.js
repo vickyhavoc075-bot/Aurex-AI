@@ -480,10 +480,25 @@ test('department entry exposes all nine selectable workspaces', () => {
   assert.equal(ids.length, 9);
   assert.equal(new Set(ids).size, 9);
   assert.equal((selector.match(/disabled/g) || []).length, 0);
-  assert.match(selector, /Nine intelligence layers/i);
+  assert.match(selector, /One connected intelligence/i);
+  assert.doesNotMatch(selector, /nine intelligence layers/i);
 });
 test('non-finance department previews disclose foundation-only status', async () => {
   const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(workspace, /openDepartmentWorkspace/);
   assert.match(workspace, /not a live operational module/);
+});
+
+
+test('department hub uses the Finance white-and-emerald theme and account menu has explicit mobile controls', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(css, /AUREX connected business hub/);
+  assert.match(css, /\.constellation-dialog\{[^}]*#fbfdfb/s);
+  assert.match(css, /\.account-menu\[open\]>\.account-dropdown\{display:block!important/);
+  assert.match(js, /Explicit account-menu control avoids inconsistent native/);
+  assert.match(js, /accountMenu\.open=!accountMenu\.open/);
+  assert.match(js, /aria-expanded/);
+  assert.match(js, /item\[0\]\+' \/ CAPABILITY'/);
+  assert.doesNotThrow(() => new Function(js));
 });
