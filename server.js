@@ -612,7 +612,7 @@ app.post('/api/ledger/fixed-assets/:id/depreciate', fixedAssetLimiter, (req,res)
     if(!assetRow) return res.status(404).json({error:'Fixed asset was not found.'});
     if(assetRow.status!=='active') return res.status(409).json({error:'Disposed assets cannot be depreciated.'});
     const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
-    const scale=10**(new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]).get(company.base_currency)??2);
+    const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
     const amount=n=>n/scale;
     const throughDate=String(req.body?.throughDate||'');
     if(assetRow.last_depreciation_date && throughDate<=assetRow.last_depreciation_date) return res.status(409).json({error:'Depreciation date must be later than the last posted depreciation date.'});
