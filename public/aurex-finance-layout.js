@@ -50,6 +50,20 @@
       .finance-recent-head button{border:0;background:transparent;color:var(--accent);font:650 12px inherit;font-family:inherit;cursor:pointer}
       .finance-recent .scroll{overflow-x:auto}.finance-recent table{width:100%;min-width:440px}
       .finance-recent-empty{padding:12px 0;color:var(--mute);font-size:12px}
+      .finance-due-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 16px}
+      .finance-due-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+      .finance-due-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+      .finance-due-card-head h3{margin:0;font:600 15px/1.3 Georgia,serif;color:var(--ink)}
+      .finance-due-count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 7px;border-radius:20px;background:color-mix(in srgb,var(--accent) 9%,var(--surface));color:var(--accent);font-size:11px;font-weight:700}
+      .finance-due-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:12px}
+      .finance-due-row:first-child{border-top:0}
+      .finance-due-customer{min-width:0;overflow-wrap:anywhere;color:var(--ink);font-weight:600}
+      .finance-due-meta{display:block;margin-top:3px;color:var(--mute);font-size:11px;font-weight:400}
+      .finance-due-amount{flex:0 0 auto;color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
+      .finance-reminder-button{flex:0 0 auto;margin-top:5px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--accent);font:600 11px inherit;font-family:inherit;cursor:pointer}
+      .finance-reminder-draft{width:100%;min-height:72px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:11px/1.45 inherit;font-family:inherit;resize:vertical}
+      .finance-reminder-copy{margin-top:5px;padding:6px 9px;border:0;border-radius:7px;background:var(--accent);color:#fff;font:600 11px inherit;font-family:inherit;cursor:pointer}
+      @media(max-width:680px){.finance-due-grid{grid-template-columns:1fr}}
       .finance-register-filter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
       .finance-register-filter label{font-size:12px;color:var(--mute);font-weight:600}
       .finance-register-filter select{min-width:210px;max-width:100%;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px}
@@ -136,10 +150,62 @@
     recentHead.append(recentTitle,recentAll);
     const recentBody=document.createElement('div');recentBody.className='finance-recent-body';recentBody.setAttribute('aria-live','polite');
     recent.append(recentHead,recentBody);overview.append(recent);
+    const dueGrid=document.createElement('div');dueGrid.className='finance-due-grid';
+    function createDueCard(title){
+      const card=document.createElement('section');card.className='finance-due-card';
+      const head=document.createElement('div');head.className='finance-due-card-head';
+      const heading=document.createElement('h3');heading.textContent=title;
+      const count=document.createElement('span');count.className='finance-due-count';count.textContent='0';
+      head.append(heading,count);const body=document.createElement('div');body.className='finance-due-body';card.append(head,body);dueGrid.append(card);
+      return {card,count,body};
+    }
+    const dueWeekCard=createDueCard('Due this week');
+    const overdueCard=createDueCard('Overdue customers');
+    overview.append(dueGrid);
+    function formatDueAmount(amount,currency){
+      try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:currency||'INR',maximumFractionDigits:0}).format(Number(amount||0));}
+      catch(error){return String(amount||0)+' '+(currency||'INR')}
+    }
+    function syncDueSections(){
+      const snapshot=typeof window.__aurexSnapshot==='function'?window.__aurexSnapshot():null;
+      const receivables=Array.isArray(snapshot?.receivables)?snapshot.receivables:[];
+      const due=receivables.filter(item=>Number.isFinite(Number(item.dueInDays))&&Number(item.dueInDays)>=0&&Number(item.dueInDays)<=7);
+      const overdue=receivables.filter(item=>Number.isFinite(Number(item.dueInDays))&&Number(item.dueInDays)<0);
+      dueWeekCard.count.textContent=String(due.length);overdueCard.count.textContent=String(overdue.length);
+      function renderRows(target,items,isOverdue){
+        target.body.replaceChildren();
+        if(!items.length){const empty=document.createElement('div');empty.className='finance-recent-empty';empty.textContent=isOverdue?'No overdue customers.':'No customer payments due in the next 7 days.';target.body.append(empty);return;}
+        items.sort((a,b)=>Number(a.dueInDays)-Number(b.dueInDays)).forEach(item=>{
+          const row=document.createElement('div');row.className='finance-due-row';
+          const info=document.createElement('div');info.style.minWidth='0';
+          const customer=document.createElement('div');customer.className='finance-due-customer';customer.textContent=String(item.customer||'Unnamed customer');
+          const meta=document.createElement('span');meta.className='finance-due-meta';
+          const days=Math.abs(Number(item.dueInDays));meta.textContent=isOverdue?(days===1?'1 day overdue':days+' days overdue'):(days===0?'Due today':days===1?'Due tomorrow':'Due in '+days+' days');
+          info.append(customer,meta);
+          if(isOverdue){
+            const prepare=document.createElement('button');prepare.type='button';prepare.className='finance-reminder-button';prepare.textContent='Prepare reminder';
+            prepare.addEventListener('click',()=>{
+              const existing=info.querySelector('.finance-reminder-draft');
+              if(existing){existing.remove();info.querySelector('.finance-reminder-copy')?.remove();prepare.textContent='Prepare reminder';return;}
+              const draft=document.createElement('textarea');draft.className='finance-reminder-draft';draft.readOnly=true;
+              draft.value='Hello '+String(item.customer||'')+', this is a friendly reminder that '+formatDueAmount(item.amount,snapshot?.currency)+' remains outstanding and was due '+days+' day'+(days===1?'':'s')+' ago. Please let us know when we can expect the payment. Thank you.';
+              const copy=document.createElement('button');copy.type='button';copy.className='finance-reminder-copy';copy.textContent='Copy message';
+              copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(draft.value);copy.textContent='Copied';}catch(error){draft.focus();draft.select();copy.textContent='Select and copy message';}});
+              info.append(draft,copy);prepare.textContent='Hide reminder';
+            });
+            info.append(prepare);
+          }
+          const amount=document.createElement('div');amount.className='finance-due-amount';amount.textContent=formatDueAmount(item.amount,snapshot?.currency);
+          row.append(info,amount);target.body.append(row);
+        });
+      }
+      renderRows(dueWeekCard,due,false);renderRows(overdueCard,overdue,true);
+    }
+    syncDueSections();
     function syncRecentTransactions(){
       const source=byId('transaction-tab-content');
       const table=source?.querySelector('table');
-      if(!table){recentBody.innerHTML='<div class="finance-recent-empty">Your latest recorded transactions will appear here.</div>';return;}
+      if(!table){recentBody.innerHTML='<div class="finance-recent-empty">Your latest recorded transactions will appear here.</div>';syncDueSections();return;}
       const sourceRows=Array.from(table.querySelectorAll('tbody tr'));
       const records=[];
       for(let i=0;i<sourceRows.length;i++){
@@ -148,11 +214,12 @@
         records.push(row.cloneNode(true));
         if(records.length===5)break;
       }
-      if(!records.length){recentBody.innerHTML='<div class="finance-recent-empty">No transactions have been recorded yet.</div>';return;}
+      if(!records.length){recentBody.innerHTML='<div class="finance-recent-empty">No transactions have been recorded yet.</div>';syncDueSections();return;}
       const copy=table.cloneNode(false);copy.removeAttribute('id');
       const head=table.querySelector('thead');if(head)copy.append(head.cloneNode(true));
       const body=document.createElement('tbody');records.forEach(row=>body.append(row));copy.append(body);
       const wrap=document.createElement('div');wrap.className='scroll';wrap.append(copy);recentBody.replaceChildren(wrap);
+      syncDueSections();
     }
     recentAll.addEventListener('click',()=>{
       const all=byId('tx-show-all');
