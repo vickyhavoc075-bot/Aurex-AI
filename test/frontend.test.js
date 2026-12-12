@@ -185,8 +185,8 @@ test('workspace navigation points to visible destinations and the globe is disab
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(html, /id="autonomy-monitor-card"/);
   assert.match(html, /id="ins"/);
-  assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\('intelligence'\)/);
-  assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\('activity'\)/);
+  assert.match(workspaceJs, /\['invoices','documents','banking','working-capital','intelligence','activity'\]\.includes\(target\)/);
+  assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\(target==='activity'\?'activity':target\)/);
   assert.match(workspaceJs, /window\.returnToAurexHome\?\.\(\)/);
   const financeLayoutJs = await readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8');
   assert.match(financeLayoutJs, /window\.aurexSelectFinanceTab=selectTab/);
@@ -238,7 +238,8 @@ test('every visible navigation label matches its destination', async () => {
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(html, /data-view="activity"[^>]*>[^<]*<span class="nav-icon">◷<\/span><span class="nav-text">Activity/);
   assert.match(workspaceJs, /name:'Activity & audit trail'.*target:'activity'/);
-  assert.match(workspaceJs, /target==='activity'.*aurexSelectFinanceTab.*'activity'/);
+  assert.match(workspaceJs, /target==='activity'.*target/);
+  assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\(target==='activity'\?'activity':target\)/);
   assert.doesNotMatch(html, /data-view="approvals"/);
 });
 
@@ -279,7 +280,7 @@ test('bank statement matching preserves the selected account and blocks empty ma
   assert.match(html, /openBankStatementReview\(id,account.value\)/);
   assert.match(html, /b.disabled=line.status==='matched'\|\|!select.value/);
   assert.match(html, /select.disabled=line.status==='matched'/);
-  assert.match(html, /select.addEventListener\('change',\(\)=>\{b.disabled=!select.value\}\)/);
+  assert.match(html, /select.addEventListener\('change',\(\)=>\{b.disabled=line.status==='matched'\|\|!select.value\}\)/);
   assert.match(html, /api\/bank-statement-lines\/.*\/match/);
 });
 
