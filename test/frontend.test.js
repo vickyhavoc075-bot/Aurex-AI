@@ -52,7 +52,7 @@ test('unsupported transaction types are blocked until ledger mappings exist', ()
 });
 
 test('invoice settlement matching is checked before a ledger posting request', () => {
-  const validation = html.indexOf("var preReceiptMatches=");
+  const validation = html.indexOf("var preReceivableMatches=");
   const posting = html.indexOf("fetch('/api/ledger/post-transaction'");
   assert.ok(validation >= 0 && posting > validation);
 });
