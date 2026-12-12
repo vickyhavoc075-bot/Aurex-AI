@@ -16,6 +16,16 @@
     {name:'Settings',keywords:'settings preferences company currency',target:'settings'}
   ];
   let lastFocus=null;
+
+  // Never restore a stale deep scroll position when AUREX is opened or reloaded.
+  try{if('scrollRestoration' in history)history.scrollRestoration='manual';}catch(error){}
+  function resetInitialScroll(){
+    if(location.hash)return;
+    window.scrollTo({top:0,left:0,behavior:'auto'});
+    window.requestAnimationFrame(()=>window.scrollTo({top:0,left:0,behavior:'auto'}));
+  }
+  window.addEventListener('pageshow',resetInitialScroll);
+  window.addEventListener('load',resetInitialScroll,{once:true});
   function setActive(target){
     document.querySelectorAll('.sidebar-nav [data-view]').forEach(button=>{
       const active=button.dataset.view===target;
@@ -67,6 +77,10 @@
       return;
     }
     if(target==='command'){openCommand();return;}
+    if(target==='finance'){
+      window.scrollTo({top:0,left:0,behavior:'auto'});
+      return;
+    }
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
     const targetIds={
@@ -129,62 +143,5 @@
     }
   });
 
-  // Lightweight animated globe: pauses in background tabs and respects reduced motion.
-  const canvas=byId('globe');
-  const context=canvas?.getContext?.('2d');
-  if(!canvas||!context)return;
-  const points=[];
-  const colors=['#38bdf8','#6366f1','#a855f7','#ec4899','#f59e0b','#14b8a6'];
-  for(let i=0;i<520;i++){
-    const y=1-2*(i+.5)/520,r=Math.sqrt(1-y*y),angle=i*2.39996;
-    points.push({x:Math.cos(angle)*r,y,z:Math.sin(angle)*r});
-  }
-  let width=0,height=0,radius=0,centerX=0,centerY=0,frame=0,lastFrame=0,paused=false;
-  const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  function resize(){
-    const ratio=Math.min(1.5,window.devicePixelRatio||1);
-    width=window.innerWidth;height=window.innerHeight;
-    canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
-    context.setTransform(ratio,0,0,ratio,0,0);
-    radius=Math.min(width<560?165:470,Math.max(width<560?125:220,Math.min(width,height)*.46));
-    centerX=width>820?width*.61:width*.5;
-    centerY=width<560?height*.32:height*.52;
-    if(reduceMotion.matches)draw(0);
-  }
-  function draw(time){
-    context.clearRect(0,0,width,height);
-    const angle=time*.000025+.8,cos=Math.cos(angle),sin=Math.sin(angle);
-    const dark=document.documentElement.dataset.theme==='dark';
-    context.beginPath();context.arc(centerX,centerY,radius,0,Math.PI*2);
-    context.strokeStyle=dark?'rgba(56,189,248,.22)':'rgba(2,10,22,.22)';
-    context.lineWidth=1;context.stroke();
-    points.forEach(point=>{
-      const x=point.x*cos+point.z*sin,z=-point.x*sin+point.z*cos;
-      if(z<-.08)return;
-      context.fillStyle=dark?(z>.6?'rgba(125,211,252,.66)':'rgba(56,189,248,.18)'):(z>.6?'rgba(2,10,22,.62)':'rgba(2,10,22,.19)');
-      const size=z>.65?1.5:1;
-      context.fillRect(centerX+x*radius,centerY-point.y*radius,size,size);
-    });
-    const nodes=[[-.78,-.22],[.04,-.1],[.48,.18],[.82,-.34],[-.22,.56],[.34,-.62]];
-    nodes.forEach((point,index)=>{
-      const x=point[0]*cos+point[1]*sin,z=-point[0]*sin+point[1]*cos;
-      if(z<-.2)return;
-      const px=centerX+x*radius,py=centerY-point[1]*radius;
-      context.beginPath();context.arc(px,py,2,0,Math.PI*2);context.fillStyle=colors[index];context.fill();
-      context.beginPath();context.arc(px,py,8,0,Math.PI*2);context.strokeStyle=colors[index]+'55';context.stroke();
-    });
-  }
-  function animate(time){
-    if(paused||document.hidden||reduceMotion.matches){frame=0;return;}
-    if(time-lastFrame>=40){draw(time);lastFrame=time;}
-    frame=window.requestAnimationFrame(animate);
-  }
-  function start(){if(!frame&&!paused&&!document.hidden&&!reduceMotion.matches)frame=window.requestAnimationFrame(animate);}
-  function stop(){paused=true;if(frame)window.cancelAnimationFrame(frame);frame=0;}
-  function resume(){paused=false;if(reduceMotion.matches)draw(0);else start();}
-  window.addEventListener('resize',resize,{passive:true});
-  document.addEventListener('visibilitychange',()=>document.hidden?stop():resume());
-  reduceMotion.addEventListener?.('change',()=>reduceMotion.matches?stop():resume());
-  new MutationObserver(()=>{if(reduceMotion.matches)draw(0);}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-  resize();if(reduceMotion.matches)draw(0);else start();
+  // Decorative globe motion removed in favour of the clean green-and-white interface.
 })();
