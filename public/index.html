@@ -1643,12 +1643,14 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 (function(){
  const status=document.getElementById('autonomy-status'),issues=document.getElementById('autonomy-insights');
  async function refreshAutonomy(){try{
-  const [s,i]=await Promise.all([fetch('/api/autonomy/status').then(r=>r.json()),fetch('/api/autonomy/insights').then(r=>r.json())]),rt=s.runtime||{};
-  status.textContent='Server worker: '+(rt.status||'starting')+' · Last check: '+(rt.last_check_at?new Date(rt.last_check_at).toLocaleString():'not yet recorded')+' · Checks completed: '+(rt.checks_completed||0)+' · Documents queued: '+(s.queuedDocuments||0)+(s.persistentDatabasePathConfigured?' · DB_PATH configured':' · WARNING: persistent DB_PATH is not configured');
-  issues.replaceChildren();const open=(i.insights||[]).filter(x=>x.status==='open');
-  if(!open.length){const p=document.createElement('p');p.className='sub';p.textContent='No open monitoring issues. AUREX continues checking budgets and reconciliation discrepancies on the server.';issues.append(p);return}
+  const [s,i]=await Promise.all([fetch('/api/autonomy/status').then(r=>r.json()),fetch('/api/autonomy/insights').then(r=>r.json())]);
+  const open=(i.insights||[]).filter(x=>x.status==='open');
+  const critical=open.some(x=>String(x.severity||'').toLowerCase()==='critical');
+  status.textContent=critical?'Critical · '+open.length+' open signal(s)':open.length?'Needs attention · '+open.length+' open signal(s)':'Healthy · Monitoring active';
+  issues.replaceChildren();
+  if(!open.length){const p=document.createElement('p');p.className='sub';p.textContent='No open monitoring issues.';issues.append(p);return}
   open.forEach(x=>{const row=document.createElement('div');row.className='company-activity-row';row.style.display='block';row.style.padding='12px 0';const head=document.createElement('b');head.textContent='['+x.severity.toUpperCase()+'] '+x.title;const detail=document.createElement('div');detail.className='sub';detail.textContent=x.category+' · '+x.detail;row.append(head,detail);issues.append(row)});
- }catch(e){status.textContent='Monitoring status unavailable: '+e.message;issues.textContent='AUREX could not retrieve monitoring results. Check the server and worker health.'}}
+ }catch(e){status.textContent='Needs attention · monitoring status unavailable';issues.textContent='Health checks could not be refreshed.'}}
  const budgetForm=document.getElementById('budget-target-form'),budgetStatus=document.getElementById('budget-target-status'),budgetList=document.getElementById('budget-targets-list');
  async function refreshBudgets(){if(!budgetList)return;try{const data=await fetch('/api/budgets').then(r=>r.json());budgetList.replaceChildren();if(!data.targets.length){budgetList.textContent='No company targets set yet.';return}
   data.targets.forEach(t=>{const row=document.createElement('div');row.className='company-activity-row';const title=document.createElement('b');title.textContent=t.label+' · '+t.metric.replaceAll('_',' ');const detail=document.createElement('div');detail.className='sub';detail.textContent=new Intl.NumberFormat('en-IN',{style:'currency',currency:data.currency||'INR'}).format(t.target_minor/100)+' · '+t.period_start+' to '+t.period_end;row.append(title,detail);budgetList.append(row)});
