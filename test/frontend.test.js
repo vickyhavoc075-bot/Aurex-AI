@@ -246,7 +246,7 @@ test('all frontend API paths have matching server route declarations', async () 
   const apiPaths = [...html.matchAll(/fetch\((['"`])([^'"`]+)\1/g)].map(([, , path]) => path.split('?')[0]);
   for (const path of [...new Set(apiPaths)]) {
     const prefix = path;
-    assert.ok(routePaths.some(route => { const base = route.replace(/:\w+/g, ''); return prefix === base.replace(/\/$/, '') || prefix.startsWith(base); }), 'No server route for frontend path: ' + path);
+    assert.ok(routePaths.some(route => { const base = route.split('/:')[0]; return prefix === base || prefix.startsWith(base + '/') || base.startsWith(prefix); }), 'No server route for frontend path: ' + path);
   }
 });
 
