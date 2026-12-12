@@ -401,3 +401,13 @@ test('AUREX adds subtle random multicolour sparkle blinks across the workspace w
   assert.match(js, /sparkleCount<18/);
   assert.doesNotThrow(() => new Function(js));
 });
+
+
+test('invoice and document intelligence action buttons use compact standard sizing', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /#document-reader \.btn,[\\s\\S]*?#transaction-center form button\[type="submit"\]/);
+  assert.match(css, /min-height:36px!important/);
+  assert.match(css, /padding:8px 14px!important/);
+  assert.match(css, /font-size:13px!important/);
+  assert.match(css, /@media\(max-width:560px\)[\\s\\S]*?min-height:34px!important/);
+});
