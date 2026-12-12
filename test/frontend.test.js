@@ -173,7 +173,7 @@ test('AUREX redesigned workspace assets and nine-department selector are wired',
   assert.equal((html.match(/class="department-tile/g) || []).length, 9);
   assert.match(html, /data-view="intelligence"/);
   assert.match(html, /data-view="approvals"/);
-  assert.match(workspaceCss, /#10243f|#071426/i);
+  assert.match(workspaceCss, /--accent:#0f766e/);\n  assert.match(workspaceCss, /--bg:#ffffff/);
   assert.match(workspaceJs, /requestAnimationFrame/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
@@ -210,4 +210,23 @@ test('AI Insights and dashboard grids stay readable at medium viewport widths', 
   assert.match(workspaceCss, /\.grid,\.grid>\*\{min-width:0\}/);
   assert.match(workspaceCss, /#ins,\.ins\{min-width:0;overflow-wrap:anywhere\}/);
   assert.match(workspaceCss, /#ins \.ins>div\{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px\}/);
+});
+
+test('AUREX uses a calm green-and-white theme with restrained motion', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(html, /--accent:#0f766e/);
+  assert.match(html, /--chart:#15803d/);
+  assert.match(workspaceCss, /background:var\\(--bg\\)!important/);
+  assert.match(workspaceCss, /\\*,\\*::before,\\*::after\\{animation:none!important/);
+  assert.match(workspaceCss, /transition:background-color \.14s ease/);
+  assert.doesNotMatch(workspaceCss, /linear-gradient\\(135deg,#38bdf8/);
+});
+
+test('fresh page entry and finance selection both begin at the top of the workspace', async () => {
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(workspaceJs, /history\\.scrollRestoration='manual'/);
+  assert.match(workspaceJs, /window\\.addEventListener\\('pageshow',resetInitialScroll\\)/);
+  assert.match(workspaceJs, /window\\.addEventListener\\('load',resetInitialScroll/);
+  assert.match(workspaceJs, /if\\(target==='finance'\\)[\\s\\S]*?window\\.scrollTo\\(\\{top:0,left:0,behavior:'auto'\\}\\)/);
+  assert.match(html, /\\|\\|'light'\\}catch\\(e\\)\\{return'light'\\}/);
 });
