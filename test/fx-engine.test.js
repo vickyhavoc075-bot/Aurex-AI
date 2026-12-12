@@ -27,7 +27,7 @@ test('provider failure uses a visibly stale cached rate only within the allowed 
  assert.equal(result.stale,true);assert.ok(result.warning);db.close();
 });
 test('invalid currency codes are rejected',()=>{
- assert.throws(()=>validateCurrencyCode('US'));assert.throws(()=>validateCurrencyCode('USDD'));
+ assert.throws(()=>validateCurrencyCode('US'));assert.throws(()=>validateCurrencyCode('USDD'));assert.throws(()=>validateCurrencyCode('ZZZ'));
 });
 
 
@@ -37,4 +37,12 @@ test('FX lookup rejects impossible and future historical dates before calling th
  await assert.rejects(fetchFxRate(db,'INR','USD',{date:'2026-02-30',now:Date.parse('2026-12-12T00:00:00Z'),fetchImpl}),/valid date/);
  await assert.rejects(fetchFxRate(db,'INR','USD',{date:'2026-12-13',now:Date.parse('2026-12-12T00:00:00Z'),fetchImpl}),/valid date/);
  assert.equal(called,false);db.close();
+});
+
+
+test('identity FX rates still validate historical dates',async()=>{
+ const db=fixture();
+ await assert.rejects(fetchFxRate(db,'INR','INR',{date:'2026-02-30',now:Date.parse('2026-12-12T00:00:00Z')}),/valid date/);
+ const result=await fetchFxRate(db,'INR','INR',{date:'2026-12-11',now:Date.parse('2026-12-12T00:00:00Z')});
+ assert.equal(result.rateDate,'2026-12-11');db.close();
 });
