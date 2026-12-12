@@ -91,7 +91,7 @@ function actualFor(db,companyId,metric,start,end) {
   const map={
     revenue_target:["a.account_type='income'",'l.credit_minor-l.debit_minor','period'],
     expense_limit:["a.account_type='expense'",'l.debit_minor-l.credit_minor','period'],
-    cash_minimum:["a.code IN (\\'1000\\',\\'1010\\',\\'1020\\')",'l.debit_minor-l.credit_minor','all'],
+    cash_minimum:["a.code IN (\'1000\',\'1010\',\'1020\')",'l.debit_minor-l.credit_minor','all'],
     receivables_limit:["a.code='1100'",'l.debit_minor-l.credit_minor','asOf'],
     payables_limit:["a.code='2000'",'l.credit_minor-l.debit_minor','asOf'],
     gross_profit_target:["a.code IN ('4000','4050','5000')",'l.credit_minor-l.debit_minor','period'],
