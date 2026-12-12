@@ -145,6 +145,32 @@
 
   // Decorative globe motion removed in favour of the clean green-and-white interface.
 
+  // Ambient meteor-like star trails, visible only in dark mode.
+  if(!document.querySelector('.aurex-starfield')){
+    const starfield=document.createElement('div');
+    starfield.className='aurex-starfield';
+    starfield.setAttribute('aria-hidden','true');
+    const starPaths=[
+      {x:'-8%',y:'-10%',duration:'58s',delay:'-31s',tail:'54px'},
+      {x:'14%',y:'-24%',duration:'66s',delay:'-8s',tail:'68px'},
+      {x:'38%',y:'-32%',duration:'72s',delay:'-49s',tail:'48px'},
+      {x:'-22%',y:'22%',duration:'64s',delay:'-19s',tail:'60px'},
+      {x:'62%',y:'-18%',duration:'76s',delay:'-57s',tail:'52px'},
+      {x:'-12%',y:'58%',duration:'82s',delay:'-38s',tail:'44px'}
+    ];
+    starPaths.forEach(path=>{
+      const star=document.createElement('span');
+      star.className='aurex-star';
+      star.style.setProperty('--start-x',path.x);
+      star.style.setProperty('--start-y',path.y);
+      star.style.setProperty('--duration',path.duration);
+      star.style.setProperty('--delay',path.delay);
+      star.style.setProperty('--tail',path.tail);
+      starfield.append(star);
+    });
+    document.body.prepend(starfield);
+  }
+
   // Collapsible top-left navigation drawer.
   const drawerStyle=document.createElement('style');
   drawerStyle.id='aurex-navigation-drawer-styles';
