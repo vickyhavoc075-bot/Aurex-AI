@@ -127,6 +127,7 @@ body.demo-locked main{display:none}
 })();
 
 </script>
+<link rel="stylesheet" href="/aurex-workspace.css">
 </head>
 <body class="demo-locked">
 
@@ -145,6 +146,37 @@ body.demo-locked main{display:none}
     <p class="demo-temporary">Temporary demo access · Authentication will be added before launch.</p>
   </section>
 </div>
+
+<canvas id="globe" aria-hidden="true"></canvas>
+<aside class="app-sidebar" aria-label="AUREX primary navigation">
+ <div class="sidebar-brand"><span class="brand-mark">A</span><span><strong>AUREX</strong><small>BUSINESS INTELLIGENCE</small></span></div>
+ <div class="sidebar-label">Workspace</div><nav class="sidebar-nav">
+ <button class="active" data-view="today"><span class="nav-icon">⌂</span><span class="nav-text">Today</span></button>
+ <button data-view="departments"><span class="nav-icon">▦</span><span class="nav-text">Departments</span></button>
+ <button data-view="intelligence"><span class="nav-icon">✧</span><span class="nav-text">AUREX Intelligence</span></button>
+ <button data-view="approvals"><span class="nav-icon">✓</span><span class="nav-text">Approvals</span></button>
+ <button data-view="reports"><span class="nav-icon">▥</span><span class="nav-text">Reports</span></button>
+ <button data-view="command"><span class="nav-icon">⌘</span><span class="nav-text">Command</span></button></nav>
+ <div class="sidebar-spacer"></div><div class="sidebar-status"><b><span style="color:#2dd4bf">●</span> Finance workspace</b>Preview environment · Demo data</div>
+ <div class="sidebar-bottom"><button id="sidebar-settings"><span class="nav-icon">⚙</span><span class="nav-text">Settings</span></button></div>
+</aside>
+<section class="department-overlay" id="department-overlay" role="dialog" aria-modal="true" aria-labelledby="department-title"><div class="department-dialog">
+ <div style="color:#7dd3fc;font-size:10px;font-weight:800;letter-spacing:2px">AUREX WORKSPACE</div><h2 id="department-title">Choose your department</h2>
+ <p style="color:#9db3ca;font-size:13px;margin:0">Select a workspace to continue. This preview currently provides Finance; the other department workspaces are planned, not yet enabled.</p>
+ <div class="department-grid">
+ <button class="department-tile available" id="select-finance"><span class="dept-icon">▤</span><strong>Finance</strong><small>Available in this preview</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">↗</span><strong>Sales & Revenue</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">▦</span><strong>Inventory</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">♙</span><strong>Workforce & HR</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">⇄</span><strong>Procurement</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">♡</span><strong>Customer</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">⌘</span><strong>Operations</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">◇</span><strong>Risk & Compliance</strong><small>Planned workspace</small></button>
+ <button class="department-tile" disabled><span class="dept-icon">◎</span><strong>Projects & Strategy</strong><small>Planned workspace</small></button>
+ </div></div></section>
+<section class="command-overlay" id="command-overlay" role="dialog" aria-modal="true" aria-label="AUREX command"><div class="command-dialog">
+ <input class="command-search" id="command-search" placeholder="Search pages and actions…" autocomplete="off"><div class="command-results" id="command-results"></div><div class="command-hint">Enter to open · Esc to close · Ctrl/⌘ K</div>
+ </div></section>
 
 <div class="ambient-backdrop" aria-hidden="true"></div>
 <main>
@@ -1198,7 +1230,8 @@ if(reportNav&&reportsPanel){
   var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
   var win=window.open('','_blank');if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
   var filterLabel='Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');
-  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()}<\/script></body></html>');
+  win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print()}<\/script><script src="/aurex-workspace.js" defer></script>
+</body></html>');
   win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
  });
  $('report-full-pack').addEventListener('click',function(){
