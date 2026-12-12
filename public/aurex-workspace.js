@@ -6,12 +6,12 @@
   if(accountMenu){
     const accountTrigger=accountMenu.querySelector('.account-trigger');
     const accountDropdown=accountMenu.querySelector('.account-dropdown');
-    const closeAccountMenu=()=>{if(accountDropdown)accountDropdown.hidden=true;accountTrigger?.setAttribute('aria-expanded','false');};
-    const openAccountMenu=()=>{if(accountDropdown)accountDropdown.hidden=false;accountTrigger?.setAttribute('aria-expanded','true');};
+    const closeAccountMenu=()=>{accountMenu.classList.remove('is-open');accountTrigger?.setAttribute('aria-expanded','false');};
+    const openAccountMenu=()=>{accountMenu.classList.add('is-open');accountTrigger?.setAttribute('aria-expanded','true');};
     closeAccountMenu();
-    accountTrigger?.addEventListener('click',event=>{event.preventDefault();if(accountDropdown?.hidden)openAccountMenu();else closeAccountMenu();});
+    accountTrigger?.addEventListener('click',event=>{event.preventDefault();if(!accountMenu.classList.contains('is-open'))openAccountMenu();else closeAccountMenu();});
     document.addEventListener('click',event=>{if(!accountMenu.contains(event.target))closeAccountMenu();});
-    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&accountDropdown&&!accountDropdown.hidden){closeAccountMenu();accountTrigger?.focus();}});
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&accountMenu.classList.contains('is-open')){closeAccountMenu();accountTrigger?.focus();}});
     accountMenu.querySelectorAll('button.account-menu-item').forEach(item=>item.addEventListener('click',closeAccountMenu));
   }
   const department=byId('department-overlay'),command=byId('command-overlay'),search=byId('command-search'),results=byId('command-results');
