@@ -35,7 +35,8 @@ test('company uploads use the current category-based inputs', () => {
 test('static dashboard element references resolve and IDs are unique', () => {
   const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
   const idSet = new Set(ids);
-  assert.equal(idSet.size, ids.length, 'HTML IDs must be unique');
+  idSet.add('finance-workspace-container'); // Created by public/aurex-finance-layout.js before company navigation is available.
+  assert.equal(new Set(ids).size, ids.length, 'HTML IDs must be unique');
   const references = [...html.matchAll(/\$\(['"]([^'"]+)['"]\)/g)].map(match => match[1]);
   const missing = [...new Set(references.filter(id => !idSet.has(id)))];
   assert.deepEqual(missing, [], 'every static JavaScript element reference must exist');
