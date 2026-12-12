@@ -261,11 +261,11 @@ test('all form workflows have explicit submit handlers', async () => {
 });
 
 test('bank statement matching preserves the selected account and blocks empty matches', async () => {
-  assert.match(html, /openBankStatementReview\\(id,selectedAccount\\)/);
-  assert.match(html, /openBankStatementReview\\(id,account.value\\)/);
-  assert.match(html, /b.disabled=line.status==='matched'\\|\\|!select.value/);
-  assert.match(html, /select.addEventListener\\('change',\\(\\)=>\\{b.disabled=!select.value\\}\\)/);
-  assert.match(html, /api\\/bank-statement-lines\\/.*\\/match/);
+  assert.match(html, /openBankStatementReview\(id,selectedAccount\)/);
+  assert.match(html, /openBankStatementReview\(id,account.value\)/);
+  assert.match(html, /b.disabled=line.status==='matched'\|\|!select.value/);
+  assert.match(html, /select.addEventListener\('change',\(\)=>\{b.disabled=!select.value\}\)/);
+  assert.match(html, /api\/bank-statement-lines\/.*\/match/);
 });
 
 test('document actions report deletion failures instead of silently swallowing them', async () => {
@@ -278,7 +278,7 @@ test('unavailable logout is presented as a non-interactive status, not a dead bu
   assert.match(html, /<div class="account-menu-item logout-menu-item"[^>]*aria-disabled="true"/);
   assert.doesNotMatch(html, /<button[^>]*id="account-logout"/);
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspaceJs, /logout-menu-item\\[aria-disabled="true"\\]/);
+  assert.match(workspaceJs, /logout-menu-item\[aria-disabled="true"\]/);
 });
 
 test('workspace dialogs expose visible close controls and avoid hidden focus targets', async () => {
