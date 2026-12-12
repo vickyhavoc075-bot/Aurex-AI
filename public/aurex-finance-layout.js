@@ -93,13 +93,23 @@
     if(monitor){
       const status=byId('autonomy-status'),signals=byId('autonomy-insights');
       const syncHealthState=()=>{
+        const snapshot=typeof window.__aurexSnapshot==='function'?window.__aurexSnapshot():null;
+        const lowest=Number(snapshot?.lowestForecastCash),buffer=Number(snapshot?.minimumCashBuffer);
+        const hasLiquidity=Number.isFinite(lowest)&&Number.isFinite(buffer);
+        const liquidityAtRisk=hasLiquidity&&lowest<buffer;
         const source=((status?.textContent||'')+' '+(signals?.textContent||'')).toLowerCase();
-        const state=/\b(error|failed|critical)\b/.test(source)?'critical':/\b(warning|issue|mismatch|not configured|overdue|missing|needs attention|unavailable|offline)\b/.test(source)?'attention':/\b(healthy|connected|active|running|operational)\b/.test(source)?'healthy':'checking';
+        const state=hasLiquidity?(liquidityAtRisk?'attention':'healthy'):/\b(error|failed|critical)\b/.test(source)?'critical':/\b(warning|issue|mismatch|not configured|overdue|missing|needs attention|unavailable|offline)\b/.test(source)?'attention':/\b(healthy|connected|active|running|operational)\b/.test(source)?'healthy':'checking';
+        if(hasLiquidity&&status){
+          const money=value=>{try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:snapshot.currency||'INR',maximumFractionDigits:0}).format(value)}catch(error){return String(value)}};
+          const message=liquidityAtRisk?'Needs attention · forecast cash falls to '+money(lowest)+', below the '+money(buffer)+' buffer.':'Healthy · lowest forecast cash is '+money(lowest)+', above the '+money(buffer)+' buffer.';
+          if(status.textContent!==message)status.textContent=message;
+        }
         monitor.dataset.healthState=state;
         monitor.dataset.healthLabel=state==='critical'?'CRITICAL':state==='attention'?'NEEDS ATTENTION':state==='healthy'?'HEALTHY':'CHECKING';
         monitor.style.setProperty('--health-color',state==='critical'?'#c65b55':state==='attention'?'#c18a36':state==='healthy'?'#438b68':'#8b9690');
       };
       syncHealthState();
+      window.addEventListener('aurex:forecast-updated',syncHealthState);
       if(typeof MutationObserver!=='undefined'){
         if(status)new MutationObserver(syncHealthState).observe(status,{childList:true,subtree:true,characterData:true});
         if(signals)new MutationObserver(syncHealthState).observe(signals,{childList:true,subtree:true,characterData:true});
