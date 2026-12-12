@@ -250,7 +250,7 @@ test('local demo reset explains its scope and asks before clearing browser data'
 
 test('reopening Reports does not overwrite the original return destination', async () => {
   const handler = html.slice(html.indexOf("reportNav.addEventListener('click'"), html.indexOf("$('reports-back').addEventListener"));
-  assert.match(handler, /if\\(!reportsPanel.hidden\\)[\\s\\S]*?return/);
+  assert.match(handler, /if\(!reportsPanel.hidden\)[\s\S]*?return/);
   assert.ok(handler.indexOf("if(!reportsPanel.hidden)") < handler.indexOf("reportWasHidden=el.hidden"));
 });
 
