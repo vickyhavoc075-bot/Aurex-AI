@@ -144,4 +144,74 @@
   });
 
   // Decorative globe motion removed in favour of the clean green-and-white interface.
+
+  // Collapsible top-left navigation drawer.
+  const drawerStyle=document.createElement('style');
+  drawerStyle.id='aurex-navigation-drawer-styles';
+  drawerStyle.textContent=`
+    .aurex-menu-trigger{position:fixed;top:22px;left:22px;z-index:125;width:44px;height:44px;display:grid;place-items:center;border:1px solid #d8e9df;border-radius:12px;background:#fff;color:#087b55;box-shadow:0 5px 18px rgba(18,65,42,.10);cursor:pointer;font:700 22px/1 system-ui;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease!important}
+    .aurex-menu-trigger:hover{background:#eff9f3;border-color:#9ed1b2;box-shadow:0 8px 22px rgba(18,65,42,.14)}
+    .aurex-drawer-backdrop{position:fixed;inset:0;z-index:118;background:rgba(10,25,17,.34);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .34s ease,visibility .34s ease!important}
+    .app-sidebar{position:fixed!important;inset:0 auto 0 0!important;z-index:120!important;display:flex!important;flex-direction:column!important;width:min(318px,88vw)!important;height:100dvh!important;padding:24px 18px 20px!important;background:var(--surface)!important;border-right:1px solid var(--line)!important;border-radius:0 18px 18px 0!important;box-shadow:18px 0 48px rgba(14,45,28,.14)!important;transform:translateX(-105%)!important;visibility:hidden;pointer-events:none;transition:transform .42s cubic-bezier(.22,.78,.24,1),visibility .42s!important}
+    .app-sidebar.drawer-open{transform:translateX(0)!important;visibility:visible;pointer-events:auto}
+    .aurex-drawer-backdrop.drawer-open{opacity:1;visibility:visible;pointer-events:auto}
+    .sidebar-brand{position:relative!important;width:100%;padding:3px 48px 27px 7px!important}
+    .aurex-drawer-close{position:absolute;top:0;right:0;width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:26px/1 system-ui;cursor:pointer;transition:background-color .2s ease,border-color .2s ease,transform .2s ease!important}
+    .aurex-drawer-close:hover{background:#edf8f1;border-color:#a8d6b8;transform:rotate(90deg)!important}
+    .sidebar-brand>span:last-child,.sidebar-label,.sidebar-nav button .nav-text,.sidebar-bottom button .nav-text,.sidebar-status{display:initial!important}
+    .sidebar-nav{width:100%!important;display:grid!important;gap:6px!important}
+    .sidebar-nav button,.sidebar-bottom button{justify-content:flex-start!important;padding:12px 13px!important;min-height:46px!important}
+    .sidebar-status{margin-top:15px!important}
+    main{max-width:1680px!important;width:calc(100% - 48px)!important;margin:0 auto!important;padding:28px clamp(18px,3.2vw,52px) 64px!important}
+    .app-header{padding-left:66px!important}
+    body.demo-locked .aurex-menu-trigger,body.demo-locked .aurex-drawer-backdrop{display:none!important}
+    @media(max-width:560px){.aurex-menu-trigger{top:12px;left:12px;width:40px;height:40px;border-radius:11px}main{width:calc(100% - 20px)!important;padding:12px 10px calc(34px + env(safe-area-inset-bottom))!important}.app-header{padding:12px 10px 12px 58px!important}.app-sidebar{width:min(310px,88vw)!important;padding:19px 15px 18px!important}}
+    @media(prefers-reduced-motion:reduce){.app-sidebar,.aurex-drawer-backdrop,.aurex-menu-trigger,.aurex-drawer-close{transition:none!important}}
+  `;
+  document.head.append(drawerStyle);
+  const menuTrigger=document.createElement('button');
+  menuTrigger.type='button';menuTrigger.className='aurex-menu-trigger';
+  menuTrigger.id='aurex-menu-trigger';menuTrigger.setAttribute('aria-label','Open navigation menu');
+  menuTrigger.setAttribute('aria-expanded','false');menuTrigger.setAttribute('aria-controls','aurex-primary-navigation');
+  menuTrigger.innerHTML='<span aria-hidden="true">☰</span>';
+  const sidebar=document.querySelector('.app-sidebar');
+  if(sidebar){
+    sidebar.id='aurex-primary-navigation';
+    const backdrop=document.createElement('div');
+    backdrop.className='aurex-drawer-backdrop';backdrop.id='aurex-drawer-backdrop';
+    backdrop.setAttribute('aria-hidden','true');
+    const closeButton=document.createElement('button');
+    closeButton.type='button';closeButton.className='aurex-drawer-close';
+    closeButton.id='aurex-drawer-close';closeButton.setAttribute('aria-label','Close navigation menu');
+    closeButton.textContent='×';
+    sidebar.querySelector('.sidebar-brand')?.append(closeButton);
+    document.body.append(menuTrigger,backdrop);
+    function openDrawer(){
+      sidebar.classList.add('drawer-open');backdrop.classList.add('drawer-open');
+      menuTrigger.setAttribute('aria-expanded','true');
+      menuTrigger.setAttribute('aria-label','Close navigation menu');
+      menuTrigger.innerHTML='<span aria-hidden="true">×</span>';
+      closeButton.focus();
+    }
+    function closeDrawer(restoreFocus){
+      sidebar.classList.remove('drawer-open');backdrop.classList.remove('drawer-open');
+      menuTrigger.setAttribute('aria-expanded','false');
+      menuTrigger.setAttribute('aria-label','Open navigation menu');
+      menuTrigger.innerHTML='<span aria-hidden="true">☰</span>';
+      if(restoreFocus)menuTrigger.focus();
+    }
+    menuTrigger.addEventListener('click',()=>{
+      if(sidebar.classList.contains('drawer-open'))closeDrawer(false);
+      else openDrawer();
+    });
+    closeButton.addEventListener('click',()=>closeDrawer(true));
+    backdrop.addEventListener('click',()=>closeDrawer(true));
+    sidebar.querySelectorAll('.sidebar-nav button,.sidebar-bottom button').forEach(button=>{
+      button.addEventListener('click',()=>closeDrawer(false));
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&sidebar.classList.contains('drawer-open'))closeDrawer(true);
+    });
+  }
+
 })();
