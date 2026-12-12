@@ -1,0 +1,76 @@
+(function(){
+  'use strict';
+  function init(){
+    const main=document.querySelector('main');
+    if(!main||document.getElementById('finance-workspace-tabs'))return;
+    const byId=id=>document.getElementById(id);
+    const header=main.querySelector(':scope > .app-header');
+    const kpis=byId('kpis'),monitor=byId('autonomy-monitor-card'),chart=byId('chart');
+    const chartCard=chart?.closest('section.card'),chartGrid=chartCard?.parentElement;
+    const insightsCard=chartGrid?.querySelector(':scope > section.card:not(.chart-card)');
+    const documents=byId('document-reader'),transactions=byId('transaction-center'),ledger=byId('ledger-panel');
+    const receivables=byId('recv')?.closest('.grid'),activity=byId('log')?.closest('section.card'),ai=byId('aurex-ai');
+    if(!header||!kpis||!chartCard||!transactions||!documents||!ledger)return;
+    const style=document.createElement('style');style.id='aurex-finance-workspace-layout';
+    style.textContent=\`
+      #finance-workspace-tabs{position:sticky;top:0;z-index:30;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);scrollbar-width:thin}
+      #finance-workspace-tabs button{flex:0 0 auto;border:1px solid transparent;border-radius:9px;padding:9px 13px;background:transparent;color:var(--mute);font:600 13px/1.2 inherit;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .2s ease,color .2s ease,border-color .2s ease}
+      #finance-workspace-tabs button:hover{background:color-mix(in srgb,var(--accent) 7%,var(--surface));color:var(--ink)}
+      #finance-workspace-tabs button[aria-selected="true"]{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 34%,var(--line));color:var(--accent);box-shadow:0 3px 12px rgba(15,45,30,.06)}
+      .finance-view-panel[hidden]{display:none!important}.finance-view-panel{min-width:0;animation:finance-panel-in .32s cubic-bezier(.2,.7,.2,1) both}
+      @keyframes finance-panel-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+      .finance-view-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:2px 0 14px}
+      .finance-view-intro h2{font:600 20px/1.25 Georgia,serif;margin:0;color:var(--ink)}.finance-view-intro p{font-size:12px;color:var(--mute);margin:4px 0 0}
+      .finance-quick-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+      .finance-quick-actions button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);padding:9px 12px;font:600 12px/1.2 inherit;font-family:inherit;cursor:pointer;transition:border-color .2s ease,background .2s ease,transform .2s ease}
+      .finance-quick-actions button:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 5%,var(--surface));transform:translateY(-1px)}
+      .finance-quick-actions button span:first-child{color:var(--accent);font-size:15px}.finance-view-panel #kpis{margin-bottom:14px}
+      .finance-view-panel .chart-card{margin-bottom:14px}.finance-view-panel #document-reader,.finance-view-panel #transaction-center,.finance-view-panel #ledger-panel{margin-top:0}
+      @media(max-width:560px){#finance-workspace-tabs{margin-left:-10px;margin-right:-10px;padding:9px 10px}.finance-view-intro h2{font-size:18px}.finance-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.finance-quick-actions button{justify-content:flex-start;min-height:42px;padding:9px}}
+      @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
+    \`;
+    document.head.append(style);
+    const tabs=[['overview','Overview'],['invoices','Invoices & transactions'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
+    const nav=document.createElement('nav');nav.id='finance-workspace-tabs';nav.setAttribute('aria-label','Finance workspace sections');nav.setAttribute('role','tablist');
+    const panels=document.createElement('div');panels.id='finance-workspace-panels';const panelMap={};
+    tabs.forEach(([key,label],index)=>{
+      const button=document.createElement('button');button.type='button';button.id='finance-tab-'+key;button.dataset.financeTab=key;
+      button.setAttribute('role','tab');button.setAttribute('aria-controls','finance-panel-'+key);button.setAttribute('aria-selected',String(index===0));button.tabIndex=index===0?0:-1;button.textContent=label;nav.append(button);
+      const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
+    });
+    header.insertAdjacentElement('afterend',nav);nav.insertAdjacentElement('afterend',panels);
+    function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;const p=document.createElement('p');p.textContent=description;copy.append(h,p);el.append(copy);return el;}
+    const overview=panelMap.overview;overview.append(intro('Your financial position','The essentials first. Open a section above when you need to do detailed work.'));
+    const quick=document.createElement('div');quick.className='finance-quick-actions';quick.setAttribute('aria-label','Quick actions');
+    [['＋','Create / record invoice','invoices'],['↥','Read a document','documents'],['⇄','Record a transaction','invoices'],['▤','Reconcile bank','banking']].forEach(([symbol,label,target])=>{
+      const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>selectTab(target));quick.append(button);
+    });
+    overview.append(quick);if(monitor)overview.append(monitor);overview.append(kpis);overview.append(chartCard);
+    if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
+    panelMap.invoices.append(intro('Invoices & transactions','Create, record and review the financial activity that updates your accounts.'),transactions);
+    panelMap.documents.append(intro('Document intelligence','Upload and read source documents, then verify extracted details before using them.'),documents);
+    panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),ledger);
+    panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
+    if(receivables)panelMap['working-capital'].append(receivables);
+    panelMap.intelligence.append(intro('AUREX Intelligence','Understand the signals behind your financial position and ask questions about your records.'));
+    if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
+    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
+    function selectTab(key,options){
+      if(!panelMap[key])return;
+      tabs.forEach(([tabKey])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panelMap[tabKey].hidden=!active;});
+      if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
+      try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
+    }
+    nav.addEventListener('click',event=>{const button=event.target.closest('[data-finance-tab]');if(button)selectTab(button.dataset.financeTab,{keepScroll:true});});
+    nav.addEventListener('keydown',event=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;const buttons=Array.from(nav.querySelectorAll('[role=tab]'));const current=buttons.indexOf(document.activeElement);let next=current;
+      if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else next=(current+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
+      event.preventDefault();buttons[next].focus();selectTab(buttons[next].dataset.financeTab,{keepScroll:true});
+    });
+    document.querySelectorAll('.sidebar-nav [data-view]').forEach(button=>button.addEventListener('click',()=>{
+      const view=button.dataset.view;if(view==='today')selectTab('overview');else if(view==='intelligence')selectTab('intelligence');else if(view==='approvals')selectTab('activity');
+    }));
+    selectTab('overview',{keepScroll:true});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
