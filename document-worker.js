@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
+import { extractOfficeText } from './office-reader.js';
+import { toMinorUnits } from './ledger-engine.js';
 
-const SUPPORTED = new Set(['application/pdf','image/jpeg','image/png','image/webp']);
+const OFFICE_MIME=new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv']);
+const SUPPORTED = new Set(['application/pdf','image/jpeg','image/png','image/webp',...OFFICE_MIME]);
 
 async function extract(openai, fileName, mimeType, bytes) {
-  if (!SUPPORTED.has(mimeType)) throw new Error('This file type is stored, but automatic reading currently supports PDF, JPG, PNG and WEBP.');
+  if (!SUPPORTED.has(mimeType)) throw new Error('Automatic reading supports PDF, JPG, PNG, WEBP, XLSX, DOCX and CSV. Legacy XLS and DOC files are not supported.');
   const dataBase64=bytes.toString('base64');
   const signature={
     'application/pdf':bytes.subarray(0,5).toString('ascii')==='%PDF-',
@@ -11,14 +14,15 @@ async function extract(openai, fileName, mimeType, bytes) {
     'image/png':bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
     'image/webp':bytes.length>=12&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP'
   };
-  if(!signature[mimeType]) throw new Error('The file content does not match its declared format.');
+  if(SUPPORTED.has(mimeType)&&!OFFICE_MIME.has(mimeType)&&!signature[mimeType]) throw new Error('The file content does not match its declared format.');
   const dataUrl='data:'+mimeType+';base64,'+dataBase64;
-  const content=mimeType==='application/pdf'
+  const office=OFFICE_MIME.has(mimeType)?await extractOfficeText(bytes,mimeType):null;
+  const content=office?[{type:'input_text',text:'Extracted document contents. Preserve rows, dates, signs and values exactly:\\n'+office}]:mimeType==='application/pdf'
     ?[{type:'input_file',filename:String(fileName||'document.pdf').slice(0,180),file_data:dataUrl}]
     :[{type:'input_image',image_url:dataUrl,detail:'high'}];
   const response=await openai.responses.create({
     model:String(process.env.OPENAI_DOCUMENT_MODEL||'gpt-4.1-nano'),
-    instructions:'Read this business document carefully. Never guess. Return JSON with document_type (sales_invoice, supplier_bill, receipt, bank_statement, tax_document, purchase_order, credit_note, contract, payroll, inventory_document, other), party_name, document_number, document_date, due_date, currency, subtotal, tax_amount, total_amount, amount_paid, balance_due, payment_status (paid, unpaid, part_paid, unknown), line_items array of description, quantity, unit_price and amount, bank_transactions array of date, description, amount, direction (credit or debit), balance and reference, tax_ids array, notes array, confidence (high, medium, low), and needs_review array. Use null for missing or uncertain fields. Do not infer missing balances, payment status, or dates. Mark any ambiguous or conflicting value in needs_review.',
+    instructions:'Read this business document carefully. Never guess. Return JSON with document_type (sales_invoice, supplier_bill, receipt, bank_statement, tax_document, purchase_order, credit_note, contract, payroll, inventory_document, other), party_name, document_number, document_date, due_date, currency, subtotal, tax_amount, total_amount, amount_paid, balance_due, payment_status (paid, unpaid, part_paid, unknown), line_items array of description, quantity, unit_price and amount, statement_start, statement_end, opening_balance, closing_balance, bank_name, account_last4, and bank_transactions array of date, description, amount, direction (credit or debit), balance and reference, tax_ids array, notes array, confidence (high, medium, low), and needs_review array. Use null for missing or uncertain fields. Do not infer missing balances, payment status, or dates. Mark any ambiguous or conflicting value in needs_review. Never create ledger entries from a bank statement; it is source evidence only. Never create ledger entries from a statement; it is source evidence only.',
     input:[{role:'user',content:[{type:'input_text',text:'Extract the contents and relevant business information from: '+String(fileName||'uploaded document').slice(0,180)},...content]}],
     text:{format:{type:'json_object'}},max_output_tokens:3000,store:false
   },{timeout:45000,maxRetries:0});
@@ -46,6 +50,27 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={
       const status=extracted.confidence==='low'||extracted.needs_review.length?'needs_review':'ready_for_review';
       db.prepare('UPDATE company_documents SET extraction_status=?,extraction_json=?,extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?')
         .run(status,JSON.stringify(extracted),job.id);
+      if(extracted.document_type==='bank_statement'&&Array.isArray(extracted.bank_transactions)){
+        const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(job.company_id);
+        const currency=String(extracted.currency||company?.base_currency||'INR').toUpperCase();
+        const importId=crypto.randomUUID();
+        db.prepare(`INSERT INTO bank_statement_imports(id,company_id,document_id,statement_start,statement_end,opening_balance,closing_balance,currency,bank_name,account_last4,status)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO NOTHING`)
+          .run(importId,job.company_id,job.id,extracted.statement_start||null,extracted.statement_end||null,
+            Number.isFinite(Number(extracted.opening_balance))?Number(extracted.opening_balance):null,
+            Number.isFinite(Number(extracted.closing_balance))?Number(extracted.closing_balance):null,
+            currency,String(extracted.bank_name||'').slice(0,120),String(extracted.account_last4||'').slice(-4),'needs_review');
+        const savedImport=db.prepare('SELECT id FROM bank_statement_imports WHERE document_id=?').get(job.id);
+        const insert=db.prepare(`INSERT OR IGNORE INTO bank_statement_import_lines(id,import_id,company_id,line_date,description,amount_minor,direction,balance_minor,reference)
+          VALUES(?,?,?,?,?,?,?,?,?)`);
+        for(const line of extracted.bank_transactions.slice(0,5000)){
+          const amount=Number(line.amount),direction=line.direction==='credit'?'credit':line.direction==='debit'?'debit':null;
+          if(!direction||!Number.isFinite(amount)||amount<=0||!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(line.date||'')))continue;
+          let amountMinor;try{amountMinor=toMinorUnits(amount,currency)}catch{continue}
+          let balanceMinor=null;if(line.balance!=null&&Number.isFinite(Number(line.balance))){try{balanceMinor=toMinorUnits(Number(line.balance),currency)}catch{}}
+          insert.run(crypto.randomUUID(),savedImport.id,job.company_id,String(line.date),String(line.description||'Statement transaction').slice(0,240),amountMinor,direction,balanceMinor,String(line.reference||'').slice(0,120));
+        }
+      }
     } catch(error) {
       db.prepare("UPDATE company_documents SET extraction_status='failed',extraction_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
         .run(String(error?.message||error).slice(0,500),job.id);

@@ -387,8 +387,8 @@ body.demo-locked main{display:none}
         <div id="ledger-bank-matches" style="max-height:240px;overflow:auto;margin:8px 0"></div>
         <button class="btn" type="submit">Reconcile statement</button>
       </form>
-      <p class="sub" id="ledger-bank-status" role="status"></p>
-      <div id="ledger-reconciliation-history"></div>
+      <p class="sub" id="ledger-bank-status" role="status"></p><div id="ledger-reconciliation-history"></div>
+<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"><h3>AI-read bank statements · human verification</h3><p class="sub">AUREX extracts statement rows and suggests exact matches. Every row must be matched to an existing posted ledger entry. Missing transactions must first be reviewed and posted through the transaction form. Importing a statement never changes cash by itself.</p><div id="bank-statement-import-list" class="company-empty">Loading bank statement imports…</div><div id="bank-statement-review" style="margin-top:12px"></div></div>
     </section>
   </div>
   <section class="company-stat" style="padding:14px;margin-top:14px">
@@ -1430,6 +1430,32 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   try{const response=await fetch('/api/ledger/reconcile-bank',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountCode:$('ledger-bank-account').value,statementStart:$('ledger-bank-start').value,statementEnd:$('ledger-bank-end').value,statementClosingBalance:$('ledger-bank-closing').value,matchedEntries})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Statement could not be reconciled.');output.textContent='Reconciled. Outstanding ledger movements: '+money(result.outstandingBookItemsMinor,lastCurrency)+'. Difference: '+money(result.differenceMinor,lastCurrency);await load();}
   catch(err){output.textContent=err.message;}
  });
+ async function refreshBankStatementImports(){
+  const host=$('bank-statement-import-list');if(!host)return;
+  try{const r=await fetch('/api/bank-statement-imports'),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not load statements');host.replaceChildren();
+   if(!(d.imports||[]).length){host.textContent='No AI-read bank statements yet. Upload one in the client Documents tab.';return}
+   d.imports.forEach(function(item){const row=node('div',item.file_name+' · '+(item.bank_name||'Bank statement')+' · '+item.status+' · '+item.matched_count+'/'+item.line_count+' matched','company-activity-row');const b=node('button','Review statement','btn ghost');b.type='button';b.onclick=function(){openBankStatementReview(item.id)};row.append(b);host.append(row)});
+  }catch(e){host.textContent='Statement imports unavailable: '+e.message}
+ }
+ async function openBankStatementReview(id){
+  const host=$('bank-statement-review');host.textContent='Loading statement lines…';
+  try{const r=await fetch('/api/bank-statement-imports/'+encodeURIComponent(id)),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not load statement');const item=d.import,lines=d.lines||[];host.replaceChildren();
+   host.append(node('h4',(item.bank_name||'Bank statement')+' · '+item.file_name));
+   const fields=document.createElement('div');fields.className='settings-grid';
+   function field(label,id,type,value){const l=document.createElement('label');l.textContent=label;const x=document.createElement('input');x.id=id;x.type=type;x.value=value??'';if(type==='number'){x.min='0';x.step='0.01'}l.append(x);fields.append(l)}
+   field('Statement start','bank-import-start','date',item.statement_start);field('Statement end','bank-import-end','date',item.statement_end);field('Closing balance (verify original)','bank-import-closing','number',item.closing_balance);
+   const l=document.createElement('label');l.textContent='Ledger account';const account=document.createElement('select');account.id='bank-import-account';[['1010','Current bank account'],['1000','Cash and bank control'],['1020','Cash in hand']].forEach(x=>{const o=document.createElement('option');o.value=x[0];o.textContent=x[1];account.append(o)});l.append(account);fields.append(l);host.append(fields);
+   lines.forEach(function(line){
+    const row=document.createElement('div');row.className='company-activity-row';row.style.display='grid';row.style.gridTemplateColumns='minmax(190px,1fr) minmax(180px,1fr) auto';row.style.gap='8px';row.style.alignItems='center';
+    row.append(node('div',line.line_date+' · '+line.description+' · '+(line.direction==='credit'?'+':'−')+money(line.amount_minor,lastCurrency)));
+    const select=document.createElement('select');const empty=document.createElement('option');empty.value='';empty.textContent=line.status==='matched'?'Already matched':'Choose exact ledger entry';select.append(empty);
+    lastJournals.forEach(j=>{const net=(j.lines||[]).filter(x=>x.account_code===account.value).reduce((s,x)=>s+Number(x.debit_minor)-Number(x.credit_minor),0);const o=document.createElement('option');o.value=j.id;o.textContent=j.entry_date+' · '+j.description+' · '+money(net,lastCurrency);select.append(o)});
+    if(line.matched_journal_id)select.value=line.matched_journal_id;
+    const b=node('button',line.status==='matched'?'Matched':'Confirm match','btn ghost');b.type='button';b.disabled=line.status==='matched';b.onclick=async()=>{try{const q=await fetch('/api/bank-statement-lines/'+encodeURIComponent(line.id)+'/match',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountCode:account.value,journalEntryId:select.value})}),v=await q.json();if(!q.ok)throw new Error(v.error||'Match failed');await openBankStatementReview(id);await refreshBankStatementImports()}catch(e){alert(e.message)}};row.append(select,b);host.append(row);
+   });
+   const reconcile=node('button','Confirm matches & reconcile','btn');reconcile.type='button';reconcile.disabled=!lines.length||lines.some(x=>x.status!=='matched');reconcile.onclick=async()=>{if(!confirm('Confirm that you checked the original statement and all matches? This records a reconciliation audit entry; it does not create or change cash transactions.'))return;try{const q=await fetch('/api/bank-statement-imports/'+encodeURIComponent(id)+'/reconcile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountCode:account.value,statementStart:$('bank-import-start').value,statementEnd:$('bank-import-end').value,closingBalance:Number($('bank-import-closing').value)})}),v=await q.json();if(!q.ok)throw new Error(v.error||'Reconciliation failed');host.textContent='Statement reconciled. Difference: '+money(v.differenceMinor,lastCurrency);await refreshBankStatementImports();await load()}catch(e){alert(e.message)}};host.append(reconcile);
+  }catch(e){host.textContent='Could not open statement review: '+e.message}
+ }
  async function load(){
   refresh.disabled=true;status.textContent='Loading posted journal entries…';
   try{
@@ -1440,7 +1466,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    if(!results[2].ok)throw new Error(rh.error||'Bank reconciliation history unavailable.');
    if(!results[3].ok)throw new Error(ah.error||'Fixed asset register unavailable.');
    if(!results[4].ok)throw new Error(audit.error||'Ledger audit history unavailable.');
-   lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';lastAssets=ah.assets||[];renderBankMatches();
+   lastJournals=jh.journals||[];lastCurrency=tb.currency||'INR';lastAssets=ah.assets||[];renderBankMatches();refreshBankStatementImports();
    const journalSelect=$('fa-journal'),selectedJournal=journalSelect.value;journalSelect.replaceChildren(node('option','Select posted fixed-asset purchase'));journalSelect.firstChild.value='';
    lastJournals.filter(function(j){return j.source_type==='fixed_asset_purchase'&&(j.lines||[]).some(function(line){return line.account_code==='1500'&&Number(line.debit_minor)>0})}).forEach(function(j){const opt=node('option',j.entry_date+' · '+j.description+' · '+money(j.total_debit_minor,lastCurrency));opt.value=j.id;journalSelect.append(opt)});
    if(selectedJournal)journalSelect.value=selectedJournal;

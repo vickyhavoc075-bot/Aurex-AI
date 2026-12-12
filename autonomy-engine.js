@@ -96,7 +96,7 @@ export function runAutonomyCheck(db,{asOf=new Date()}={}) {
           breached=actual>target; detail='Current amount: '+(actual/100).toFixed(2)+'. Company limit: '+(target/100).toFixed(2)+'.';
         } else {
           breached=actual<target; severity=actual<target*.75?'critical':'warning';
-          detail='Current cash and bank balance: '+(actual/100).toFixed(2)+'. Company minimum: '+(target/100).toFixed(2)+'.';
+          detail='Current measured amount: '+(actual/100).toFixed(2)+'. Company target: '+(target/100).toFixed(2)+'.';
         }
         if(breached) {
           const key=companyId+':'+b.metric+':'+b.period_start+':'+b.period_end;active.add(key);

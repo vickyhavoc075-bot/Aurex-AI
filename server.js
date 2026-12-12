@@ -216,6 +216,11 @@ if (Boolean(accessUsername) !== Boolean(accessPassword)) {
   throw new Error('Set both AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD, or leave both unset.');
 }
 const accessGateEnabled = Boolean(accessUsername && accessPassword);
+function requirePersistentTenantData(_req,res,next){
+  if(!accessGateEnabled)return res.status(503).json({error:'Protected preview access credentials are not configured.'});
+  if(!process.env.DB_PATH)return res.status(503).json({error:'Persistent database storage is not configured.'});
+  next();
+}
 function constantTimeTextEqual(actual, expected) {
   const a = Buffer.from(String(actual));
   const b = Buffer.from(String(expected));
@@ -830,6 +835,74 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
   }
 });
 
+app.get('/api/bank-statement-imports',requirePersistentTenantData,(_req,res)=>{
+  try{
+    const imports=db.prepare(`SELECT i.*,d.client_name,d.file_name,
+      (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id) AS line_count,
+      (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id AND l.status='matched') AS matched_count
+      FROM bank_statement_imports i JOIN company_documents d ON d.id=i.document_id
+      WHERE i.company_id=? ORDER BY i.created_at DESC LIMIT 50`).all('demo-company');
+    res.json({imports});
+  }catch(error){res.status(500).json({error:'Bank statement imports could not be loaded.'})}
+});
+app.get('/api/bank-statement-imports/:id',requirePersistentTenantData,(req,res)=>{
+  try{
+    const item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,'demo-company');
+    if(!item)return res.status(404).json({error:'Bank statement import not found.'});
+    const lines=db.prepare('SELECT * FROM bank_statement_import_lines WHERE import_id=? AND company_id=? ORDER BY line_date,id').all(item.id,'demo-company');
+    res.json({import:item,lines});
+  }catch(error){res.status(500).json({error:'Bank statement details could not be loaded.'})}
+});
+app.post('/api/bank-statement-lines/:id/match',requirePersistentTenantData,(req,res)=>{
+  try{
+    const line=db.prepare('SELECT * FROM bank_statement_import_lines WHERE id=? AND company_id=?').get(req.params.id,'demo-company');
+    if(!line)return res.status(404).json({error:'Statement line not found.'});
+    if(line.status==='matched')return res.status(409).json({error:'This statement line is already matched.'});
+    const accountCode=String(req.body?.accountCode||'1010');
+    if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid cash or bank account.'});
+    const journalId=String(req.body?.journalEntryId||'');
+    const journal=db.prepare(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
+      FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+      WHERE e.id=? AND e.company_id=? AND l.account_code=? GROUP BY e.id`).get(journalId,'demo-company',accountCode);
+    if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company');
+    const signed=line.direction==='credit'?line.amount_minor:-line.amount_minor;
+    if(journal.currency!==company.base_currency||journal.net_minor!==signed||journal.entry_date!==line.line_date)return res.status(409).json({error:'Date, signed amount or currency does not exactly match. Check the source and ledger; do not force a match.'});
+    if(db.prepare('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=? AND journal_entry_id=?').get('demo-company',journalId))return res.status(409).json({error:'This ledger entry has already been reconciled.'});
+    const result=db.prepare("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=? WHERE id=? AND status='pending_review'").run(journalId,line.id);
+    if(!result.changes)return res.status(409).json({error:'Statement line changed during review. Refresh and retry.'});
+    res.json({matched:true,lineId:line.id,journalEntryId:journalId});
+  }catch(error){res.status(400).json({error:error.message||'Statement line could not be matched.'})}
+});
+app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,requirePersistentTenantData,(req,res)=>{
+  try{
+    const companyId='demo-company',item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,companyId);
+    if(!item)return res.status(404).json({error:'Bank statement import not found.'});
+    if(item.status==='reconciled')return res.status(409).json({error:'This statement has already been reconciled.'});
+    const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||''),closingBalance=Number(req.body?.closingBalance??item.closing_balance);const validDate=x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});db.prepare('UPDATE bank_statement_imports SET statement_start=?,statement_end=?,closing_balance=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(statementStart,statementEnd,closingBalance,item.id);
+    const accountCode=String(req.body?.accountCode||'1010');
+    if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    if(item.currency!==company.base_currency)return res.status(409).json({error:'Statement currency differs from accounting currency. No ledger values were changed.'});
+    const lines=db.prepare('SELECT * FROM bank_statement_import_lines WHERE import_id=? AND company_id=? ORDER BY line_date').all(item.id,companyId);
+    if(!lines.length||lines.some(x=>x.status!=='matched'||!x.matched_journal_id))return res.status(409).json({error:'Every statement line must be matched to a posted ledger entry. Missing transactions are not posted automatically.'});
+    const matched=lines.map(line=>({journalId:line.matched_journal_id,amountMinor:line.direction==='credit'?line.amount_minor:-line.amount_minor}));
+    if(new Set(matched.map(x=>x.journalId)).size!==matched.length)return res.status(409).json({error:'A ledger entry cannot be matched more than once.'});
+    const bookClosing=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date<=?').get(companyId,accountCode,statementEnd).balance_minor;
+    const periodNet=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date BETWEEN ? AND ?').get(companyId,accountCode,statementStart,statementEnd).net_minor;
+    const matchedNet=matched.reduce((sum,x)=>sum+x.amountMinor,0),outstanding=periodNet-matchedNet;
+    const closingMinor=toMinorUnits(closingBalance,company.base_currency),difference=closingMinor+outstanding-bookClosing;
+    if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
+    const id=crypto.randomUUID(),save=db.transaction(()=>{
+      db.prepare(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at) VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).run(id,companyId,accountCode,statementStart,statementEnd,closingMinor,bookClosing,0,'reconciled');
+      const insert=db.prepare('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES(?,?,?,?)');
+      matched.forEach(x=>insert.run(id,companyId,x.journalId,x.amountMinor));
+      db.prepare("UPDATE bank_statement_imports SET status='reconciled',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(item.id);
+      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)').run(companyId,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length}));
+    });
+    save();res.status(201).json({reconciled:true,reconciliationId:id,matchedCount:matched.length,differenceMinor:0});
+  }catch(error){if(String(error?.code||'').startsWith('SQLITE_CONSTRAINT'))return res.status(409).json({error:'A ledger entry has already been reconciled or this statement conflicts with an existing reconciliation.'});res.status(400).json({error:error.message||'Statement reconciliation failed.'})}
+});
 app.get('/api/ledger/audit-events', (_req,res) => {
   try {
     const events=db.prepare('SELECT id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all('demo-company');
@@ -958,14 +1031,16 @@ app.post('/api/company-documents',documentUploadLimiter,requireDurableDocumentSt
     if(typeof encoded!=='string'||!encoded||encoded.length>21*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
     const bytes=Buffer.from(encoded,'base64');
     if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'File must be 15 MB or smaller.'});
-    const supported=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
+    const supported=new Set(['application/pdf','image/jpeg','image/png','image/webp','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv']);
     const signatures={
       'application/pdf':bytes.subarray(0,5).toString('ascii')==='%PDF-',
       'image/jpeg':bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,
       'image/png':bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
       'image/webp':bytes.length>=12&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP'
     };
-    if(supported.has(mimeType)&&!signatures[mimeType])return res.status(415).json({error:'The file content does not match its declared format.'});
+    if(supported.has(mimeType)&&signatures[mimeType]===false)return res.status(415).json({error:'The file content does not match its declared format.'});
+    if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
+    if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
     const hash=crypto.createHash('sha256').update(bytes).digest('hex');
     const existing=db.prepare('SELECT id,extraction_status FROM company_documents WHERE company_id=? AND client_name=? AND sha256=?').get('demo-company',clientName,hash);
     if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});

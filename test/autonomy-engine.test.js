@@ -17,6 +17,11 @@ function fixture(){
   INSERT INTO ledger_accounts VALUES('demo-company','5100','Operating expenses','expense','debit',1);
   INSERT INTO ledger_accounts VALUES('demo-company','1100','Accounts receivable','asset','debit',1);
   INSERT INTO ledger_accounts VALUES('demo-company','2000','Accounts payable','liability','credit',1);
+  INSERT INTO ledger_accounts VALUES('demo-company','4050','Sales returns','contra_income','debit',1);
+  INSERT INTO ledger_accounts VALUES('demo-company','5000','Cost of goods sold','expense','debit',1);
+  INSERT INTO ledger_accounts VALUES('demo-company','1200','Inventory','asset','debit',1);
+  INSERT INTO ledger_accounts VALUES('demo-company','2300','Loans payable','liability','credit',1);
+  INSERT INTO ledger_accounts VALUES('demo-company','2100','Tax payable','liability','credit',1);
  `);
  ensureAutonomySchema(db);return db;
 }
@@ -40,4 +45,25 @@ test('unresolved bank reconciliation differences are surfaced once in Insights',
  const db=fixture();db.prepare("INSERT INTO bank_reconciliations VALUES('rec-1','demo-company','1010',12500,'in_progress')").run();
  runAutonomyCheck(db,{asOf:new Date('2026-06-01T00:00:00Z')});runAutonomyCheck(db,{asOf:new Date('2026-06-01T00:00:01Z')});
  assert.equal(listAutonomyInsights(db).length,1);assert.match(listAutonomyInsights(db)[0].title,/Bank reconciliation/);db.close();
+});
+
+test('Finance supports company-defined gross profit, inventory, debt and tax targets',()=>{
+ const db=fixture();
+ const metrics=['gross_profit_target','inventory_limit','debt_limit','tax_liability_limit'];
+ metrics.forEach(metric=>saveBudgetTarget(db,{metric,label:metric,targetAmount:1000,periodStart:'2026-01-01',periodEnd:'2026-12-31'}));
+ assert.equal(listBudgetTargets(db).length,4);
+ db.close();
+});
+test('gross profit target uses revenue less returns and cost of goods sold',()=>{
+ const db=fixture();
+ saveBudgetTarget(db,{metric:'gross_profit_target',label:'Gross profit floor',targetAmount:600,periodStart:'2026-01-01',periodEnd:'2026-12-31'});
+ db.prepare("INSERT INTO journal_entries VALUES('sales','demo-company','2026-02-01')").run();
+ db.prepare("INSERT INTO journal_entries VALUES('returns','demo-company','2026-02-02')").run();
+ db.prepare("INSERT INTO journal_entries VALUES('cogs','demo-company','2026-02-03')").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('sales','demo-company','4000',0,100000)").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('returns','demo-company','4050',5000,0)").run();
+ db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('cogs','demo-company','5000',40000,0)").run();
+ runAutonomyCheck(db,{asOf:new Date('2026-06-01T00:00:00Z')});
+ const insight=listAutonomyInsights(db).find(x=>x.title==='Gross profit floor needs attention');
+ assert.ok(insight);assert.match(insight.detail,/550.00/);db.close();
 });
