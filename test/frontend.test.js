@@ -404,6 +404,17 @@ test('AUREX adds subtle random multicolour sparkle blinks across the workspace w
 });
 
 
+test('settings panel omits the redundant configuration eyebrow and status dots beside action buttons', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const settings = html.slice(html.indexOf('id="settings-panel"'), html.indexOf('id="kpis"'));
+  assert.doesNotMatch(settings, /AUREX CONFIGURATION/);
+  assert.match(settings, /<h2>Settings<\\/h2>/);
+  assert.match(css, /#settings-panel #cfg-status::before[\\s\\S]*?content:none!important/);
+  assert.match(css, /#settings-panel #recurring-status::before/);
+  assert.match(css, /#settings-panel #budget-target-status::before/);
+});
+
 test('invoice and document intelligence action buttons use consistent natural-width sizing', async () => {
   const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   assert.match(css, /#document-reader #ocr-read/);
