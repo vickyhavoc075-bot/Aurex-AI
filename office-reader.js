@@ -26,13 +26,13 @@ export async function extractOfficeText(buffer,mimeType){
   if(!value)throw new Error('No readable text was found in this Word document.');
   return value.slice(0,120000);
  }
- const sheets=await readXlsxFile(buffer,{getSheets:true});
+ const sheets=await readXlsxFile(buffer);
  if(!Array.isArray(sheets)||!sheets.length)throw new Error('No readable worksheets were found in this Excel workbook.');
  const rows=[];
  for(const sheet of sheets){
-  rows.push('SHEET: '+String(sheet.name||'Worksheet').slice(0,120));
-  const sheetRows=await readXlsxFile(buffer,{sheet:sheet.name});
-  sheetRows.forEach((row,index)=>{
+  rows.push('SHEET: '+String(sheet.sheet||'Worksheet').slice(0,120));
+  (Array.isArray(sheet.data)?sheet.data:[]).forEach((row,index)=>{
+   if(!Array.isArray(row))return;
    const values=row.map(cellText);if(values.some(Boolean))rows.push('ROW '+(index+1)+': '+values.join(' | '));
   });
  }
