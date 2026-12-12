@@ -202,3 +202,12 @@ test('workspace dialogs expose visible close controls and avoid hidden focus tar
   assert.match(workspaceJs, /command-close/);
   assert.match(workspaceJs, /!lastFocus\.closest\('\[hidden\]'\)/);
 });
+
+test('AI Insights and dashboard grids stay readable at medium viewport widths', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(html, /<section class="card"><h2>AI insights<\/h2><div id="ins"><\/div><\/section>/);
+  assert.match(workspaceCss, /@media \(min-width:561px\) and \(max-width:1100px\)\{[\s\S]*?\.grid\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(workspaceCss, /\.grid,\.grid>\*\{min-width:0\}/);
+  assert.match(workspaceCss, /#ins,\.ins\{min-width:0;overflow-wrap:anywhere\}/);
+  assert.match(workspaceCss, /#ins \.ins>div\{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px\}/);
+});
