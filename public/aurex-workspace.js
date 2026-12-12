@@ -243,6 +243,13 @@
     body.demo-locked .aurex-menu-trigger,body.demo-locked .aurex-drawer-backdrop{display:none!important}
     @media(max-width:560px){.aurex-menu-trigger{top:12px;left:12px;width:40px;height:40px;border-radius:11px}main{width:calc(100% - 20px)!important;padding:12px 10px calc(34px + env(safe-area-inset-bottom))!important}.app-header{padding:12px 10px 12px 58px!important}.app-sidebar{width:min(310px,88vw)!important;padding:19px 15px 18px!important}}
     @media(prefers-reduced-motion:reduce){.app-sidebar,.aurex-drawer-backdrop,.aurex-menu-trigger,.aurex-drawer-close{transition:none!important}}
+    /* Reserve a real gap between the screen edge, menu control and first header tab. */
+    .aurex-menu-trigger{top:28px!important;left:20px!important;width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;padding:0!important;box-sizing:border-box!important}
+    .app-header{padding-left:72px!important}
+    @media(max-width:560px){
+      .aurex-menu-trigger{top:12px!important;left:12px!important;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important}
+      .app-header{padding:12px 10px 12px 58px!important}
+    }
   `;
   document.head.append(drawerStyle);
   const menuTrigger=document.createElement('button');
