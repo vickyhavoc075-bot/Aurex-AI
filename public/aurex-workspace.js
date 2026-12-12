@@ -110,7 +110,8 @@
       return;
     }
     if(target==='command'){openCommand();return;}
-    if(target==='finance'||target==='today'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
+    if(target==='finance'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
+    if(target==='today'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
     if(target==='clients'){byId('clients-open')?.click();return;}
