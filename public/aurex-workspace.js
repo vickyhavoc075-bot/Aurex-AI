@@ -16,6 +16,7 @@
     {name:'Settings',keywords:'settings preferences company currency',target:'settings'}
   ];
   let lastFocus=null;
+  let departmentOpenedFromLogin=false;
 
   // Never restore a stale deep scroll position when AUREX is opened or reloaded.
   try{if('scrollRestoration' in history)history.scrollRestoration='manual';}catch(error){}
@@ -95,6 +96,16 @@
   }
   function closeDepartment(){
     department.classList.remove('open');
+    if(departmentOpenedFromLogin){
+      departmentOpenedFromLogin=false;
+      try{sessionStorage.removeItem('aurex-demo-employee-entry');}catch(error){}
+      document.body.classList.add('demo-locked');
+      const login=byId('demo-login');
+      if(login)login.hidden=false;
+      window.scrollTo({top:0,left:0,behavior:'auto'});
+      byId('demo-continue')?.focus();
+      return;
+    }
     if(lastFocus&&lastFocus.isConnected&&!lastFocus.closest('[hidden]')&&typeof lastFocus.focus==='function')lastFocus.focus();
   }
   document.querySelectorAll('.sidebar-nav [data-view]').forEach(button=>{
@@ -105,16 +116,19 @@
   byId('command-close')?.addEventListener('click',closeCommand);
   byId('select-finance')?.addEventListener('click',()=>{
     department.classList.remove('open');
+    departmentOpenedFromLogin=false;
     lastFocus=null;
     navigate('finance');
   });
   byId('demo-continue')?.addEventListener('click',()=>{
+    departmentOpenedFromLogin=true;
     lastFocus=document.activeElement;
     department.classList.add('open');
     byId('select-finance')?.focus();
   });
   try{
     if(sessionStorage.getItem('aurex-demo-employee-entry')==='1'&&!document.body.classList.contains('demo-locked')){
+      departmentOpenedFromLogin=true;
       department.classList.add('open');
     }
   }catch(error){}
