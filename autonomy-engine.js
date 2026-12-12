@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { toMinorUnits } from './ledger-engine.js';
 
 function isValidIsoDate(value){
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
   const parsed=new Date(value+'T00:00:00Z');
   return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
 }
@@ -81,7 +81,7 @@ export function saveBudgetTarget(db,input,companyId='demo-company') {
   const periodStart=String(input?.periodStart||''),periodEnd=String(input?.periodEnd||''),amount=Number(input?.targetAmount);
   if(!METRICS.has(metric)) throw new Error('Choose a supported budget metric.');
   if(!label) throw new Error('A target name is required.');
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(periodStart)||!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)||periodEnd<periodStart) throw new Error('Enter a valid budget period.');
+  if(!isValidIsoDate(periodStart)||!isValidIsoDate(periodEnd)||periodEnd<periodStart) throw new Error('Enter a valid budget period.');
   if(!Number.isFinite(amount)||amount<=0||amount>1e12) throw new Error('Target amount must be a positive number.');
   const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId)?.base_currency||'INR';
   const targetMinor=toMinorUnits(amount,currency);
