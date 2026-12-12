@@ -298,7 +298,7 @@
     @media(max-width:560px){.aurex-menu-trigger{top:12px;left:12px;width:40px;height:40px;border-radius:11px}main{width:calc(100% - 20px)!important;padding:12px 10px calc(34px + env(safe-area-inset-bottom))!important}.app-header{padding:12px 10px 12px 58px!important}.app-sidebar{width:min(310px,88vw)!important;padding:19px 15px 18px!important}}
     @media(prefers-reduced-motion:reduce){.app-sidebar,.aurex-drawer-backdrop,.aurex-menu-trigger,.aurex-drawer-close{transition:none!important}}
     /* Compact, evenly-spaced menu control with a clear gap before the header content. */
-    .app-header{position:relative!important;padding-left:76px!important;overflow:hidden!important}
+    .app-header{position:relative!important;padding-left:76px!important;overflow:visible!important;z-index:1000!important}
     .aurex-menu-trigger{position:absolute!important;top:24px!important;left:20px!important;width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;padding:0!important;box-sizing:border-box!important;border-radius:11px!important;font-size:19px!important}
     .aurex-menu-trigger:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.58);box-shadow:0 5px 14px rgba(0,25,14,.18)}
     .aurex-menu-trigger:focus-visible{outline:2px solid #fff;outline-offset:3px}
