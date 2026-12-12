@@ -604,12 +604,13 @@ function chart(f){
     return path;
   };
   var area=line('hi')+f.slice().reverse().map(function(p){return'L'+x(p.d).toFixed(1)+' '+y(p.lo).toFixed(1)}).join('')+'Z';
-  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Cash forecast chart" style="min-width:520px">';
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Cash forecast chart" style="min-width:520px"><defs><linearGradient id="aurex-cash-gradient" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#07845b"/><stop offset="52%" stop-color="#0891b2"/><stop offset="100%" stop-color="#7956d8"/></linearGradient></defs>';
   for(var i=0;i<=4;i++){var v=mn+(mx-mn)*i/4;s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--mute)">'+new Intl.NumberFormat('en-IN',{style:'currency',currency:window.aurexFxState.base||'INR',notation:'compact',maximumFractionDigits:1}).format(v)+'</text>'}
   [0,0.25,0.5,0.75,1].forEach(function(part){var d=Math.round(DAYS*part);s+='<text x="'+x(d)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(d?d+'d':'Today')+'</text>'});
   s+='<path d="'+area+'" fill="var(--band)"/>';
   s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(S.buffer)+'" y2="'+y(S.buffer)+'" stroke="var(--warn)" stroke-dasharray="5 4"/>';
-  s+='<path d="'+line('base')+'" fill="none" stroke="var(--chart)" stroke-width="2.8" stroke-linejoin="round"/>';
+  s+='<path d="'+line('base')+'" fill="none" stroke="url(#aurex-cash-gradient)" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round"/>';
+  f.forEach(function(p){if(p.movement!==0)s+='<circle cx="'+x(p.d)+'" cy="'+y(p.base)+'" r="4" fill="'+(p.movement>0?'#0891b2':'#db5275')+'" stroke="white" stroke-width="1.8"><title>'+(p.movement>0?'Cash inflow':'Cash outflow')+'</title></circle>'});
   var eventCount=f.filter(function(p){return p.movement!==0}).length;
   s+='<text x="'+L+'" y="'+(H-34)+'" font-size="10" fill="var(--mute)">'+(eventCount?eventCount+' dated cash movement'+(eventCount===1?'':'s')+' · vertical spikes show receipts and payments':'No dated cash movements yet · add invoices, bills or scheduled cash flows to create forecast spikes')+'</text></svg>';
   $('chart').innerHTML=s;CUR={f:f,x:x,y:y,W:W,H:H,L:L,R:R};hoverDraw();
