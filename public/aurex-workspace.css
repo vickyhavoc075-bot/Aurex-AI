@@ -844,3 +844,32 @@ body::before{
 @media(prefers-reduced-motion:reduce){
   body::before{animation:none!important;transform:none!important;will-change:auto!important}
 }
+
+
+/* Random, brief multicolour glints across the workspace. */
+.aurex-sparkle-layer{
+  position:fixed;inset:0;z-index:4;overflow:hidden;pointer-events:none;
+  contain:strict;
+}
+.aurex-sparkle{
+  position:absolute;left:var(--spark-x);top:var(--spark-y);
+  width:var(--spark-size);height:var(--spark-size);border-radius:50%;
+  background:var(--spark-colour);
+  opacity:0;transform:scale(.15);
+  box-shadow:0 0 5px 1px var(--spark-colour),0 0 13px 3px var(--spark-glow);
+  animation:aurex-sparkle-blink var(--spark-duration) ease-in-out forwards;
+}
+@keyframes aurex-sparkle-blink{
+  0%{opacity:0;transform:scale(.15)}
+  22%{opacity:.9;transform:scale(1.15)}
+  48%{opacity:.45;transform:scale(.72)}
+  68%{opacity:.82;transform:scale(1)}
+  100%{opacity:0;transform:scale(.1)}
+}
+:root[data-theme="dark"] .aurex-sparkle{
+  box-shadow:0 0 7px 2px var(--spark-colour),0 0 17px 5px var(--spark-glow);
+}
+@media(prefers-reduced-motion:reduce){
+  .aurex-sparkle-layer{display:none!important}
+  .aurex-sparkle{animation:none!important}
+}
