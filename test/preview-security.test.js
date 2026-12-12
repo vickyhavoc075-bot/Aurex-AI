@@ -6,7 +6,8 @@ test('development and tests may omit the shared preview access gate',()=>{
   assert.deepEqual(readPreviewAccessConfig({nodeEnv:'test',username:'',password:''}),{accessUsername:'',accessPassword:'',accessGateEnabled:false});
 });
 test('production refuses to start without both preview credentials',()=>{
-  assert.throws(()=>readPreviewAccessConfig({nodeEnv:'production',username:'',password:''}),/Production requires/);
+  assert.throws(()=>readPreviewAccessConfig({nodeEnv:'production',hosted:false,username:'',password:''}),/Production requires/);
+  assert.throws(()=>readPreviewAccessConfig({nodeEnv:'development',hosted:true,username:'',password:''}),/Production requires/);
   assert.throws(()=>readPreviewAccessConfig({nodeEnv:'production',username:'preview',password:''}),/Set both/);
 });
 test('production refuses weak preview passwords',()=>{
