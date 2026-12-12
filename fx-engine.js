@@ -18,6 +18,7 @@ export function ensureFxSchema(db){
 export function validateCurrencyCode(value){
   const code=String(value||'').toUpperCase();
   if(!CURRENCY_CODE.test(code))throw new Error('Currency must be a valid three-letter ISO code.');
+  if(!Intl.supportedValuesOf('currency').includes(code))throw new Error('Currency must be a valid ISO 4217 currency code.');
   try { new Intl.NumberFormat('en',{style:'currency',currency:code}); }
   catch { throw new Error('Currency must be a valid ISO 4217 currency code.'); }
   return code;
