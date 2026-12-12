@@ -177,3 +177,19 @@ test('AUREX redesigned workspace assets and nine-department selector are wired',
   assert.match(workspaceJs, /requestAnimationFrame/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
+
+test('workspace navigation points to visible destinations and the globe is layered below content', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(html, /id="autonomy-monitor-card"/);
+  assert.match(html, /id="ins"/);
+  assert.match(workspaceJs, /intelligence:'autonomy-monitor-card'/);
+  assert.match(workspaceJs, /approvals:'ins'/);
+  assert.doesNotMatch(workspaceJs, /approvals:'ocr-review'/);
+  assert.match(workspaceJs, /document\.hidden/);
+  assert.match(workspaceJs, /prefers-reduced-motion/);
+  assert.match(workspaceCss, /#globe\{[^}]*z-index:1/);
+  assert.match(workspaceCss, /main\{z-index:2/);
+  assert.match(workspaceCss, /safe-area-inset-bottom/);
+  assert.doesNotThrow(() => new Function(workspaceJs));
+});
