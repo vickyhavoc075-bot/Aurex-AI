@@ -315,7 +315,7 @@
       event.preventDefault();buttons[next].focus();selectTab(buttons[next].dataset.financeTab,{keepScroll:true});
     });
     document.querySelectorAll('.sidebar-nav [data-view]').forEach(button=>button.addEventListener('click',()=>{
-      const view=button.dataset.view;if(view==='today')selectTab('overview');else if(view==='intelligence')selectTab('intelligence');else if(view==='approvals')selectTab('activity');
+      const view=button.dataset.view;if(view==='today')selectTab('overview');else if(view==='intelligence')selectTab('intelligence');else if(view==='activity')selectTab('activity');
     }));
     selectTab('overview',{keepScroll:true});
   }
