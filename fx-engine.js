@@ -27,8 +27,8 @@ export function validateCurrencyCode(value){
 
 export async function fetchFxRate(db,from,to,{date=null,fetchImpl=globalThis.fetch,now=Date.now()}={}){
   const base=validateCurrencyCode(from),quote=validateCurrencyCode(to);
-  if(base===quote)return{base,quote,rate:1,rateDate:new Date(now).toISOString().slice(0,10),source:'Identity',fetchedAt:new Date(now).toISOString(),stale:false};
-  if(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>new Date(now).toISOString().slice(0,10)))throw new Error('Historical exchange-rate date must be a valid date no later than today.');
+  if(date&&(!isValidIsoDate(date)||date>new Date(now).toISOString().slice(0,10)))throw new Error('Historical exchange-rate date must be a valid date no later than today.');
+  if(base===quote)return{base,quote,rate:1,rateDate:date||new Date(now).toISOString().slice(0,10),source:'Identity',fetchedAt:new Date(now).toISOString(),stale:false};
   const cachedQuery=date
     ? db.prepare('SELECT * FROM exchange_rates WHERE base_currency=? AND quote_currency=? AND rate_date=?')
     : db.prepare('SELECT * FROM exchange_rates WHERE base_currency=? AND quote_currency=? ORDER BY rate_date DESC LIMIT 1');
