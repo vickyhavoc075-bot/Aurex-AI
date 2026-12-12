@@ -436,3 +436,8 @@ test('invoice and document intelligence action buttons use consistent natural-wi
   assert.match(css, /height:35px!important/);
   assert.match(css, /font-size:12px!important/);
 });
+
+
+test('user-controlled activity log text is HTML-escaped before rendering',()=>{
+  assert.match(html,/S\\.log\\.map\\(function\\(l\\)\\{return'<li>'\\+escHTML\\(l\\)\\+'<\\/li>'\\}/);
+});
