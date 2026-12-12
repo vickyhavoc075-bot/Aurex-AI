@@ -35,3 +35,10 @@ body.demo-locked main{margin-left:0}
 .card,.kpi{overflow-wrap:anywhere}
 @media(min-width:901px){main{padding-top:30px}.app-header{min-height:76px}.sidebar-nav button{min-height:44px}}
 @media(prefers-reduced-transparency:reduce){.app-sidebar,.app-header,.kpi,.card{backdrop-filter:none!important}}
+
+.dialog-topline{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dialog-close{flex:0 0 36px;width:36px;height:36px;border:1px solid rgba(148,184,219,.25);border-radius:10px;background:rgba(255,255,255,.06);color:inherit;font:24px/1 system-ui;cursor:pointer;display:grid;place-items:center;transition:background .18s,border-color .18s,transform .18s}
+.dialog-close:hover{background:rgba(125,211,252,.15);border-color:rgba(125,211,252,.45);transform:scale(1.04)}
+.dialog-close:focus-visible{outline:2px solid #7dd3fc;outline-offset:3px}
+.command-top{display:flex;align-items:center;gap:8px;border-bottom:1px solid rgba(148,184,219,.18);padding-right:8px}
+.command-top .command-search{border:0;flex:1;min-width:0}
