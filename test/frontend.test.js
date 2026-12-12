@@ -184,9 +184,11 @@ test('workspace navigation points to visible destinations and the globe is disab
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(html, /id="autonomy-monitor-card"/);
   assert.match(html, /id="ins"/);
-  assert.match(workspaceJs, /intelligence:'autonomy-monitor-card'/);
-  assert.match(workspaceJs, /approvals:'ins'/);
-  assert.doesNotMatch(workspaceJs, /approvals:'ocr-review'/);
+  assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\('intelligence'\)/);
+  assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\('activity'\)/);
+  assert.match(workspaceJs, /window\.returnToAurexHome\?\.\(\)/);
+  const financeLayoutJs = await readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8');
+  assert.match(financeLayoutJs, /window\.aurexSelectFinanceTab=selectTab/);
   assert.ok(workspaceJs.includes("history.scrollRestoration='manual'"));
   assert.ok(workspaceJs.includes("window.addEventListener('pageshow',resetInitialScroll)"));
   assert.ok(!workspaceJs.includes("'smooth'"));
@@ -197,6 +199,21 @@ test('workspace navigation points to visible destinations and the globe is disab
   assert.ok(workspaceCss.includes('z-index:2'));
   assert.ok(workspaceCss.includes('safe-area-inset-bottom'));
   assert.doesNotThrow(() => new Function(workspaceJs));
+});
+
+test('document actions open the correct visible Finance tab before focusing the entry form', async () => {
+  const financeLayoutJs = await readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8');
+  assert.match(html, /aurexSelectFinanceTab\?\.\(type==='sales'\|\|type==='purchase'\?'invoices':'banking'\)/);
+  assert.match(html, /aurexSelectFinanceTab\?\.\('invoices'\)/);
+  assert.match(html, /getElementById\('transaction-form'\)\?\.scrollIntoView/);
+  assert.doesNotMatch(html, /getElementById\('transaction-center'\)\.scrollIntoView/);
+  assert.match(financeLayoutJs, /window\.aurexSelectFinanceTab=selectTab/);
+});
+
+test('all static and generated HTML buttons declare an explicit type', async () => {
+  const buttonTags = [...html.matchAll(/<button\\b([^>]*)>/gi)];
+  assert.ok(buttonTags.length >= 70);
+  assert.ok(buttonTags.every(([, attributes]) => /\\btype\\s*=/.test(attributes)));
 });
 
 test('workspace dialogs expose visible close controls and avoid hidden focus targets', async () => {
