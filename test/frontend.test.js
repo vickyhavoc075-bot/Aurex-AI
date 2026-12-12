@@ -457,3 +457,17 @@ test('transaction settlement checks run before posting and cannot reject after a
  assert.doesNotMatch(handler.slice(request),/receivableMatches\.length|payableMatches\.length/);
  assert.match(handler,/supplier-advance.*amount:0/);
 });
+
+
+test('transaction form prevents duplicate submits while a ledger post is pending',async()=>{
+ const source=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+ const start=source.indexOf('function recordTransaction');
+ const end=source.indexOf('\nfunction render(){',start);
+ const handler=source.slice(start,end);
+ const request=handler.indexOf("fetch('/api/ledger/post-transaction'");
+ assert.ok(handler.indexOf('if(window.aurexTransactionSubmissionInProgress)return;')<request);
+ assert.ok(handler.indexOf('window.aurexTransactionSubmissionInProgress=true;')<request);
+ assert.ok(handler.includes('submitButton.disabled=true'));
+ assert.ok(handler.includes('window.aurexTransactionSubmissionInProgress=false'));
+ assert.ok(handler.includes('submitButton.disabled=false'));
+});
