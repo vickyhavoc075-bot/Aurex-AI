@@ -848,7 +848,7 @@ function render(){
   setHTML('ins',_ih,a.ins.map(function(i){return i.h}).join('|'));
   $('recv').innerHTML='<tr><th>Customer</th><th class="n">Outstanding</th><th class="n">Due</th><th class="n">Expected</th></tr>'+(S.recv.length?S.recv.map(function(r){return'<tr><td><a href="#" class="client-link" data-client="'+escHTML(r.who)+'">'+escHTML(r.who)+'</a></td><td class="n">'+money(r.amt)+'</td><td class="n">'+dstr(r.due)+'</td><td class="n">'+dstr(recvDay(r))+'</td></tr>'}).join(''):'<tr><td colspan="4" class="sub">No outstanding customer invoices. Settled receipts remain in Money received history.</td></tr>');
   $('pay').innerHTML='<tr><th>Supplier</th><th class="n">Outstanding</th><th class="n">Due</th><th class="n">Pays on</th></tr>'+(S.pay.length?S.pay.map(function(p){return'<tr><td><a href="#" class="client-link" data-client="'+escHTML(p.who)+'">'+escHTML(p.who)+'</a></td><td class="n">'+money(p.amt)+'</td><td class="n">'+dstr(p.due)+'</td><td class="n">'+dstr(payDay(p))+'</td></tr>'}).join(''):'<tr><td colspan="4" class="sub">No outstanding supplier bills. Settled payments remain in Money paid history.</td></tr>');
-  $('log').innerHTML=S.log.length?S.log.map(function(l){return'<li>'+l+'</li>'}).join(''):'<li>No actions yet. Approve an insight above to see the forecast change.</li>';renderTransactionTabs();
+  $('log').innerHTML=S.log.length?S.log.map(function(l){return'<li>'+escHTML(l)+'</li>'}).join(''):'<li>No actions yet. Approve an insight above to see the forecast change.</li>';renderTransactionTabs();
   $('speedv').textContent=S.speed;$('bufv').textContent=money(S.buffer);
   $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);persistDemoState();
 }
