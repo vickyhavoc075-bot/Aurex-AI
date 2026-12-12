@@ -149,7 +149,7 @@ body.demo-locked main{display:none}
 <div class="ambient-backdrop" aria-hidden="true"></div>
 <main>
 <header class="app-header">
-  <div class="brand-block" id="aurex-home-link" role="link" tabindex="0" aria-label="AUREX Financial Intelligence home" title="Go to home"><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div></div>
+  <div class="brand-block" id="aurex-home-link" role="link" tabindex="0" aria-label="AUREX Financial Intelligence home" title="Go to home"><h1>AUREX Finance Intelligence</h1><div class="sub">Sample company data · 60-day cash outlook</div><div class="sub" id="fx-header-status">Accounting currency: INR · Loading display exchange rate…</div></div>
   <div class="header-actions">
     <button class="btn ghost" id="clients-open" type="button">Clients</button>
     <button class="btn ghost" id="reports-open" type="button">Reports & exports</button>
@@ -258,7 +258,7 @@ body.demo-locked main{display:none}
   </form>
   <div id="support-ticket-result" class="company-empty" hidden></div>
 </section>
-<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub">AUREX CONFIGURATION</div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Base currency<select id="cfg-currency"><option>USD</option><option>INR</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Autonomy policy<select id="cfg-policy"><option value="approval">Require human approval</option><option value="recommend">Recommendations only</option></select></label></div><p class="sub">These are browser-local demo preferences. Authentication, team permissions and live integrations are not implemented yet.</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
+<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="sub">AUREX CONFIGURATION</div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Dashboard display currency<select id="cfg-currency"><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Accounting base currency<input id="cfg-base-currency" value="INR" readonly></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Autonomy policy<select id="cfg-policy"><option value="approval">Require human approval</option><option value="recommend">Recommendations only</option></select></label></div><p class="sub">Changing display currency converts displayed values using a dated exchange rate. Original accounting entries remain in the company base currency.</p><p class="sub" id="fx-rate-status" role="status">Loading exchange-rate information…</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
 <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px">
 <h2>Recurring cash-flow assumptions</h2><p class="sub">Add known recurring inflows or outflows to improve the cash forecast. These are planning assumptions, not confirmed bank transactions.</p>
 <div class="settings-grid">
@@ -501,8 +501,17 @@ function persistDemoState(){
   catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
 }
 var $=function(id){return document.getElementById(id)};
-function currentCurrency(){try{var s=JSON.parse(localStorage.getItem('aurex-settings')||'{}');return /^[A-Z]{3}$/.test(s.currency||'')?s.currency:'INR'}catch(e){return'INR'}}
-var money=function(n){try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency(),maximumFractionDigits:2}).format(Number(n)||0)}catch(e){return currentCurrency()+' '+(Number(n)||0).toFixed(2)}};
+function currentCurrency(){try{var s=JSON.parse(localStorage.getItem('aurex-settings')||'{}'),c=s.displayCurrency||s.currency||'INR';return /^[A-Z]{3}$/.test(c)?c:'INR'}catch(e){return'INR'}}
+window.aurexFxState=window.aurexFxState||{base:'INR',quote:'INR',rate:1,rateDate:null,source:'Identity',stale:false,available:true};
+window.aurexFormatMoney=function(value,sourceCurrency,minorUnits){
+ var state=window.aurexFxState,source=sourceCurrency||state.base||'INR',target=currentCurrency(),amount=Number(value)||0;
+ try{if(minorUnits){var digits=new Intl.NumberFormat('en',{style:'currency',currency:source}).resolvedOptions().maximumFractionDigits;amount=amount/(10**digits)}}catch(e){}
+ var format=function(v,c){try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:c,maximumFractionDigits:2}).format(v)}catch(e){return c+' '+v.toFixed(2)}};
+ if(target===source)return format(amount,source);
+ if(source===state.base&&target===state.quote&&state.available&&Number.isFinite(state.rate)&&state.rate>0)return format(amount*state.rate,target);
+ return format(amount,source)+' · '+target+' conversion unavailable';
+};
+var money=function(n){return window.aurexFormatMoney(n,window.aurexFxState.base||'INR',false)};
 var base=new Date();
 var dstr=function(d){var x=new Date(base);x.setDate(x.getDate()+d);return x.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
 function dateAfterDays(days){var x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDate()+days);return x.toISOString()}
@@ -520,7 +529,7 @@ function setHTML(id,html,sig){var el=$(id),ch=sig!==LSIG[id];LSIG[id]=sig;el.inn
 function snap(){return Array.prototype.map.call(document.querySelectorAll('#recv tr,#pay tr'),function(r){return r.textContent})}
 function flashRows(o){var rows=document.querySelectorAll('#recv tr,#pay tr');if(o.length===rows.length)Array.prototype.forEach.call(rows,function(r,i){if(r.textContent!==o[i])r.classList.add('chg')});var li=$('log').lastElementChild;if(S.log.length>LL&&li)li.className='new';LL=S.log.length}
 function forecast(){
-  var out=[],digits=new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency()}).resolvedOptions().maximumFractionDigits,scale=Math.pow(10,digits),balanceMinor=Math.round(Number(S.cash||0)*scale);
+  var out=[],digits=new Intl.NumberFormat('en-IN',{style:'currency',currency:window.aurexFxState.base||'INR'}).resolvedOptions().maximumFractionDigits,scale=Math.pow(10,digits),balanceMinor=Math.round(Number(S.cash||0)*scale);
   for(var d=0;d<=DAYS;d++){
     var movementMinor=0;
     if(d>0){
@@ -564,7 +573,7 @@ function chart(f){
   };
   var area=line('hi')+f.slice().reverse().map(function(p){return'L'+x(p.d).toFixed(1)+' '+y(p.lo).toFixed(1)}).join('')+'Z';
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Cash forecast chart" style="min-width:520px">';
-  for(var i=0;i<=4;i++){var v=mn+(mx-mn)*i/4;s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--mute)">'+new Intl.NumberFormat('en-IN',{style:'currency',currency:currentCurrency(),notation:'compact',maximumFractionDigits:1}).format(v)+'</text>'}
+  for(var i=0;i<=4;i++){var v=mn+(mx-mn)*i/4;s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--mute)">'+new Intl.NumberFormat('en-IN',{style:'currency',currency:window.aurexFxState.base||'INR',notation:'compact',maximumFractionDigits:1}).format(v)+'</text>'}
   [0,0.25,0.5,0.75,1].forEach(function(part){var d=Math.round(DAYS*part);s+='<text x="'+x(d)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" fill="var(--mute)">'+(d?d+'d':'Today')+'</text>'});
   s+='<path d="'+area+'" fill="var(--band)"/>';
   s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(S.buffer)+'" y2="'+y(S.buffer)+'" stroke="var(--warn)" stroke-dasharray="5 4"/>';
@@ -619,7 +628,7 @@ window.__act=act;
 window.__aurexSnapshot=function(){
   var f=forecast(), a=analyse(f);
   return {
-    currency:currentCurrency(),
+    currency:window.aurexFxState.base||'INR',
     forecastStartDate:[base.getFullYear(),String(base.getMonth()+1).padStart(2,'0'),String(base.getDate()).padStart(2,'0')].join('-'),
     cashToday:S.cash,
     minimumCashBuffer:S.buffer,
@@ -740,7 +749,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
  saveSource.then(async function(docId){
   if(file){entry.attachmentId=docId}
   try{
-   var ledgerResponse=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:{id:entry.id,type:entry.type,party:entry.party,amount:entry.amount,taxAmount:entry.taxAmount,tdsAmount:entry.tdsAmount,tdsSection:entry.tdsSection,gstType:entry.gstType,gstCreditUsed:entry.gstCreditUsed,gstOutputAccountCode:entry.gstOutputAccountCode,gstInputAccountCode:entry.gstInputAccountCode,interestAmount:entry.interestAmount,cashAccountCode:entry.cashAccountCode,purchaseAccountCode:entry.purchaseAccountCode,taxTreatment:entry.taxTreatment,refundAccountCode:$('tx-refund-account').value,assetCost:Number($('tx-asset-cost').value||0),accumulatedDepreciation:Number($('tx-asset-dep').value||0),fromAccountCode:$('tx-transfer-from').value,toAccountCode:$('tx-transfer-to').value,adjustmentAccountCode:$('tx-adjustment-account').value,adjustmentDirection:$('tx-adjustment-direction').value,adjustmentReason:$('tx-adjustment-reason').value,date:date,currency:currentCurrency(),status:entry.status,reference:entry.reference}})});
+   var ledgerResponse=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:{id:entry.id,type:entry.type,party:entry.party,amount:entry.amount,taxAmount:entry.taxAmount,tdsAmount:entry.tdsAmount,tdsSection:entry.tdsSection,gstType:entry.gstType,gstCreditUsed:entry.gstCreditUsed,gstOutputAccountCode:entry.gstOutputAccountCode,gstInputAccountCode:entry.gstInputAccountCode,interestAmount:entry.interestAmount,cashAccountCode:entry.cashAccountCode,purchaseAccountCode:entry.purchaseAccountCode,taxTreatment:entry.taxTreatment,refundAccountCode:$('tx-refund-account').value,assetCost:Number($('tx-asset-cost').value||0),accumulatedDepreciation:Number($('tx-asset-dep').value||0),fromAccountCode:$('tx-transfer-from').value,toAccountCode:$('tx-transfer-to').value,adjustmentAccountCode:$('tx-adjustment-account').value,adjustmentDirection:$('tx-adjustment-direction').value,adjustmentReason:$('tx-adjustment-reason').value,date:date,currency:window.aurexFxState.base||'INR',status:entry.status,reference:entry.reference}})});
    var ledgerResult=await ledgerResponse.json();
    if(!ledgerResponse.ok)throw new Error(ledgerResult.error||'Ledger posting failed.');
    entry.journalId=ledgerResult.journalId;
@@ -810,6 +819,7 @@ function render(){
   $('speedv').textContent=S.speed;$('bufv').textContent=money(S.buffer);
   $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);persistDemoState();
 }
+window.aurexRenderDashboard=render;
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
 $('reset').addEventListener('click',function(){S=fresh();render()});
@@ -870,7 +880,7 @@ $('support-back').addEventListener('click',function(){document.querySelectorAll(
 $('settings-open').addEventListener('click',function(){
  closeAccountMenu();
  var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}
- $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.currency||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';
+ $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.displayCurrency||c.currency||'INR';$('cfg-base-currency').value=window.aurexFxState.base||'INR';$('cfg-theme').value=c.theme||'system';$('cfg-policy').value=c.policy||'approval';
  renderRecurringFlows();
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='settings-panel'});
  $('settings-panel').hidden=false;
@@ -883,7 +893,16 @@ $('cfg-theme').addEventListener('change',function(){
  try{var saved=JSON.parse(localStorage.getItem('aurex-settings')||'{}');saved.theme=choice;localStorage.setItem('aurex-settings',JSON.stringify(saved));$('cfg-status').textContent='Appearance changed and saved on this device.'}
  catch(e){$('cfg-status').textContent='Appearance changed for this session, but could not be saved.'}
 });
-$('cfg-save').addEventListener('click',function(){var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',currency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};try{localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);$('cfg-status').textContent='Saved on this device.'}catch(e){$('cfg-status').textContent='Could not save settings.'}});
+$('cfg-save').addEventListener('click',async function(){
+ var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',displayCurrency:$('cfg-currency').value,theme:$('cfg-theme').value,policy:$('cfg-policy').value};
+ try{
+  const response=await fetch('/api/settings/currency',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayCurrency:c.displayCurrency})}),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Display currency could not be saved.');
+  c.displayCurrency=data.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);
+  window.aurexFxState.base=data.baseCurrency;window.aurexFxState.quote=data.displayCurrency;$('cfg-base-currency').value=data.baseCurrency;
+  await window.aurexRefreshFx();$('cfg-status').textContent='Display currency saved. Accounting entries remain in '+data.baseCurrency+'.';
+ }catch(e){$('cfg-status').textContent=e.message}
+});
 
 function escHTML(s){return String(s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
 
@@ -1022,7 +1041,7 @@ $('chart').addEventListener('pointerleave',function(){HOV=null;if(CUR)chart(CUR.
 document.querySelectorAll('.card').forEach(function(el,i){el.style.animationDelay=(300+i*90)+'ms'});
 function reportRowsBase(type){
  var fmt=function(v){return v==null?'':v};
- var transactions=(S.transactions||[]).map(function(t){return{date:t.transactionDate||t.date||'',company:t.party||'',recordedAt:t.recordedAt||'',type:t.type||'',category:t.category||'',party:t.party||'',reference:t.reference||'',amount:t.amount||0,taxAmount:t.taxAmount||0,gstType:t.gstType||'general',gstCreditUsed:t.gstCreditUsed||0,tdsAmount:t.tdsAmount||0,tdsSection:t.tdsSection||'',status:t.status||'',supportingDocument:t.attachmentName||'',description:t.description||''}});
+ var transactions=(S.transactions||[]).map(function(t){return{date:t.transactionDate||t.date||'',company:t.party||'',recordedAt:t.recordedAt||'',type:t.type||'',category:t.category||'',party:t.party||'',reference:t.reference||'',amount:t.amount||0,taxAmount:t.taxAmount||0,gstType:t.gstType||'general',gstCreditUsed:t.gstCreditUsed||0,tdsAmount:t.tdsAmount||0,tdsSection:t.tdsSection||'',status:t.status||'',supportingDocument:t.attachmentName||'',description:t.description||'',currency:window.aurexFxState.base||'INR'}});
  var recv=(S.recv||[]).map(function(r){return{date:r.invoiceDate||r.date||r.createdAt||'',company:r.who||'',customer:r.who||'',recordId:r.id||'',amountOutstanding:r.amt||0,dueInDays:r.due||'',expectedCollectionInDays:recvDay(r),reference:r.reference||'',status:r.status||'Open'}});
  var pay=(S.pay||[]).map(function(p){return{date:p.invoiceDate||p.date||p.createdAt||'',company:p.who||'',supplier:p.who||'',recordId:p.id||'',amountOutstanding:p.amt||0,dueInDays:p.due||'',scheduledPaymentInDays:payDay(p),reference:p.reference||'',status:p.status||'Open'}});
  var recurring=(S.recurringFlows||[]).map(function(x){return{description:x.label||'',direction:x.direction||'',amount:x.amount||0,firstOccurrence:x.startDate||'',intervalDays:x.intervalDays||''}});
@@ -1034,21 +1053,21 @@ function reportRowsBase(type){
  if(type==='recurring')return{title:'Recurring cash-flow assumptions',rows:recurring};
  if(type==='companies')return{title:'Customer and supplier directory',rows:companyRows};
  if(type==='cash-position')return{title:'Cash position and forecast assumptions',rows:[
-  {metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace snapshot; date filters do not create historical balances'},
-  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency(),scope:'Current workspace setting; not a historical balance'},
-  {metric:'Outstanding receivables',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
-  {metric:'Outstanding payables',value:(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
-  {metric:'Net outstanding position (receivables less payables)',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0)-(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
+  {metric:'Available cash balance',value:S.cash,currency:window.aurexFxState.base||'INR',scope:'Current workspace snapshot; date filters do not create historical balances'},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:window.aurexFxState.base||'INR',scope:'Current workspace setting; not a historical balance'},
+  {metric:'Outstanding receivables',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'},
+  {metric:'Outstanding payables',value:(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'},
+  {metric:'Net outstanding position (receivables less payables)',value:(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0)-(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'},
   {metric:'Forecast horizon configured (days)',value:DAYS,currency:''}
- ].concat(recurring.map(function(x){return{metric:'Recurring assumption · '+x.label,value:(x.direction==='inflow'?1:-1)*Number(x.amount||0),currency:currentCurrency(),firstOccurrence:x.startDate,intervalDays:x.intervalDays}}))};
+ ].concat(recurring.map(function(x){return{metric:'Recurring assumption · '+x.label,value:(x.direction==='inflow'?1:-1)*Number(x.amount||0),currency:window.aurexFxState.base||'INR',firstOccurrence:x.startDate,intervalDays:x.intervalDays}}))};
  var totalRecv=(S.recv||[]).reduce(function(n,x){return n+Number(x.amt||0)},0),totalPay=(S.pay||[]).reduce(function(n,x){return n+Number(x.amt||0)},0);
  return{title:'Financial position summary',rows:[
   {metric:'Report generated',value:new Date().toISOString()},
-  {metric:'Cash balance',value:S.cash,currency:currentCurrency()},
-  {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency()},
-  {metric:'Accounts receivable outstanding',value:totalRecv,currency:currentCurrency()},
-  {metric:'Accounts payable outstanding',value:totalPay,currency:currentCurrency()},
-  {metric:'Net receivable position',value:totalRecv-totalPay,currency:currentCurrency()},
+  {metric:'Cash balance',value:S.cash,currency:window.aurexFxState.base||'INR'},
+  {metric:'Minimum cash buffer',value:S.buffer,currency:window.aurexFxState.base||'INR'},
+  {metric:'Accounts receivable outstanding',value:totalRecv,currency:window.aurexFxState.base||'INR'},
+  {metric:'Accounts payable outstanding',value:totalPay,currency:window.aurexFxState.base||'INR'},
+  {metric:'Net receivable position',value:totalRecv-totalPay,currency:window.aurexFxState.base||'INR'},
   {metric:'Recorded transactions',value:transactions.length},
   {metric:'Pending transactions',value:transactions.filter(function(x){return x.status==='pending'}).length},
   {metric:'Customer and supplier profiles',value:companyRows.length},
@@ -1082,19 +1101,19 @@ function reportRows(type){
   data={title:'Financial position summary'+(company==='all'?'':' · '+company),rows:[
    {metric:'Company scope',value:company==='all'?'All companies':company},
    {metric:'Transactions in selected date range',value:tx.length},
-   {metric:'Transaction value in selected date range',value:tx.reduce(function(n,x){return n+Number(x.amount||0)},0),currency:currentCurrency()},
-   {metric:'Current outstanding receivables for invoices in selected company/date range',value:arTotal,currency:currentCurrency()},
-   {metric:'Current outstanding payables for bills in selected company/date range',value:apTotal,currency:currentCurrency()},
-   {metric:'Net receivable position',value:arTotal-apTotal,currency:currentCurrency()}
+   {metric:'Transaction value in selected date range',value:tx.reduce(function(n,x){return n+Number(x.amount||0)},0),currency:window.aurexFxState.base||'INR'},
+   {metric:'Current outstanding receivables for invoices in selected company/date range',value:arTotal,currency:window.aurexFxState.base||'INR'},
+   {metric:'Current outstanding payables for bills in selected company/date range',value:apTotal,currency:window.aurexFxState.base||'INR'},
+   {metric:'Net receivable position',value:arTotal-apTotal,currency:window.aurexFxState.base||'INR'}
   ]};
-  if(company==='all')data.rows.splice(1,0,{metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace-wide balance; not historical'});
+  if(company==='all')data.rows.splice(1,0,{metric:'Available cash balance',value:S.cash,currency:window.aurexFxState.base||'INR',scope:'Current workspace-wide balance; not historical'});
  }
  if(type==='cash-position'&&company!=='all'){
   data={title:'Cash position & forecast assumptions · '+company,rows:[
-   {metric:'Available cash balance',value:S.cash,currency:currentCurrency(),scope:'Current workspace snapshot; not allocated by company or historical date range'},
-   {metric:'Minimum cash buffer',value:S.buffer,currency:currentCurrency(),scope:'Workspace-wide; not allocated by company'},
-   {metric:'Company receivables',value:(S.recv||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()},
-   {metric:'Company payables',value:(S.pay||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:currentCurrency()}
+   {metric:'Available cash balance',value:S.cash,currency:window.aurexFxState.base||'INR',scope:'Current workspace snapshot; not allocated by company or historical date range'},
+   {metric:'Minimum cash buffer',value:S.buffer,currency:window.aurexFxState.base||'INR',scope:'Workspace-wide; not allocated by company'},
+   {metric:'Company receivables',value:(S.recv||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'},
+   {metric:'Company payables',value:(S.pay||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'}
   ]};
  }
  if(company!=='all'&&type!=='financial-summary'&&type!=='cash-position'&&type!=='recurring'){
@@ -1124,8 +1143,23 @@ function reportDownload(name,content,mime,extension){
  a.href=url;a.download='AUREX_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+extension;
  document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);
 }
-function renderReportPreview(){
+async function convertReportRowsForDisplay(data){
+ var target=currentCurrency(),base=window.aurexFxState.base||'INR';
+ if(target===base||!data.rows||!data.rows.length)return data;
+ var today=new Date().toISOString().slice(0,10),dates=Array.from(new Set(data.rows.map(function(row){return row.date?String(row.date).slice(0,10):today}).filter(Boolean))),rates={};
+ await Promise.all(dates.map(async function(date){try{var response=await fetch('/api/fx/rate?to='+encodeURIComponent(target)+'&date='+encodeURIComponent(date)),result=await response.json();if(response.ok&&result.rate)rates[date]=result}catch(e){}}));
+ var monetary=/amount|value|cash|buffer|position|balance|total|tax|receivable|payable|revenue|expense|profit|debit|credit/i;
+ return Object.assign({},data,{rows:data.rows.map(function(row){
+  var copy=Object.assign({},row),date=row.date?String(row.date).slice(0,10):today,source=row.currency||base,rate=source===base?rates[date]:null;
+  if(!rate){copy.displayCurrency=target;copy.conversionStatus='unavailable';return copy}
+  Object.keys(row).forEach(function(key){if(key==='currency'||!monetary.test(key)||typeof row[key]!=='number')return;copy[key+'_'+target]=Number((row[key]*rate.rate).toFixed(2))});
+  copy.baseCurrency=base;copy.displayCurrency=target;copy.exchangeRate=rate.rate;copy.exchangeRateDate=rate.rateDate;copy.conversionStatus='converted';
+  return copy;
+ })});
+}
+async function renderReportPreview(){
  var type=$('report-type').value,data=reportRows(type),host=$('report-preview');
+ data=await convertReportRowsForDisplay(data);
  host.innerHTML='<h3>'+escHTML(data.title)+'</h3><div class="sub">'+data.rows.length+' record(s) available for export.</div>';
  var filterNote=document.createElement('p');filterNote.className='sub';filterNote.textContent='Filters · Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');host.append(filterNote);
  if(data.error){host.innerHTML+='<div class="company-empty">'+escHTML(data.error)+'</div>';return}
@@ -1152,9 +1186,10 @@ if(reportNav&&reportsPanel){
  });
  refreshReportCompanies();
  ['report-type','report-company','report-from','report-to'].forEach(function(id){$(id).addEventListener('change',renderReportPreview)});
- $('report-download').addEventListener('click',function(){
+ $('report-download').addEventListener('click',async function(){
   var data=reportRows($('report-type').value),format=$('report-format').value;
    if(data.error){$('report-status').textContent=data.error;renderReportPreview();return}
+  data=await convertReportRowsForDisplay(data);
   if(format==='json'){reportDownload(data.title,JSON.stringify(data,null,2),'application/json','json');$('report-status').textContent=data.rows.length+' record(s) exported as JSON.';return}
   if(format==='csv'){reportDownload(data.title,reportCsv(data.rows,data.filters),'text/csv;charset=utf-8','csv');$('report-status').textContent=data.rows.length+' record(s) exported as CSV.';return}
   var rows=data.rows,keys=rows.length?Object.keys(rows[0]):[];
@@ -1167,7 +1202,7 @@ if(reportNav&&reportsPanel){
  });
  $('report-full-pack').addEventListener('click',function(){
   var selectedReport=reportRows($('report-type').value);if(selectedReport.error){$('report-status').textContent=selectedReport.error;renderReportPreview();return}
-  var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:currentCurrency(),dataScope:'Current browser workspace records only',filters:{company:$('report-company').value,from:$('report-from').value||null,to:$('report-to').value||null},reports:{}};
+  var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:window.aurexFxState.base||'INR',dataScope:'Current browser workspace records only',filters:{company:$('report-company').value,from:$('report-from').value||null,to:$('report-to').value||null},reports:{}};
   ['financial-summary','transactions','receivables','payables','cash-position','companies','recurring'].forEach(function(key){pack.reports[key]=reportRows(key)});
   reportDownload('complete_data_pack',JSON.stringify(pack,null,2),'application/json','json');
   $('report-status').textContent='Complete data pack exported as JSON.';
@@ -1305,8 +1340,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  if(!status||!refresh)return;
  function node(tag,txt,cls){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el}
  function money(minor,currency){
-  const digits=new Intl.NumberFormat('en',{style:'currency',currency:currency}).resolvedOptions().maximumFractionDigits;
-  return new Intl.NumberFormat('en-IN',{style:'currency',currency:currency,maximumFractionDigits:digits}).format(Number(minor||0)/(10**digits));
+  return window.aurexFormatMoney?window.aurexFormatMoney(minor,currency||window.aurexFxState.base,true):new Intl.NumberFormat('en-IN',{style:'currency',currency:currency||'INR'}).format(Number(minor||0)/100);
  }
  let lastJournals=[],lastCurrency='INR',lastAssets=[];
  const openingAccounts=[['1000','Cash and bank control'],['1010','Current bank account'],['1020','Cash in hand'],['1100','Accounts receivable'],['1200','Inventory'],['1300','Supplier advances'],['1400','Input tax recoverable'],['1500','Fixed assets'],['1600','Investments / fixed deposits'],['2000','Accounts payable'],['2100','Tax payable'],['2150','TDS payable'],['2200','Customer advances'],['2300','Loans payable'],['3000','Owner capital'],['3100','Retained earnings'],['3200','Investor capital']];
@@ -1554,6 +1588,35 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const r=await fetch('/api/budgets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save target');budgetStatus.textContent='Company target saved. AUREX will monitor it continuously.';budgetForm.reset();await refreshBudgets();await refreshAutonomy();
  }catch(err){budgetStatus.textContent=err.message}finally{button.disabled=false}});
  refreshAutonomy();refreshBudgets();setInterval(refreshAutonomy,5000);
+})();
+</script>
+<script>
+(function(){
+ const state=window.aurexFxState,rateStatus=document.getElementById('fx-rate-status'),headerStatus=document.getElementById('fx-header-status');
+ window.aurexRefreshFx=async function(){
+  try{
+   const settingsResponse=await fetch('/api/settings/currency'),settings=await settingsResponse.json();if(!settingsResponse.ok)throw new Error(settings.error||'Company currency settings unavailable.');
+   state.base=settings.baseCurrency;state.quote=settings.displayCurrency;
+   const saved=JSON.parse(localStorage.getItem('aurex-settings')||'{}');saved.displayCurrency=settings.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(saved));
+   const baseField=document.getElementById('cfg-base-currency');if(baseField)baseField.value=state.base;
+   const selector=document.getElementById('cfg-currency');if(selector)selector.value=state.quote;
+   if(state.base===state.quote){state.rate=1;state.rateDate=new Date().toISOString().slice(0,10);state.source='Identity';state.stale=false;state.available=true}
+   else{
+    const response=await fetch('/api/fx/rate?to='+encodeURIComponent(state.quote)),data=await response.json();
+    if(!response.ok||!data.rate){state.available=false;throw new Error(data.error||'No reliable exchange rate is available.')}
+    state.rate=Number(data.rate);state.rateDate=data.rateDate;state.source=data.source;state.stale=Boolean(data.stale);state.available=true;
+   }
+   const message=state.base===state.quote?'Accounting and display currencies are both '+state.base+'.':'1 '+state.base+' = '+state.rate+' '+state.quote+' · Rate date '+state.rateDate+' · '+state.source+(state.stale?' · STALE CACHED RATE':'');
+   if(rateStatus)rateStatus.textContent=message+(state.stale?' Live rate refresh failed; verify before relying on converted figures.':'');
+   if(headerStatus)headerStatus.textContent=message;
+  }catch(error){
+   if(rateStatus)rateStatus.textContent='Exchange-rate unavailable. Amounts remain displayed in '+(state.base||'INR')+'; AUREX will not relabel unconverted values.';
+   if(headerStatus)headerStatus.textContent='Display conversion unavailable · Showing '+(state.base||'INR');
+  }
+  window.aurexRenderDashboard?.();
+  document.getElementById('ledger-refresh')?.click();
+ };
+ window.aurexRefreshFx();
 })();
 </script>
 </body>

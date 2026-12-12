@@ -8,6 +8,7 @@ import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal, toMinorUnits } from
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from './fixed-asset-engine.js';
 import { ensureAutonomySchema, saveBudgetTarget, listBudgetTargets, listAutonomyInsights, startAutonomyMonitor } from './autonomy-engine.js';
 import { startDocumentWorker } from './document-worker.js';
+import { ensureFxSchema, fetchFxRate, validateCurrencyCode } from './fx-engine.js';
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -203,6 +204,7 @@ for (const account of DEFAULT_CHART_OF_ACCOUNTS) {
 }
 
 ensureAutonomySchema(db);
+ensureFxSchema(db);
 
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
@@ -887,6 +889,31 @@ app.get('/api/health', (_req,res) => res.json({
   product:'AUREX Finance Intelligence'
 }));
 
+app.get('/api/settings/currency',(_req,res)=>{
+  const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get('demo-company');
+  if(!row)return res.status(404).json({error:'Company settings were not found.'});
+  res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
+});
+app.put('/api/settings/currency',(req,res)=>{
+  try{
+    const displayCurrency=validateCurrencyCode(req.body?.displayCurrency);
+    const result=db.prepare('UPDATE companies SET display_currency=? WHERE id=?').run(displayCurrency,'demo-company');
+    if(!result.changes)return res.status(404).json({error:'Company settings were not found.'});
+    const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get('demo-company');
+    res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency});
+  }catch(error){res.status(400).json({error:error.message||'Display currency could not be saved.'})}
+});
+app.get('/api/fx/rate',async(req,res)=>{
+  try{
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company');
+    if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
+    const quote=validateCurrencyCode(req.query.to||company.base_currency);
+    const rate=await fetchFxRate(db,company.base_currency,quote,{date:req.query.date?String(req.query.date):null});
+    res.json({...rate,accountingBaseCurrency:company.base_currency});
+  }catch(error){
+    res.status(503).json({rateAvailable:false,error:'A reliable exchange rate is unavailable. Amounts must remain in the accounting base currency.',detail:String(error?.message||error).slice(0,180)});
+  }
+});
 app.get('/api/autonomy/status',(_req,res)=>{
   const runtime=db.prepare('SELECT * FROM autonomy_runtime WHERE company_id=?').get('demo-company')||null;
   const queued=db.prepare("SELECT COUNT(*) AS count FROM company_documents WHERE company_id=? AND extraction_status IN ('queued','processing')").get('demo-company').count;
