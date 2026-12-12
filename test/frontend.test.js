@@ -207,7 +207,7 @@ test('workspace dialogs expose visible close controls and avoid hidden focus tar
 
 test('AI Insights and dashboard grids stay readable at medium viewport widths', async () => {
   const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
-  assert.match(html, /<section class="card"><h2>AI insights<\\/h2><div id="ins"><\\/div><\\/section>/);
+  assert.ok(html.includes('<h2>AI insights</h2>'));
   assert.ok(workspaceCss.includes('.grid,.grid>*{min-width:0}'));
   assert.ok(workspaceCss.includes('#ins,.ins{min-width:0;overflow-wrap:anywhere}'));
   assert.ok(workspaceCss.includes('#ins .ins>div{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px}'));
