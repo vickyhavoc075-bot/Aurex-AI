@@ -72,14 +72,14 @@
     [['＋','New invoice','invoices'],['↥','Review documents','documents'],['⇄','Add transaction','banking'],['▤','Match bank','banking']].forEach(([symbol,label,target])=>{
       const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>selectTab(target));quick.append(button);
     });
-    overview.append(quick);
-    if(monitor){const monitorTitle=monitor.querySelector('h2');if(monitorTitle)monitorTitle.textContent='Business health';overview.append(monitor);}
+    if(monitor){const monitorTitle=monitor.querySelector('h2');if(monitorTitle)monitorTitle.textContent='Business health';}
     if(monitor){
       const status=byId('autonomy-status'),signals=byId('autonomy-insights');
       const syncHealthState=()=>{
         const source=((status?.textContent||'')+' '+(signals?.textContent||'')).toLowerCase();
         const state=/\b(error|failed|offline|unavailable|critical)\b/.test(source)?'critical':/\b(warning|issue|mismatch|not configured|overdue|missing)\b/.test(source)?'attention':/\b(healthy|connected|active|running|operational)\b/.test(source)?'healthy':'checking';
         monitor.dataset.healthState=state;
+        monitor.dataset.healthLabel=state==='critical'?'CRITICAL':state==='attention'?'NEEDS ATTENTION':state==='healthy'?'HEALTHY':'CHECKING';
         monitor.style.setProperty('--health-color',state==='critical'?'#c65b55':state==='attention'?'#c18a36':state==='healthy'?'#438b68':'#8b9690');
       };
       syncHealthState();
@@ -123,7 +123,9 @@
       actualForm.requestSubmit();
       compactInput.value='';
     });
-    overview.append(kpis);overview.append(chartCard);
+    overview.append(chartCard);
+    if(monitor)overview.append(monitor);
+    overview.append(quick);
     const recent=document.createElement('section');recent.className='finance-recent';
     const recentHead=document.createElement('div');recentHead.className='finance-recent-head';
     const recentTitle=document.createElement('h3');recentTitle.textContent='Recent transactions';
