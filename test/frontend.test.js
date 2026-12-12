@@ -217,19 +217,19 @@ test('all static and generated HTML buttons declare an explicit type', async () 
 });
 
 test('transaction supporting-document downloads use the server document endpoint', async () => {
-  assert.match(html, /api\\/company-documents\\/.*attachmentId.*\\/download/);
-  assert.doesNotMatch(html, /docRequest\\('readonly'/);
+  assert.match(html, /api\/company-documents\/.*attachmentId.*\/download/);
+  assert.doesNotMatch(html, /docRequest\('readonly'/);
 });
 
 test('company profile back action returns to the client directory exactly once', async () => {
   assert.match(html, /id="company-back" type="button">← Back to clients/);
-  assert.match(html, /showClientDirectory\\(\\);/);
-  assert.doesNotMatch(html, /closest\\('#company-back'\\)/);
+  assert.match(html, /showClientDirectory\(\);/);
+  assert.doesNotMatch(html, /closest\('#company-back'\)/);
 });
 
 test('every visible navigation label matches its destination', async () => {
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(html, /data-view="activity"[^>]*>[^<]*<span class="nav-icon">◷<\\/span><span class="nav-text">Activity/);
+  assert.match(html, /data-view="activity"[^>]*>[^<]*<span class="nav-icon">◷<\/span><span class="nav-text">Activity/);
   assert.match(workspaceJs, /name:'Activity & audit trail'.*target:'activity'/);
   assert.match(workspaceJs, /target==='activity'.*aurexSelectFinanceTab.*'activity'/);
   assert.doesNotMatch(html, /data-view="approvals"/);
@@ -242,11 +242,11 @@ test('local demo reset explains its scope and asks before clearing browser data'
 
 test('all frontend API paths have matching server route declarations', async () => {
   const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
-  const routePaths = [...server.matchAll(/app\\.(?:get|post|put|delete|patch)\\(\\s*['"`]([^'"`]+)['"`]/g)].map(([, path]) => path);
-  const apiPaths = [...html.matchAll(/fetch\\((['"`])([^'"`]+)\\1/g)].map(([, , path]) => path.split('?')[0]);
+  const routePaths = [...server.matchAll(/app\.(?:get|post|put|delete|patch)\(\s*['"`]([^'"`]+)['"`]/g)].map(([, path]) => path);
+  const apiPaths = [...html.matchAll(/fetch\((['"`])([^'"`]+)\1/g)].map(([, , path]) => path.split('?')[0]);
   for (const path of [...new Set(apiPaths)]) {
-    const prefix = path.replace(/\\/$/, '');
-    assert.ok(routePaths.some(route => prefix === route || prefix.startsWith(route.replace(/:\\w+/g, '').replace(/\\/$/, '') + '/')), 'No server route for frontend path: ' + path);
+    const prefix = path;
+    assert.ok(routePaths.some(route => { const base = route.replace(/:\w+/g, ''); return prefix === base.replace(/\/$/, '') || prefix.startsWith(base); }), 'No server route for frontend path: ' + path);
   }
 });
 
