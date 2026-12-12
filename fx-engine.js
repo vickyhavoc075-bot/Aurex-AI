@@ -1,4 +1,4 @@
-const CURRENCY_CODE=/^[A-Z]{3}$/;
+const CURRENCY_CODE=/^[A-Z]{3}$/;\nconst isValidIsoDate=value=>{if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||'')))return false;const parsed=new Date(value+'T00:00:00Z');return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;};
 
 export function ensureFxSchema(db){
   const columns=db.pragma('table_info(companies)');
