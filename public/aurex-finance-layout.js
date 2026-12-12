@@ -124,7 +124,7 @@
       const body=document.createElement('tbody');records.forEach(row=>body.append(row));copy.append(body);
       const wrap=document.createElement('div');wrap.className='scroll';wrap.append(copy);recentBody.replaceChildren(wrap);
     }
-    recentAll.addEventListener('click',()=>selectTab('invoices'));
+    recentAll.addEventListener('click',()=>{const all=byId('tx-show-all');if(all)all.click();const filter=byId('finance-transaction-type-filter');if(filter)filter.value='all';selectTab('invoices');});
     syncRecentTransactions();
     const txSource=byId('transaction-tab-content');
     if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncRecentTransactions).observe(txSource,{childList:true,subtree:true});
