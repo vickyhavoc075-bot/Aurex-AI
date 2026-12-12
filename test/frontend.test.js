@@ -479,8 +479,8 @@ test('department entry exposes all nine selectable workspaces', () => {
   const ids = [...selector.matchAll(/data-department="([^"]+)"/g)].map(match => match[1]);
   assert.equal(ids.length, 9);
   assert.equal(new Set(ids).size, 9);
-  assert.doesNotMatch(selector, /\\sdisabled(?:\\s|>)/);
-  assert.match(selector, /NINE INTELLIGENCE LAYERS/);
+  assert.equal((selector.match(/disabled/g) || []).length, 0);
+  assert.match(selector, /Nine intelligence layers/i);
 });
 test('non-finance department previews disclose foundation-only status', async () => {
   const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
