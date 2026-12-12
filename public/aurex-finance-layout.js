@@ -70,6 +70,52 @@
       #transaction-tabs,#tx-show-all{display:none!important}
       .finance-view-panel .chart-card{margin-bottom:14px}.finance-view-panel #document-reader,.finance-view-panel #transaction-center,.finance-view-panel #ledger-panel{margin-top:0}
       @media(max-width:560px){#finance-workspace-tabs{margin-left:-10px;margin-right:-10px;padding:9px 10px}.finance-view-intro h2{font-size:18px}.finance-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.finance-quick-actions button{justify-content:flex-start;min-height:42px;padding:9px}}
+
+      /* Richer Finance palette with clear, accessible outlines. */
+      #finance-workspace-tabs{border-bottom:2px solid color-mix(in srgb,#16a085 35%,var(--line))}
+      #finance-workspace-tabs button:nth-child(1){--tab-tone:#159b78}
+      #finance-workspace-tabs button:nth-child(2){--tab-tone:#0d9488}
+      #finance-workspace-tabs button:nth-child(3){--tab-tone:#8b5cf6}
+      #finance-workspace-tabs button:nth-child(4){--tab-tone:#0891b2}
+      #finance-workspace-tabs button:nth-child(5){--tab-tone:#d97706}
+      #finance-workspace-tabs button:nth-child(6){--tab-tone:#db5b83}
+      #finance-workspace-tabs button:nth-child(7){--tab-tone:#64748b}
+      #finance-workspace-tabs button{border-color:color-mix(in srgb,var(--tab-tone) 25%,var(--line))}
+      #finance-workspace-tabs button:hover{border-color:var(--tab-tone);background:color-mix(in srgb,var(--tab-tone) 10%,var(--surface))}
+      #finance-workspace-tabs button[aria-selected="true"]{border:1.5px solid var(--tab-tone);color:var(--tab-tone);background:color-mix(in srgb,var(--tab-tone) 9%,var(--surface));box-shadow:0 3px 14px color-mix(in srgb,var(--tab-tone) 13%,transparent)}
+      .finance-view-panel .chart-card{border:1.5px solid color-mix(in srgb,#0891b2 40%,var(--line));border-radius:13px}
+      .finance-view-panel #kpis .kpi{border:1.5px solid color-mix(in srgb,#159b78 35%,var(--line));border-radius:12px;background:color-mix(in srgb,#159b78 5%,var(--surface))}
+      .finance-quick-actions button:nth-child(1){border-color:color-mix(in srgb,#159b78 48%,var(--line))}
+      .finance-quick-actions button:nth-child(2){border-color:color-mix(in srgb,#8b5cf6 42%,var(--line))}
+      .finance-quick-actions button:nth-child(3){border-color:color-mix(in srgb,#0891b2 42%,var(--line))}
+      .finance-quick-actions button:nth-child(4){border-color:color-mix(in srgb,#d97706 42%,var(--line))}
+      .finance-user-activity{margin:0 0 14px;padding:15px;border:1.5px solid color-mix(in srgb,#159b78 42%,var(--line));border-radius:13px;background:linear-gradient(135deg,color-mix(in srgb,#159b78 7%,var(--surface)),color-mix(in srgb,#8b5cf6 4%,var(--surface)))}
+      .finance-user-activity-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px}
+      .finance-user-activity h3{margin:0;font:600 16px/1.3 Georgia,serif;color:var(--ink)}
+      .finance-user-activity-head p{margin:4px 0 0;color:var(--mute);font-size:11px}
+      .finance-user-activity-head button{border:1px solid color-mix(in srgb,#159b78 42%,var(--line));border-radius:8px;padding:7px 10px;background:var(--surface);color:var(--accent);font:600 11px inherit;font-family:inherit;cursor:pointer}
+      .finance-user-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+      .finance-user-metric{min-width:0;padding:12px;border:1.5px solid var(--metric-tone);border-radius:10px;background:color-mix(in srgb,var(--metric-tone) 8%,var(--surface))}
+      .finance-user-metric:nth-child(1){--metric-tone:#159b78}.finance-user-metric:nth-child(2){--metric-tone:#8b5cf6}.finance-user-metric:nth-child(3){--metric-tone:#d97706}.finance-user-metric:nth-child(4){--metric-tone:#0891b2}.finance-user-metric:nth-child(5){--metric-tone:#db5b83}
+      .finance-user-metric strong{display:block;font-size:23px;line-height:1.2;color:var(--metric-tone);font-variant-numeric:tabular-nums}
+      .finance-user-metric span{display:block;margin-top:5px;color:var(--ink);font-size:11px;line-height:1.35;font-weight:650}
+      .finance-user-metric small{display:block;margin-top:4px;color:var(--mute);font-size:10px;line-height:1.3}
+      .finance-user-today{margin:0 0 14px;padding:15px;border:1.5px solid color-mix(in srgb,#8b5cf6 42%,var(--line));border-radius:13px;background:color-mix(in srgb,#8b5cf6 3%,var(--surface))}
+      .finance-user-today .finance-recent-head{margin-bottom:10px}
+      .finance-user-today .finance-recent-head h3{color:var(--ink)}
+      .finance-user-today table{width:100%;min-width:480px;border-collapse:collapse}
+      .finance-user-today th{color:#8b5cf6}
+      .finance-user-today td,.finance-user-today th{padding:9px 8px;border-bottom:1px solid color-mix(in srgb,#8b5cf6 18%,var(--line));text-align:left;font-size:12px}
+      .finance-user-today .finance-recent-empty{padding:14px 0}
+      .finance-user-scope-note{margin:10px 0 0;color:var(--mute);font-size:10px;line-height:1.4}
+      body[data-demo-role=user] #finance-workspace-container #kpis,
+      body[data-demo-role=user] #finance-workspace-container .finance-recent,
+      body[data-demo-role=user] #finance-workspace-container .finance-due-grid{display:none!important}
+      body:not([data-demo-role=user]) #finance-workspace-container .finance-user-activity,
+      body:not([data-demo-role=user]) #finance-workspace-container .finance-user-today{display:none!important}
+      @media(max-width:900px){.finance-user-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media(max-width:560px){.finance-user-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-user-activity-head{align-items:flex-start;flex-direction:column}.finance-user-metric{padding:10px}.finance-user-metric strong{font-size:21px}}
+
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
     `;
     document.head.append(style);
@@ -171,7 +217,58 @@
     }
     const dueWeekCard=createDueCard('Due this week');
     const overdueCard=createDueCard('Overdue customers');
+
     overview.append(dueGrid);
+    // Finance User operational activity: based only on saved workspace records.
+    const userToday=document.createElement('section');userToday.className='finance-user-today finance-recent';
+    const todayHead=document.createElement('div');todayHead.className='finance-recent-head';
+    const todayTitle=document.createElement('h3');todayTitle.textContent='Invoices Generated Today';
+    const todayOpen=document.createElement('button');todayOpen.type='button';todayOpen.textContent='Open invoicing';
+    todayOpen.addEventListener('click',()=>selectTab('invoices',{keepScroll:true}));
+    todayHead.append(todayTitle,todayOpen);
+    const todayBody=document.createElement('div');todayBody.className='finance-user-today-body';todayBody.setAttribute('aria-live','polite');
+    userToday.append(todayHead,todayBody);
+    const monthly=document.createElement('section');monthly.className='finance-user-activity';
+    const monthlyHead=document.createElement('div');monthlyHead.className='finance-user-activity-head';
+    const monthlyCopy=document.createElement('div');const monthlyTitle=document.createElement('h3');monthlyTitle.textContent='Monthly Work Summary';
+    const monthlySub=document.createElement('p');monthlySub.textContent='Activity recorded during the current calendar month';
+    monthlyCopy.append(monthlyTitle,monthlySub);monthlyHead.append(monthlyCopy);
+    const metricGrid=document.createElement('div');metricGrid.className='finance-user-metrics';
+    const metricSpecs=[['sales','Invoices created','Sales invoices recorded'],['purchase','Supplier bills','Bills recorded'],['edited','Invoices edited','Editing history not yet tracked'],['payments','Payments recorded','Customer receipts and supplier payments'],['documents','Documents uploaded','Supporting files attached to records']];
+    const metricNodes={};
+    metricSpecs.forEach(([key,label,note])=>{const card=document.createElement('div');card.className='finance-user-metric';const value=document.createElement('strong');value.textContent=key==='edited'?'—':'0';const title=document.createElement('span');title.textContent=label;const detail=document.createElement('small');detail.textContent=note;card.append(value,title,detail);metricGrid.append(card);metricNodes[key]=value});
+    const scopeNote=document.createElement('p');scopeNote.className='finance-user-scope-note';scopeNote.textContent='Demo workspace totals. Individual employee attribution is not available until real employee sign-in and audit tracking are implemented.';
+    monthly.append(monthlyHead,metricGrid,scopeNote);
+    overview.append(userToday,monthly);
+    function localDayKey(value){const d=value instanceof Date?value:new Date(value);if(!Number.isFinite(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+    function syncUserActivity(){
+      let records=[];try{const saved=JSON.parse(localStorage.getItem('aurex-demo-state-v1')||'{}');records=Array.isArray(saved.transactions)?saved.transactions:[]}catch(error){records=[]}
+      const now=new Date(),today=localDayKey(now),month=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+      const recorded=records.filter(item=>item&&item.recordedAt&&Number.isFinite(new Date(item.recordedAt).getTime()));
+      const monthRows=recorded.filter(item=>localDayKey(item.recordedAt).slice(0,7)===month);
+      const todayInvoices=recorded.filter(item=>item.type==='sales'&&localDayKey(item.recordedAt)===today).sort((a,b)=>new Date(b.recordedAt)-new Date(a.recordedAt));
+      metricNodes.sales.textContent=String(monthRows.filter(item=>item.type==='sales').length);
+      metricNodes.purchase.textContent=String(monthRows.filter(item=>item.type==='purchase').length);
+      metricNodes.payments.textContent=String(monthRows.filter(item=>item.type==='received'||item.type==='paid').length);
+      const uploaded=new Set(monthRows.filter(item=>item.attachmentId||item.attachmentName).map(item=>item.attachmentId||item.id||item.attachmentName));
+      metricNodes.documents.textContent=String(uploaded.size);
+      todayBody.replaceChildren();
+      if(!todayInvoices.length){const empty=document.createElement('div');empty.className='finance-recent-empty';empty.textContent='No sales invoices were recorded today.';todayBody.append(empty);return}
+      const wrap=document.createElement('div');wrap.className='scroll';const table=document.createElement('table');
+      const head=document.createElement('thead'),headRow=document.createElement('tr');
+      ['Customer','Invoice reference','Recorded at','Amount','Status'].forEach(label=>{const th=document.createElement('th');th.textContent=label;headRow.append(th)});head.append(headRow);table.append(head);
+      const body=document.createElement('tbody');
+      todayInvoices.forEach(item=>{
+        const row=document.createElement('tr');
+        const recordedAt=new Date(item.recordedAt);
+        const values=[item.party||'—',item.reference||'—',recordedAt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),window.aurexFormatMoney?window.aurexFormatMoney(item.amount,window.aurexFxState?.base||'INR',false):String(item.amount??'—'),String(item.status||'recorded').replaceAll('-',' ')];
+        values.forEach(value=>{const td=document.createElement('td');td.textContent=String(value);row.append(td)});
+        body.append(row);
+      });
+      table.append(body);wrap.append(table);todayBody.append(wrap);
+    }
+    syncUserActivity();
+
     function formatDueAmount(amount,currency){
       try{return new Intl.NumberFormat('en-IN',{style:'currency',currency:currency||'INR',maximumFractionDigits:0}).format(Number(amount||0));}
       catch(error){return String(amount||0)+' '+(currency||'INR')}
@@ -244,7 +341,7 @@
     });
     syncRecentTransactions();
     const txSource=byId('transaction-tab-content');
-    if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncRecentTransactions).observe(txSource,{childList:true,subtree:true});
+    if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(()=>{syncRecentTransactions();syncUserActivity()}).observe(txSource,{childList:true,subtree:true});
     if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
     const entryForm=byId('transaction-form'),txStatus=byId('tx-status'),txType=byId('tx-type');
     const txTypeLabel=txType?.closest('label');
