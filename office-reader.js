@@ -37,5 +37,5 @@ export async function extractOfficeText(buffer,mimeType){
   });
  }
  const value=rows.join('\n').trim();if(!value)throw new Error('No readable rows were found in this Excel workbook.');
- return value.slice(0,120000);
+ return (value+'\nNOTE: Formula cells are not recalculated by this reader. Verify formula-derived values in spreadsheet software before relying on them.').slice(0,120000);
 }
