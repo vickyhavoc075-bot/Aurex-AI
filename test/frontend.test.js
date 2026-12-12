@@ -278,6 +278,7 @@ test('bank statement matching preserves the selected account and blocks empty ma
   assert.match(html, /openBankStatementReview\(id,selectedAccount\)/);
   assert.match(html, /openBankStatementReview\(id,account.value\)/);
   assert.match(html, /b.disabled=line.status==='matched'\|\|!select.value/);
+  assert.match(html, /select.disabled=line.status==='matched'/);
   assert.match(html, /select.addEventListener\('change',\(\)=>\{b.disabled=!select.value\}\)/);
   assert.match(html, /api\/bank-statement-lines\/.*\/match/);
 });
