@@ -216,6 +216,50 @@ test('all static and generated HTML buttons declare an explicit type', async () 
   assert.ok(buttonTags.every(([, attributes]) => /\btype\s*=/.test(attributes)));
 });
 
+test('transaction supporting-document downloads use the server document endpoint', async () => {
+  assert.match(html, /api\\/company-documents\\/.*attachmentId.*\\/download/);
+  assert.doesNotMatch(html, /docRequest\\('readonly'/);
+});
+
+test('company profile back action returns to the client directory exactly once', async () => {
+  assert.match(html, /id="company-back" type="button">← Back to clients/);
+  assert.match(html, /showClientDirectory\\(\\);/);
+  assert.doesNotMatch(html, /closest\\('#company-back'\\)/);
+});
+
+test('every visible navigation label matches its destination', async () => {
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(html, /data-view="activity"[^>]*>[^<]*<span class="nav-icon">◷<\\/span><span class="nav-text">Activity/);
+  assert.match(workspaceJs, /name:'Activity & audit trail'.*target:'activity'/);
+  assert.match(workspaceJs, /target==='activity'.*aurexSelectFinanceTab.*'activity'/);
+  assert.doesNotMatch(html, /data-view="approvals"/);
+});
+
+test('local demo reset explains its scope and asks before clearing browser data', async () => {
+  assert.match(html, /id="reset"[^>]*>Reset local demo/);
+  assert.match(html, /Reset the local demo forecast.*does not delete server-posted ledger entries or uploaded documents/);
+});
+
+test('all frontend API paths have matching server route declarations', async () => {
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  const routePaths = [...server.matchAll(/app\\.(?:get|post|put|delete|patch)\\(\\s*['"`]([^'"`]+)['"`]/g)].map(([, path]) => path);
+  const apiPaths = [...html.matchAll(/fetch\\((['"`])([^'"`]+)\\1/g)].map(([, , path]) => path.split('?')[0]);
+  for (const path of [...new Set(apiPaths)]) {
+    const prefix = path.replace(/\\/$/, '');
+    assert.ok(routePaths.some(route => prefix === route || prefix.startsWith(route.replace(/:\\w+/g, '').replace(/\\/$/, '') + '/')), 'No server route for frontend path: ' + path);
+  }
+});
+
+test('all form workflows have explicit submit handlers', async () => {
+  const required = ['account-add-user-form','account-change-password-form','support-form','budget-target-form','transaction-form','ledger-opening-form','ledger-bank-form','fixed-asset-register-form','fixed-asset-depreciation-form','customer-advance-apply-form','supplier-advance-apply-form','ai-form'];
+  for (const id of required) {
+    assert.ok(html.includes('id="' + id + '"'), 'Missing form: ' + id);
+    assert.ok(html.includes("getElementById('" + id + "')") || html.includes("$('" + id + "')"), 'Missing submit binding reference: ' + id);
+  }
+  assert.match(html, /company-profile-form/);
+  assert.match(html, /company-notes-form/);
+});
+
 test('workspace dialogs expose visible close controls and avoid hidden focus targets', async () => {
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(html, /id="department-close"/);
