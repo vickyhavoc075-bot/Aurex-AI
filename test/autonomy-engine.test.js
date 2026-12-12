@@ -83,7 +83,7 @@ test('receivables and payables limits measure outstanding balances at the period
  db.prepare("INSERT INTO journal_lines(journal_entry_id,company_id,account_code,debit_minor,credit_minor) VALUES('march-payment','demo-company','2000',30000,0)").run();
  runAutonomyCheck(db,{asOf:new Date('2026-03-31T23:59:59Z')});
  const insights=listAutonomyInsights(db).filter(x=>x.status==='open');
- assert.match(insights.find(x=>x.title==='Receivables cap needs attention')?.detail||'',/750\\.00/);
- assert.match(insights.find(x=>x.title==='Payables cap needs attention')?.detail||'',/600\\.00/);
+ assert.match(insights.find(x=>x.title==='Receivables cap needs attention')?.detail||'',/750\.00/);
+ assert.match(insights.find(x=>x.title==='Payables cap needs attention')?.detail||'',/600\.00/);
  db.close();
 });
