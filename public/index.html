@@ -329,7 +329,7 @@ body.demo-locked main{display:none}
   </form>
   <div id="support-ticket-result" class="company-empty" hidden></div>
 </section>
-<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Dashboard display currency<select id="cfg-currency"><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Accounting base currency<input id="cfg-base-currency" value="INR" readonly></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div><p class="sub">Changing display currency converts displayed values using a dated exchange rate. Original accounting entries remain in the company base currency.</p><p class="sub" id="fx-rate-status" role="status">Loading exchange-rate information…</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
+<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Dashboard display currency<select id="cfg-currency"><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div><p class="sub">Changing display currency converts displayed values using a dated exchange rate. Original accounting entries remain in the company base currency.</p><p class="sub" id="fx-rate-status" role="status">Loading exchange-rate information…</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
 <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px">
 <h2>Recurring cash-flow assumptions</h2><p class="sub">Add known recurring inflows or outflows to improve the cash forecast. These are planning assumptions, not confirmed bank transactions.</p>
 <div class="settings-grid">
@@ -943,7 +943,7 @@ $('support-back').addEventListener('click',function(){window.returnToAurexHome?.
 $('settings-open').addEventListener('click',function(){
  closeAccountMenu();
  var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}
- $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.displayCurrency||c.currency||'INR';$('cfg-base-currency').value=window.aurexFxState.base||'INR';$('cfg-theme').value=c.theme||'system';
+ $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.displayCurrency||c.currency||'INR';$('cfg-theme').value=c.theme||'system';
  renderRecurringFlows();
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='settings-panel'});
  $('settings-panel').hidden=false;
@@ -962,7 +962,7 @@ $('cfg-save').addEventListener('click',async function(){
   const response=await fetch('/api/settings/currency',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayCurrency:c.displayCurrency})}),data=await response.json();
   if(!response.ok)throw new Error(data.error||'Display currency could not be saved.');
   c.displayCurrency=data.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);
-  window.aurexFxState.base=data.baseCurrency;window.aurexFxState.quote=data.displayCurrency;$('cfg-base-currency').value=data.baseCurrency;
+  window.aurexFxState.base=data.baseCurrency;window.aurexFxState.quote=data.displayCurrency;
   await window.aurexRefreshFx();$('cfg-status').textContent='Display currency saved. Accounting entries remain in '+data.baseCurrency+'.';
  }catch(e){$('cfg-status').textContent=e.message}
 });
@@ -1744,7 +1744,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    const settingsResponse=await fetch('/api/settings/currency'),settings=await settingsResponse.json();if(!settingsResponse.ok)throw new Error(settings.error||'Company currency settings unavailable.');
    state.base=settings.baseCurrency;state.quote=settings.displayCurrency;
    const saved=JSON.parse(localStorage.getItem('aurex-settings')||'{}');saved.displayCurrency=settings.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(saved));
-   const baseField=document.getElementById('cfg-base-currency');if(baseField)baseField.value=state.base;
+   
    const selector=document.getElementById('cfg-currency');if(selector)selector.value=state.quote;
    if(state.base===state.quote){state.rate=1;state.rateDate=new Date().toISOString().slice(0,10);state.source='Identity';state.stale=false;state.available=true}
    else{
