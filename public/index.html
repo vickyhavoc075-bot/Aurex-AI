@@ -154,7 +154,7 @@ body.demo-locked main{display:none}
  <button type="button" class="active" data-view="today"><span class="nav-icon">⌂</span><span class="nav-text">Today</span></button>
  <button type="button" data-view="departments"><span class="nav-icon">▦</span><span class="nav-text">Departments</span></button>
  <button type="button" data-view="intelligence"><span class="nav-icon">✧</span><span class="nav-text">AUREX Intelligence</span></button>
- <button type="button" data-view="approvals"><span class="nav-icon">✓</span><span class="nav-text">Approvals</span></button>
+ <button type="button" data-view="activity"><span class="nav-icon">◷</span><span class="nav-text">Activity</span></button>
  <button type="button" data-view="reports"><span class="nav-icon">▥</span><span class="nav-text">Reports</span></button>
  <button type="button" data-view="command"><span class="nav-icon">⌘</span><span class="nav-text">Command</span></button></nav>
  <div class="sidebar-spacer"></div><div class="sidebar-status"><b><span style="color:#2dd4bf">●</span> Finance workspace</b>Preview environment · Demo data</div>
@@ -205,7 +205,7 @@ body.demo-locked main{display:none}
   <div class="header-actions">
     <button class="btn ghost" id="clients-open" type="button">Clients</button>
     <button class="btn ghost" id="reports-open" type="button">Reports & exports</button>
-    <button class="btn ghost" id="reset" type="button">Reset demo</button>
+    <button class="btn ghost" id="reset" type="button" title="Reset local demo forecast data only">Reset local demo</button>
     <details class="account-menu">
       <summary class="account-trigger"><span class="account-avatar" aria-hidden="true">A</span><span class="account-label"><b>Demo account</b><small>Account</small></span><span class="account-chevron" aria-hidden="true">⌄</span></summary>
       <div class="account-dropdown">
@@ -214,7 +214,7 @@ body.demo-locked main{display:none}
         <button class="account-menu-item" id="account-password-open" type="button"><span>⌑</span><span><b>Change password</b><small>Update a provisioned account password</small></span></button>
         <button class="account-menu-item" id="settings-open" type="button"><span>⚙</span><span><b>Settings</b><small>Company, preferences & autonomy</small></span></button>
         <button class="account-menu-item" id="account-support" type="button"><span aria-hidden="true">?</span><span><b>Help & support</b><small>Browse help topics or contact our support team</small></span></button>
-        <button class="account-menu-item logout-menu-item" id="account-logout" type="button" disabled aria-disabled="true"><span aria-hidden="true">↪</span><span><b>Log out</b><small>Available when secure sign-in is enabled</small></span></button>
+        <div class="account-menu-item logout-menu-item" id="account-logout" role="note" aria-disabled="true"><span aria-hidden="true">↪</span><span><b>Log out</b><small>Unavailable until secure sign-in is enabled</small></span></div>
         <div class="account-menu-note">This is currently a demo account. No authenticated session exists to sign out of yet.</div>
       </div>
     </details>
@@ -732,7 +732,7 @@ function renderTransactionTabs(){
  });
  if(rows.length)html+='</tbody></table></div>';
  host.innerHTML=html;
- host.querySelectorAll('[data-tx-download]').forEach(function(b){b.onclick=function(){var x=(S.transactions||[]).find(function(t){return t.id===b.getAttribute('data-tx-download')});if(!x||!x.attachmentId)return;docRequest('readonly',function(store){return store.get(x.attachmentId)}).then(function(d){if(!d||!d.blob)return;var u=URL.createObjectURL(d.blob),a=document.createElement('a');a.href=u;a.download=d.name||'supporting-document';a.click();setTimeout(function(){URL.revokeObjectURL(u)},1000)}).catch(function(){alert('The uploaded file is not available in this browser.')})}});
+ host.querySelectorAll('[data-tx-download]').forEach(function(b){b.onclick=async function(){var x=(S.transactions||[]).find(function(t){return t.id===b.getAttribute('data-tx-download')});if(!x||!x.attachmentId)return;b.disabled=true;try{var response=await fetch('/api/company-documents/'+encodeURIComponent(x.attachmentId)+'/download');if(!response.ok){var errorData=await response.json().catch(function(){return{}});throw new Error(errorData.error||'The supporting document could not be downloaded.')}var blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=x.attachmentName||'supporting-document';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1000)}catch(error){alert(error.message)}finally{b.disabled=false}}});
 }
 document.addEventListener('click',function(e){var b=e.target.closest('[data-tx-tab]');if(!b)return;document.querySelectorAll('[data-tx-tab]').forEach(function(x){x.classList.toggle('active',x===b)});renderTransactionTabs()});
 function recordTransaction(e){
@@ -866,7 +866,7 @@ function render(){
 window.aurexRenderDashboard=render;
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
-$('reset').addEventListener('click',function(){S=fresh();render()});
+$('reset').addEventListener('click',function(){if(!confirm('Reset the local demo forecast, transactions and receivables/payables stored in this browser? This does not delete server-posted ledger entries or uploaded documents.'))return;S=fresh();render()});
 function closeAccountMenu(){var menu=document.querySelector('.account-menu');if(menu)menu.open=false;}
 $('account-support').addEventListener('click',function(){
  closeAccountMenu();
@@ -1030,7 +1030,7 @@ function openCompany(name){
 function renderCompany(){
  var name=activeCompany,p=profileFor(name),r=S.recv.find(function(x){return x.who===name}),pay=S.pay.find(function(x){return x.who===name}),v=r||pay,panel=companyPanel();
  var tabs=[['overview','Overview'],['documents','Documents'],['finance','Financials & invoices'],['notes','Notes & activity']];
- var html='<div class="company-head"><div><div class="sub">AUREX · COMPANY WORKSPACE</div><h2 style="font-size:22px;margin:3px 0">'+escHTML(name)+'</h2><div class="sub">'+escHTML(p.type||'Company profile')+'</div></div><button class="btn ghost" id="company-back" type="button">← Back to dashboard</button></div><nav class="company-tabs">'+tabs.map(function(t){return'<button type="button" class="btn ghost '+(activeCompanyTab===t[0]?'active':'')+'" data-company-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav><div id="company-tab-content">';
+ var html='<div class="company-head"><div><div class="sub">AUREX · COMPANY WORKSPACE</div><h2 style="font-size:22px;margin:3px 0">'+escHTML(name)+'</h2><div class="sub">'+escHTML(p.type||'Company profile')+'</div></div><button class="btn ghost" id="company-back" type="button">← Back to clients</button></div><nav class="company-tabs">'+tabs.map(function(t){return'<button type="button" class="btn ghost '+(activeCompanyTab===t[0]?'active':'')+'" data-company-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav><div id="company-tab-content">';
  if(activeCompanyTab==='overview'){
  html+='<div class="company-stat-grid"><div class="company-stat"><span>Open receivable</span><b>'+(r?money(r.amt):'—')+'</b></div><div class="company-stat"><span>Open payable</span><b>'+(pay?money(pay.amt):'—')+'</b></div><div class="company-stat"><span>Account relationship</span><b style="font-size:15px">'+escHTML(p.type)+'</b></div></div><h2>Company information</h2><form id="company-profile-form"><div class="company-fields"><label>Legal / company name<input name="name" value="'+escHTML(p.name)+'" maxlength="120"></label><label>Primary contact<input name="contact" value="'+escHTML(p.contact)+'" maxlength="120" placeholder="Contact person"></label><label>Email<input name="email" type="email" value="'+escHTML(p.email)+'" maxlength="180"></label><label>Phone<input name="phone" value="'+escHTML(p.phone)+'" maxlength="50"></label><label>Website<input name="website" value="'+escHTML(p.website)+'" maxlength="180" placeholder="https://"></label><label>Industry<input name="industry" value="'+escHTML(p.industry)+'" maxlength="120"></label><label>Tax / registration ID<input name="taxId" value="'+escHTML(p.taxId)+'" maxlength="100"></label><label>Address<textarea name="address" maxlength="1000">'+escHTML(p.address)+'</textarea></label></div><button class="btn" type="submit">Save company details</button><span class="sub" id="company-save-status" style="margin-left:10px"></span></form>';
  }
@@ -1056,7 +1056,7 @@ function renderCompany(){
  html+='<h2>Notes & internal context</h2><form id="company-notes-form"><div class="company-fields"><label style="grid-column:1/-1">Company notes<textarea name="notes" maxlength="10000" placeholder="Meeting notes, relationship context, special terms, follow-ups…">'+escHTML(p.notes)+'</textarea></label><label style="grid-column:1/-1">Tasks / follow-ups<textarea name="tasks" maxlength="5000" placeholder="Add reminders and pending follow-ups…">'+escHTML(p.tasks)+'</textarea></label></div><button class="btn" type="submit">Save notes</button></form><h2 style="margin-top:20px">Activity history</h2><div>'+(p.activity&&p.activity.length?p.activity.slice().reverse().map(function(a){return'<div class="company-activity-row"><span>'+escHTML(a.text)+'</span><span class="sub">'+escHTML(a.at)+'</span></div>'}).join(''):'<div class="company-empty">No profile activity recorded yet.</div>')+'</div>';
  }
  html+='</div>';panel.innerHTML=html;
- $('company-back').onclick=function(){activeCompany='';if(window.aurexCompanyDocsTimer){clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=null;}window.returnToAurexHome?.();};
+ $('company-back').onclick=function(){activeCompany='';if(window.aurexCompanyDocsTimer){clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=null;}showClientDirectory();};
  panel.querySelectorAll('[data-company-tab]').forEach(function(b){b.onclick=function(){activeCompanyTab=b.getAttribute('data-company-tab');renderCompany()}});
  var pf=$('company-profile-form');if(pf)pf.onsubmit=function(e){e.preventDefault();var fd=new FormData(pf);['name','contact','email','phone','website','industry','taxId','address'].forEach(function(k){p[k]=String(fd.get(k)||'').trim()});p.activity=p.activity||[];p.activity.push({text:'Company details updated',at:new Date().toLocaleString()});saveCompanyProfiles();$('company-save-status').textContent='Saved in this browser.';};
  var nf=$('company-notes-form');if(nf)nf.onsubmit=function(e){e.preventDefault();var fd=new FormData(nf);p.notes=String(fd.get('notes')||'');p.tasks=String(fd.get('tasks')||'');p.activity=p.activity||[];p.activity.push({text:'Company notes and follow-ups updated',at:new Date().toLocaleString()});saveCompanyProfiles();renderCompany()};
@@ -1080,7 +1080,7 @@ function loadCompanyDocuments(){
 document.addEventListener('click',function(e){var b=e.target.closest('[data-category-upload]');if(b){var cat=b.getAttribute('data-category-upload'),input=$('upload-'+cat);if(input)input.click()}});
 document.addEventListener('change',function(e){var input=e.target;if(!input||!input.id||input.id.indexOf('upload-')!==0)return;var cat=input.id.slice(7),files=Array.prototype.slice.call(input.files||[]),status=$('company-doc-status');if(!files.length)return;Promise.all(files.map(function(file){return addCompanyDoc(activeCompany,file,cat)})).then(function(){if(status)status.textContent=files.length+' document(s) uploaded.';input.value='';loadCompanyDocuments()}).catch(function(){if(status)status.textContent='Upload failed. Check available browser storage.'})});
 document.addEventListener('click',function(e){var tab=e.target.closest('[data-client]');if(tab){e.preventDefault();openCompany(tab.getAttribute('data-client'))}});
-document.addEventListener('click',function(e){var b=e.target.closest('#company-back');if(b){showClientDirectory();}});
+
 
 
 $('chart').addEventListener('pointermove',function(e){var s=$('chart').firstChild;if(!s||!CUR)return;var r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*CUR.W;HOV=Math.max(0,Math.min(DAYS,Math.round((vx-CUR.L)/(CUR.W-CUR.L-CUR.R)*DAYS)));chart(CUR.f)});
