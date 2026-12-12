@@ -66,7 +66,7 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={
           VALUES(?,?,?,?,?,?,?,?,?)`);
         for(const line of extracted.bank_transactions.slice(0,5000)){
           const amount=Number(line.amount),direction=line.direction==='credit'?'credit':line.direction==='debit'?'debit':null;
-          if(!direction||!Number.isFinite(amount)||amount<=0||!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(line.date||'')))continue;
+          if(!direction||!Number.isFinite(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(String(line.date||'')))continue;
           let amountMinor;try{amountMinor=toMinorUnits(amount,currency)}catch{continue}
           let balanceMinor=null;if(line.balance!=null&&Number.isFinite(Number(line.balance))){try{balanceMinor=toMinorUnits(Number(line.balance),currency)}catch{}}
           insert.run(crypto.randomUUID(),savedImport.id,job.company_id,String(line.date),String(line.description||'Statement transaction').slice(0,240),amountMinor,direction,balanceMinor,String(line.reference||'').slice(0,120));
