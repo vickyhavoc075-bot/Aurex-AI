@@ -1,12 +1,6 @@
 (function(){
   'use strict';
   const byId=id=>document.getElementById(id);
-  const department=byId('department-overlay');
-  const command=byId('command-overlay');
-  const search=byId('command-search');
-  const results=byId('command-results');
-  if(!department||!command||!search||!results)return;
-
   // Accessible account dropdown works independently of other overlays.
   const accountMenu=document.querySelector('.account-menu');
   if(accountMenu){
