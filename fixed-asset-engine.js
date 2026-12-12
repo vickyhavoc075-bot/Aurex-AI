@@ -20,7 +20,8 @@ export function normalizeFixedAsset(input, currency = 'INR') {
   if (!Number.isFinite(cost) || cost <= 0 || cost > 1e12) throw new Error('Asset cost must be a positive valid amount.');
   if (!Number.isFinite(residualValue) || residualValue < 0 || residualValue >= cost) throw new Error('Residual value must be zero or greater and below asset cost.');
   if (!Number.isInteger(usefulLifeMonths) || usefulLifeMonths < 1 || usefulLifeMonths > 1200) throw new Error('Useful life must be a whole number of months from 1 to 1200.');
-  if (!/^[A-Z]{3}$/.test(String(currency).toUpperCase())) throw new Error('Company currency is invalid.');
+  const currencyCode=String(currency).toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currencyCode) || !Intl.supportedValuesOf('currency').includes(currencyCode)) throw new Error('Company currency is invalid.');
   const method = String(input.method || 'straight_line');
   if (method !== 'straight_line') throw new Error('Only straight-line depreciation is currently supported.');
   const inServiceDate = validDate(input.inServiceDate, 'In-service date');
@@ -42,7 +43,7 @@ export function calculateStraightLineDepreciation(asset, options = {}) {
   const elapsedMonths = Math.max(0, (new Date(throughDate + 'T00:00:00Z').getUTCFullYear() - new Date(start).getUTCFullYear()) * 12 +
     (new Date(throughDate + 'T00:00:00Z').getUTCMonth() - new Date(start).getUTCMonth()) + 1);
   const months = Math.min(normalized.usefulLifeMonths, elapsedMonths);
-  const scale = 10 ** (new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]).get(normalized.currency) ?? 2);
+  const scale = 10 ** new Intl.NumberFormat('en',{style:'currency',currency:normalized.currency}).resolvedOptions().maximumFractionDigits;
   const toMinor = n => Math.round((n + Number.EPSILON) * scale);
   const baseMinor = toMinor(depreciableBase);
   const targetMinor = Math.min(baseMinor, Math.round(baseMinor * months / normalized.usefulLifeMonths));
