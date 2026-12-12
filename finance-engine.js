@@ -1,5 +1,8 @@
-const CURRENCY_MINOR_UNITS = new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]);
-function currencyScale(currency) { return 10 ** (CURRENCY_MINOR_UNITS.get(String(currency).toUpperCase()) ?? 2); }
+function currencyScale(currency) {
+  const code=String(currency||'').toUpperCase();
+  if(!Intl.supportedValuesOf('currency').includes(code))throw new Error('Currency must be a valid ISO 4217 currency code.');
+  return 10 ** new Intl.NumberFormat('en',{style:'currency',currency:code}).resolvedOptions().maximumFractionDigits;
+}
 function validISODate(value, label) { const date=String(value||''); if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) throw new Error(`${label} must be a valid YYYY-MM-DD date.`); return date; }
 
 export function cleanSnapshot(s) {
@@ -67,7 +70,7 @@ export function cleanSnapshot(s) {
     }
   }
   const currency = String(s.currency || 'INR').toUpperCase();
-  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Currency must be a three-letter ISO currency code.');
+  if (!/^[A-Z]{3}$/.test(currency) || !Intl.supportedValuesOf('currency').includes(currency)) throw new Error('Currency must be a valid ISO 4217 currency code.');
   const forecastDays = number(s.forecastDays == null ? 60 : s.forecastDays,'forecast days');
   if (!Number.isInteger(forecastDays) || forecastDays < 1 || forecastDays > 365) throw new Error('Forecast days must be a whole number from 1 to 365.');
   const forecastStartDate=validISODate(s.forecastStartDate || new Date().toISOString().slice(0,10),'Forecast start date');
