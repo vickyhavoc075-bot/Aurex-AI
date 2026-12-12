@@ -909,3 +909,47 @@ body::before{
     font-size:12px!important;
   }
 }
+
+
+/* Hard-limit the two primary invoice/document actions so they stay inside their cards. */
+#document-reader #ocr-read,
+#transaction-center #transaction-form button[type="submit"]{
+  display:inline-flex!important;
+  width:auto!important;
+  max-width:150px!important;
+  min-width:0!important;
+  height:30px!important;
+  min-height:30px!important;
+  max-height:30px!important;
+  flex:0 0 auto!important;
+  align-self:flex-end!important;
+  justify-self:start!important;
+  box-sizing:border-box!important;
+  padding:4px 9px!important;
+  margin:0!important;
+  border-radius:7px!important;
+  font-size:11px!important;
+  line-height:1.1!important;
+  font-weight:600!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+#document-reader .settings-grid>div,
+#transaction-center #transaction-form>div:last-child{
+  min-width:0!important;
+  max-width:100%!important;
+  justify-self:start!important;
+  justify-content:flex-start!important;
+}
+@media(max-width:560px){
+  #document-reader #ocr-read,
+  #transaction-center #transaction-form button[type="submit"]{
+    height:28px!important;
+    min-height:28px!important;
+    max-height:28px!important;
+    max-width:142px!important;
+    padding:3px 8px!important;
+    font-size:10px!important;
+  }
+}
