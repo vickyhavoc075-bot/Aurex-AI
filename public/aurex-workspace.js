@@ -225,7 +225,7 @@
   const drawerStyle=document.createElement('style');
   drawerStyle.id='aurex-navigation-drawer-styles';
   drawerStyle.textContent=`
-    .aurex-menu-trigger{position:fixed;top:22px;left:22px;z-index:125;width:44px;height:44px;display:grid;place-items:center;border:1px solid #d8e9df;border-radius:12px;background:#fff;color:#087b55;box-shadow:0 5px 18px rgba(18,65,42,.10);cursor:pointer;font:700 22px/1 system-ui;transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease!important}
+    .aurex-menu-trigger{position:absolute;top:24px;left:20px;z-index:125;width:38px;height:38px;min-width:38px;min-height:38px;box-sizing:border-box;display:grid;place-items:center;padding:0;border:1px solid rgba(219,255,235,.34);border-radius:11px;background:rgba(255,255,255,.12);color:#fff;box-shadow:0 3px 10px rgba(0,25,14,.14);cursor:pointer;font:650 19px/1 system-ui;transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease!important}
     .aurex-menu-trigger:hover{background:#eff9f3;border-color:#9ed1b2;box-shadow:0 8px 22px rgba(18,65,42,.14)}
     .aurex-drawer-backdrop{position:fixed;inset:0;z-index:118;background:rgba(10,25,17,.34);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .34s ease,visibility .34s ease!important}
     .app-sidebar{position:fixed!important;inset:0 auto 0 0!important;z-index:120!important;display:flex!important;flex-direction:column!important;width:min(318px,88vw)!important;height:100dvh!important;padding:24px 18px 20px!important;background:var(--surface)!important;border-right:1px solid var(--line)!important;border-radius:0 18px 18px 0!important;box-shadow:18px 0 48px rgba(14,45,28,.14)!important;transform:translateX(-105%)!important;visibility:hidden;pointer-events:none;transition:transform .42s cubic-bezier(.22,.78,.24,1),visibility .42s!important}
@@ -244,8 +244,10 @@
     @media(max-width:560px){.aurex-menu-trigger{top:12px;left:12px;width:40px;height:40px;border-radius:11px}main{width:calc(100% - 20px)!important;padding:12px 10px calc(34px + env(safe-area-inset-bottom))!important}.app-header{padding:12px 10px 12px 58px!important}.app-sidebar{width:min(310px,88vw)!important;padding:19px 15px 18px!important}}
     @media(prefers-reduced-motion:reduce){.app-sidebar,.aurex-drawer-backdrop,.aurex-menu-trigger,.aurex-drawer-close{transition:none!important}}
     /* Compact, evenly-spaced menu control with a clear gap before the header content. */
-    .aurex-menu-trigger{top:30px!important;left:12px!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;padding:0!important;box-sizing:border-box!important;border-radius:9px!important;font-size:18px!important}
-    .app-header{padding-left:58px!important;overflow:visible!important}
+    .app-header{position:relative!important;padding-left:76px!important;overflow:hidden!important}
+    .aurex-menu-trigger{position:absolute!important;top:24px!important;left:20px!important;width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;padding:0!important;box-sizing:border-box!important;border-radius:11px!important;font-size:19px!important}
+    .aurex-menu-trigger:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.58);box-shadow:0 5px 14px rgba(0,25,14,.18)}
+    .aurex-menu-trigger:focus-visible{outline:2px solid #fff;outline-offset:3px}
     .header-actions{position:relative!important;z-index:70!important}
     .account-menu{position:relative!important;z-index:72!important}
     .account-menu>summary{cursor:pointer;outline-offset:3px}
@@ -264,8 +266,8 @@
     .account-menu-item:disabled{opacity:.55!important;cursor:not-allowed!important}
     .account-menu-note{margin-top:8px!important;padding:10px!important;border:1px solid var(--line)!important;border-radius:10px!important;background:var(--bg)!important;font-size:11px!important;line-height:1.5!important}
     @media(max-width:560px){
-      .aurex-menu-trigger{top:12px!important;left:10px!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important}
-      .app-header{padding:12px 10px 12px 54px!important}
+      .aurex-menu-trigger{top:13px!important;left:12px!important;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important;font-size:17px!important}
+      .app-header{padding:15px 12px 15px 60px!important}
       .account-dropdown{right:0!important;width:min(320px,calc(100vw - 24px))!important;max-height:68vh!important}
     }
   `;
@@ -286,7 +288,9 @@
     closeButton.id='aurex-drawer-close';closeButton.setAttribute('aria-label','Close navigation menu');
     closeButton.textContent='×';
     sidebar.querySelector('.sidebar-brand')?.append(closeButton);
-    document.body.append(menuTrigger,backdrop);
+    const header=document.querySelector('.app-header');
+    if(header)header.append(menuTrigger);else document.body.append(menuTrigger);
+    document.body.append(backdrop);
     function openDrawer(){
       sidebar.classList.add('drawer-open');backdrop.classList.add('drawer-open');
       document.body.classList.add('aurex-drawer-is-open');
