@@ -411,3 +411,15 @@ test('invoice and document intelligence action buttons use compact standard sizi
   assert.match(css, /font-size:13px!important/);
   assert.match(css, /@media\(max-width:560px\)[\\s\\S]*?min-height:34px!important/);
 });
+
+
+test('invoice and document primary action buttons are hard-limited to compact dimensions inside their cards', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /#document-reader #ocr-read,[\\s\\S]*?#transaction-center #transaction-form button\\[type="submit"\\]/);
+  assert.match(css, /max-width:150px!important/);
+  assert.match(css, /height:30px!important/);
+  assert.match(css, /min-height:30px!important/);
+  assert.match(css, /flex:0 0 auto!important/);
+  assert.match(css, /padding:4px 9px!important/);
+  assert.match(css, /@media\\(max-width:560px\\)[\\s\\S]*?height:28px!important/);
+});
