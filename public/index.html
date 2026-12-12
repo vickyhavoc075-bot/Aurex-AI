@@ -782,9 +782,9 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
   if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),delay:Math.max(0,expected-due)});
   else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),early:Math.max(0,due-expected)});
   else if(type==='received'&&completed){
-   var receivableIndex=S.recv.indexOf(preReceivableMatches[0]);settledRecordId=S.recv[receivableIndex].id||null;S.recv[receivableIndex].amt=Math.round((S.recv[receivableIndex].amt-entry.amount)*100)/100;if(S.recv[receivableIndex].amt<=0.005)S.recv.splice(receivableIndex,1);
+   var receivableRecord=preReceivableMatches[0],receivableIndex=S.recv.indexOf(receivableRecord);settledRecordId=receivableRecord.id||null;if(receivableIndex>=0){S.recv[receivableIndex].amt=Math.round((S.recv[receivableIndex].amt-entry.amount)*100)/100;if(S.recv[receivableIndex].amt<=0.005)S.recv.splice(receivableIndex,1)}
   }else if((type==='paid'||type==='tax-paid'||type==='loan-out')&&completed){
-   if(type!=='loan-out'){var payableIndex=S.pay.indexOf(prePayableMatches[0]);settledRecordId=S.pay[payableIndex].id||null;S.pay[payableIndex].amt=Math.round((S.pay[payableIndex].amt-entry.amount)*100)/100;if(S.pay[payableIndex].amt<=0.005)S.pay.splice(payableIndex,1)}
+   if(type!=='loan-out'){var payableRecord=prePayableMatches[0],payableIndex=S.pay.indexOf(payableRecord);settledRecordId=payableRecord.id||null;if(payableIndex>=0){S.pay[payableIndex].amt=Math.round((S.pay[payableIndex].amt-entry.amount)*100)/100;if(S.pay[payableIndex].amt<=0.005)S.pay.splice(payableIndex,1)}}
   }
   if(['loan-in','loan-out','investor','capital'].indexOf(type)>=0){S.capital=S.capital||[];S.capital.push({id:id,party:party,type:type,amount:type==='loan-out'?Math.max(0,entry.amount-entry.interestAmount):entry.amount,interestAmount:entry.interestAmount||0,date:entry.transactionDate})}
   if(completed&&incoming)S.cash=Math.round((S.cash+(type==='received'?entry.amount-entry.tdsAmount:entry.amount))*100)/100;
