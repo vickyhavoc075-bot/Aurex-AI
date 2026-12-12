@@ -407,7 +407,7 @@ test('AUREX adds subtle random multicolour sparkle blinks across the workspace w
 test('AUREX header shows one brand motto instead of demo and currency status lines', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const header = html.slice(html.indexOf('<header class="app-header">'), html.indexOf('</header>', html.indexOf('<header class="app-header">')));
-  assert.match(header, /Beyond Numbers\\. Into Intelligence\\./);
+  assert.match(header, /Beyond Numbers\. Into Intelligence\./);
   assert.doesNotMatch(header, /Sample company data|60-day cash outlook|fx-header-status|Accounting currency:/);
 });
 
@@ -416,7 +416,7 @@ test('settings panel omits the redundant configuration eyebrow and status dots b
   const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   const settings = html.slice(html.indexOf('id="settings-panel"'), html.indexOf('id="kpis"'));
   assert.doesNotMatch(settings, /AUREX CONFIGURATION/);
-  assert.match(settings, /<h2>Settings<\\/h2>/);
+  assert.match(settings, /<h2>Settings<\/h2>/);
   assert.match(css, /#settings-panel #cfg-status::before[\\s\\S]*?content:none!important/);
   assert.match(css, /#settings-panel #recurring-status::before/);
   assert.match(css, /#settings-panel #budget-target-status::before/);
