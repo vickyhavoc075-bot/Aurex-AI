@@ -248,6 +248,12 @@ test('local demo reset explains its scope and asks before clearing browser data'
   assert.match(html, /Reset the local demo forecast.*does not delete server-posted ledger entries or uploaded documents/);
 });
 
+test('reopening Reports does not overwrite the original return destination', async () => {
+  const handler = html.slice(html.indexOf("reportNav.addEventListener('click'"), html.indexOf("$('reports-back').addEventListener"));
+  assert.match(handler, /if\\(!reportsPanel.hidden\\)[\\s\\S]*?return/);
+  assert.ok(handler.indexOf("if(!reportsPanel.hidden)") < handler.indexOf("reportWasHidden=el.hidden"));
+});
+
 test('PDF report popup opens before asynchronous currency conversion', async () => {
   const handler = html.slice(html.indexOf("$('report-download').addEventListener"), html.indexOf("$('report-full-pack').addEventListener"));
   assert.ok(handler.indexOf("window.open('','_blank')") >= 0);
