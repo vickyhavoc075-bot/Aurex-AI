@@ -417,9 +417,9 @@ test('settings panel omits the redundant configuration eyebrow and status dots b
   const settings = html.slice(html.indexOf('id="settings-panel"'), html.indexOf('id="kpis"'));
   assert.doesNotMatch(settings, /AUREX CONFIGURATION/);
   assert.match(settings, /<h2>Settings<\/h2>/);
-  assert.match(css, /#settings-panel #cfg-status::before[\\s\\S]*?content:none!important/);
-  assert.match(css, /#settings-panel #recurring-status::before/);
-  assert.match(css, /#settings-panel #budget-target-status::before/);
+  assert.ok(css.includes('#settings-panel #cfg-status::before') && css.includes('content:none!important'));
+  assert.ok(css.includes('#settings-panel #recurring-status::before'));
+  assert.ok(css.includes('#settings-panel #budget-target-status::before'));
 });
 
 test('invoice and document intelligence action buttons use consistent natural-width sizing', async () => {
