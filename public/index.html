@@ -6,9 +6,9 @@
 <meta name="claude:search" content="A cash and working-capital dashboard prototype called AUREX. It forecasts 60 days of cash from invoices, bills and payroll, flags cash dips, late payers and early supplier payments, and lets you approve actions that update the forecast. Similar to a treasury or cash-flow forecasting tool. Uses sample data.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root{--bg:#ffffff;--surface:#ffffff;--ink:#14201b;--mute:#5d6b64;--line:#e2e8f0;--accent:#0f766e;--chart:#2563eb;--link:#2563eb;--accent-ink:#ffffff;--warn:#b45309;--bad:#b91c1c;--good:#0f766e;--band:rgba(37,99,235,.13);
+:root{--bg:#ffffff;--surface:#ffffff;--ink:#14201b;--mute:#5d6b64;--line:#e2e8f0;--accent:#0f766e;--chart:#15803d;--link:#0f766e;--accent-ink:#ffffff;--warn:#a16207;--bad:#b42318;--good:#15803d;--band:rgba(15,118,110,.12);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-:root[data-theme="dark"]{--bg:#0f1714;--surface:#16211d;--ink:#e8efe9;--mute:#97a89f;--line:#2a3a33;--accent:#43c59a;--accent-ink:#07130e;--link:#8abaff;--chart:#73a9ff;--warn:#e8934f;--bad:#f0877f;--good:#43c59a;--band:rgba(67,197,154,.18)}
+:root[data-theme="dark"]{--bg:#0f1714;--surface:#16211d;--ink:#e8efe9;--mute:#97a89f;--line:#2a3a33;--accent:#43c59a;--accent-ink:#07130e;--link:#72c99d;--chart:#55b984;--warn:#e7b45c;--bad:#f0877f;--good:#55b984;--band:rgba(67,197,154,.18)}
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background-color:var(--bg);background-image:radial-gradient(ellipse at 8% 12%,rgba(96,165,250,.16),transparent 32%),radial-gradient(ellipse at 92% 18%,rgba(167,139,250,.13),transparent 30%),radial-gradient(ellipse at 55% 92%,rgba(45,212,191,.10),transparent 34%);background-attachment:fixed;color:var(--ink);font:15px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
@@ -108,10 +108,10 @@ body.demo-locked main{display:none}
 </style>
 <script>
 (function(){
-  function readTheme(){try{return(JSON.parse(localStorage.getItem('aurex-settings')||'{}').theme)||'system'}catch(e){return'system'}}
+  function readTheme(){try{return(JSON.parse(localStorage.getItem('aurex-settings')||'{}').theme)||'light'}catch(e){return'light'}}
   function applyTheme(choice){
     var selected=choice||readTheme();
-    var dark=selected==='dark'||(selected==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var dark=selected==='dark';
     if(dark)document.documentElement.setAttribute('data-theme','dark');
     else document.documentElement.removeAttribute('data-theme');
     document.documentElement.style.colorScheme=dark?'dark':'light';
