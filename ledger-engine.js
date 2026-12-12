@@ -1,5 +1,6 @@
 function currencyExponent(currency) {
   const code=String(currency||'').toUpperCase();
+  if(!Intl.supportedValuesOf('currency').includes(code))throw new Error('Currency must be a valid ISO 4217 currency code.');
   try {
     return new Intl.NumberFormat('en',{style:'currency',currency:code}).resolvedOptions().maximumFractionDigits;
   } catch {
