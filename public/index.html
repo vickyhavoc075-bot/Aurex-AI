@@ -967,7 +967,7 @@ function listCompanyDocs(name){
 function addCompanyDoc(name,file,category){
  return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=async function(){try{
   var dataBase64=String(reader.result).split(',')[1]||'';
-  var mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[(file.name.split('.').pop()||'').toLowerCase()])||'application/octet-stream';
+  var mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[(file.name.split('.').pop()||'').toLowerCase()])||'application/octet-stream';
   var response=await fetch('/api/company-documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientName:name,category:category||'other',fileName:file.name,mimeType:mime,dataBase64:dataBase64})});
   var data=await response.json();if(!response.ok)throw new Error(data.error||'Document upload failed.');resolve(data.documentId);
  }catch(error){reject(error)}};reader.onerror=function(){reject(new Error('Could not read the selected file.'))};reader.readAsDataURL(file)});
@@ -995,7 +995,7 @@ function renderCompany(){
   {id:'bank',title:'Bank statements & financial reports',desc:'RECURRING · Priority 4 · Upload each statement period and updated financial reports',accept:'.pdf,.xls,.xlsx,.csv,.jpg,.png'},
   {id:'transaction-files',title:'Transaction supporting documents',desc:'RECURRING · Automatically linked to the related customer, supplier or authority record',accept:'.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx'},
   {id:'purchase-orders',title:'Purchase orders & delivery records',desc:'RECURRING · Priority 5 · Upload purchase orders, delivery notes and goods-received records',accept:'.pdf,.doc,.docx,.jpg,.png'},
-  {id:'insurance',title:'Insurance & licences',desc:'RECURRING · Priority 6 · Upload renewals and updated permits or licences when issued',accept:'.pdf,.jpg,.jpeg,.png'},
+  {id:'insurance',title:'Insurance & licences',desc:'RECURRING · Priority 6 · Upload renewals and updated permits or licences when issued',accept:'.pdf,.jpg,.jpeg,.png,.xlsx,.docx,.csv'},
   {id:'registration',title:'Company registration documents',desc:'ONE-TIME / AS-CHANGED · Incorporation certificate, business registration and constitutional documents',accept:'.pdf,.jpg,.jpeg,.png'},
   {id:'contracts',title:'Contracts & agreements',desc:'ONE-TIME / ON RENEWAL · Customer contracts, supplier agreements, NDAs and service agreements',accept:'.pdf,.doc,.docx,.jpg,.png'},
   {id:'other',title:'Other company documents',desc:'ONE-TIME / AS NEEDED · Any additional documents relevant to this company',accept:''}

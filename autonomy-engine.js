@@ -93,7 +93,11 @@ function actualFor(db,companyId,metric,start,end) {
     expense_limit:["a.account_type='expense'",'l.debit_minor-l.credit_minor',true],
     cash_minimum:["a.code IN (\'1000\',\'1010\',\'1020\')",'l.debit_minor-l.credit_minor',false],
     receivables_limit:["a.code='1100'",'l.debit_minor-l.credit_minor',true],
-    payables_limit:["a.code='2000'",'l.credit_minor-l.debit_minor',true]
+    payables_limit:["a.code='2000'",'l.credit_minor-l.debit_minor',true],
+    gross_profit_target:["a.code IN ('4000','4050','5000')",'l.credit_minor-l.debit_minor',true],
+    inventory_limit:["a.code='1200'",'l.debit_minor-l.credit_minor',false],
+    debt_limit:["a.code='2300'",'l.credit_minor-l.debit_minor',false],
+    tax_liability_limit:["a.code IN ('2100','2110','2120','2130','2140','2150')",'l.credit_minor-l.debit_minor',false]
   }[metric];
   const sql=`SELECT COALESCE(SUM(${map[1]}),0) AS total FROM journal_lines l
     JOIN journal_entries j ON j.id=l.journal_entry_id AND j.company_id=l.company_id
@@ -123,7 +127,7 @@ export function runAutonomyCheck(db,{asOf=new Date()}={}) {
           const expected=target*Math.max(0,Math.min(1,(at-start)/Math.max(1,end-start)));
           breached=actual<expected*.8;
           detail='Revenue recorded: '+(actual/100).toFixed(2)+'. Time-adjusted expected: '+(expected/100).toFixed(2)+'. Annual target: '+(target/100).toFixed(2)+'.';
-        } else if(b.metric==='expense_limit'||b.metric==='receivables_limit'||b.metric==='payables_limit') {
+        } else if(['expense_limit','receivables_limit','payables_limit','inventory_limit','debt_limit','tax_liability_limit'].includes(b.metric)) {
           breached=actual>target; detail='Current amount: '+(actual/100).toFixed(2)+'. Company limit: '+(target/100).toFixed(2)+'.';
         } else {
           breached=actual<target; severity=actual<target*.75?'critical':'warning';

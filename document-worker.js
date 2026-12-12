@@ -52,7 +52,8 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={
         .run(status,JSON.stringify(extracted),job.id);
       if(extracted.document_type==='bank_statement'&&Array.isArray(extracted.bank_transactions)){
         const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(job.company_id);
-        const currency=String(extracted.currency||company?.base_currency||'INR').toUpperCase();
+        const requestedCurrency=String(extracted.currency||company?.base_currency||'INR').toUpperCase();
+        const currency=/^[A-Z]{3}$/.test(requestedCurrency)?requestedCurrency:(company?.base_currency||'INR');
         const importId=crypto.randomUUID();
         db.prepare(`INSERT INTO bank_statement_imports(id,company_id,document_id,statement_start,statement_end,opening_balance,closing_balance,currency,bank_name,account_last4,status)
           VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO NOTHING`)
