@@ -105,15 +105,12 @@
     }
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
-    const targetIds={
-      today:'kpis',
-      finance:'transaction-center',
-      intelligence:'autonomy-monitor-card',
-      approvals:'ins'
-    };
+    if(target==='intelligence'){window.aurexSelectFinanceTab?.('intelligence');return;}
+    if(target==='approvals'){window.aurexSelectFinanceTab?.('activity');return;}
+    if(target==='today'){window.aurexSelectFinanceTab?.('overview');return;}
+    const targetIds={today:'kpis',finance:'transaction-center'};
     const element=byId(targetIds[target]);
-    const section=target==='approvals'?(element?.closest('.card')||element):element;
-    if(section)section.scrollIntoView({behavior:'auto',block:'start'});
+    if(element)element.scrollIntoView({behavior:'auto',block:'start'});
   }
   function closeDepartment(){
     department.classList.remove('open');
