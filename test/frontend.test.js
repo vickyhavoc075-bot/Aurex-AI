@@ -296,6 +296,16 @@ test('unavailable logout is presented as a non-interactive status, not a dead bu
   assert.match(workspaceJs, /logout-menu-item\[aria-disabled="true"\]/);
 });
 
+test('command palette exposes every implemented workspace destination', async () => {
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  for (const target of ['departments','finance','invoices','documents','banking','working-capital','clients','intelligence','activity','reports','support','users','password','settings']) {
+    assert.ok(workspaceJs.includes("target:'" + target + "'"), 'Command palette missing ' + target);
+  }
+  for (const target of ['invoices','documents','banking','working-capital','intelligence','activity']) {
+    assert.ok(workspaceJs.includes("'" + target + "'"), 'Command navigation missing Finance tab ' + target);
+  }
+});
+
 test('workspace dialogs expose visible close controls and avoid hidden focus targets', async () => {
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(html, /id="department-close"/);
