@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import readXlsxFile from 'read-excel-file/node';
 import mammoth from 'mammoth';
 function cellText(value){
  if(value==null)return '';
@@ -26,10 +26,16 @@ export async function extractOfficeText(buffer,mimeType){
   if(!value)throw new Error('No readable text was found in this Word document.');
   return value.slice(0,120000);
  }
- const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(buffer);const rows=[];
- workbook.eachSheet(sheet=>{rows.push('SHEET: '+sheet.name);sheet.eachRow({includeEmpty:false},(row,n)=>{
-  const values=row.values.slice(1).map(cellText);if(values.some(Boolean))rows.push('ROW '+n+': '+values.join(' | '));
- })});
+ const sheets=await readXlsxFile(buffer,{getSheets:true});
+ if(!Array.isArray(sheets)||!sheets.length)throw new Error('No readable worksheets were found in this Excel workbook.');
+ const rows=[];
+ for(const sheet of sheets){
+  rows.push('SHEET: '+String(sheet.name||'Worksheet').slice(0,120));
+  const sheetRows=await readXlsxFile(buffer,{sheet:sheet.name});
+  sheetRows.forEach((row,index)=>{
+   const values=row.map(cellText);if(values.some(Boolean))rows.push('ROW '+(index+1)+': '+values.join(' | '));
+  });
+ }
  const value=rows.join('\n').trim();if(!value)throw new Error('No readable rows were found in this Excel workbook.');
  return value.slice(0,120000);
 }
