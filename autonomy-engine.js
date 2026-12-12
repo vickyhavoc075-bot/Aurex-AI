@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
 
+function isValidIsoDate(value){
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
+  const parsed=new Date(value+'T00:00:00Z');
+  return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+}
+
 const METRICS = new Set(['revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit','gross_profit_target','inventory_limit','debt_limit','tax_liability_limit']);
 
 export function ensureAutonomySchema(db) {
