@@ -159,23 +159,10 @@ body.demo-locked main{display:none}
       <label class="demo-login-field" for="demo-login-password">Password
         <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required maxlength="128">
       </label>
-      <label class="demo-login-field" id="demo-login-department-wrap" for="demo-login-department">Department
-        <select id="demo-login-department" name="department">
-          <option value="finance">Finance</option>
-          <option value="sales">Sales &amp; Revenue</option>
-          <option value="inventory">Inventory</option>
-          <option value="workforce">Workforce / HR</option>
-          <option value="procurement">Supplier / Procurement</option>
-          <option value="customer">Customer</option>
-          <option value="operations">Operations</option>
-          <option value="risk">Risk &amp; Compliance</option>
-          <option value="strategy">Projects &amp; Strategy</option>
-        </select>
-      </label>
       <button class="btn" id="demo-continue" type="submit">Login as User</button>
       <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
     </form>
-    <p class="demo-temporary">Prototype login preview · Credentials are not yet verified by an employee authentication service.</p>
+    <p class="demo-temporary">Demo login · Enter any valid email address and any password to continue. No account is checked in this prototype.</p>
   </section>
 </div>
 
@@ -1415,13 +1402,12 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var picker=document.getElementById('demo-access-type');
   var title=document.getElementById('demo-login-title');
   var description=document.getElementById('demo-login-description');
-  var departmentWrap=document.getElementById('demo-login-department-wrap');
   var error=document.getElementById('demo-login-error');
   if(!gate||!form||!button||!picker)return;
   var profiles={
-    developer:{title:'Developer login',description:'AUREX platform team access for development, system configuration and all department workspaces.',button:'Login as Developer',department:false},
-    admin:{title:'Department Admin login',description:'Sign in to manage employees, settings and permissions within your assigned department.',button:'Login as Admin',department:true},
-    user:{title:'Department User login',description:'Sign in to your assigned department workspace with the access granted by your department Admin.',button:'Login as User',department:true}
+    developer:{title:'Developer login',description:'AUREX platform team demo access across the department workspaces.',button:'Login as Developer'},
+    admin:{title:'Department Admin login',description:'Department Admin demo access. Choose your department on the next screen.',button:'Login as Admin'},
+    user:{title:'Department User login',description:'Employee demo access. Choose your department on the next screen.',button:'Login as User'}
   };
   function applyAccessType(value){
     var role=profiles[value]?value:'user';
@@ -1430,8 +1416,11 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     title.textContent=profile.title;
     description.textContent=profile.description;
     button.textContent=profile.button;
-    departmentWrap.hidden=!profile.department;
     document.body.dataset.demoRole=role;
+    var accountName=document.querySelector('.account-label b');
+    var accountRole=document.querySelector('.account-label small');
+    if(accountName)accountName.textContent=role.charAt(0).toUpperCase()+role.slice(1)+' preview';
+    if(accountRole)accountRole.textContent='Prototype access';
     if(error){error.hidden=true;error.textContent=''}
     try{sessionStorage.setItem('aurex-demo-access-type',role)}catch(e){}
   }
@@ -1441,12 +1430,11 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     var email=document.getElementById('demo-login-email');
     var password=document.getElementById('demo-login-password');
     if(!email.checkValidity()){email.reportValidity();return}
-    if(!password.value){password.focus();password.reportValidity();return}
+    if(!password.value.trim()){password.focus();password.reportValidity();return}
     applyAccessType(picker.value);
-    if(error){
-      error.textContent='Prototype only: employee sign-in is not enabled yet. These fields do not authenticate an account. Use the preview entry only after the authentication service is connected.';
-      error.hidden=false;
-    }
+    try{sessionStorage.setItem('aurex-demo-employee-entry','1')}catch(e){}
+    document.body.classList.remove('demo-locked');
+    gate.hidden=true;
   });
   try{
     var saved=sessionStorage.getItem('aurex-demo-access-type')||'user';
