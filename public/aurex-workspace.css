@@ -790,3 +790,36 @@ body::before{
 }
 :root[data-theme="dark"] body::before{display:none!important}
 @media(prefers-reduced-motion:reduce){body{background-attachment:scroll!important}}
+
+
+/* Stronger two-tone background: soft white with confident emerald flowing ribbons. */
+body{
+  background-color:#fbfcfa!important;
+  background-image:
+    radial-gradient(ellipse 72% 58% at -8% -8%,rgba(8,127,89,.30) 0%,rgba(8,127,89,.18) 25%,rgba(8,127,89,.055) 48%,transparent 72%),
+    radial-gradient(ellipse 62% 54% at 108% 22%,rgba(16,160,111,.27) 0%,rgba(16,160,111,.13) 34%,transparent 72%),
+    radial-gradient(ellipse 70% 48% at 26% 112%,rgba(8,127,89,.20) 0%,rgba(8,127,89,.07) 42%,transparent 74%),
+    linear-gradient(128deg,#fbfcfa 0%,#f7faf6 48%,#fcfdfb 100%)!important;
+  background-attachment:scroll!important;
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.72;
+  background:
+    radial-gradient(ellipse 56% 40% at 5% 12%,transparent 56%,rgba(7,91,62,.24) 57%,rgba(7,91,62,.10) 58%,transparent 60%),
+    radial-gradient(ellipse 60% 44% at 98% 28%,transparent 59%,rgba(8,127,89,.22) 60%,rgba(8,127,89,.08) 61%,transparent 63%),
+    radial-gradient(ellipse 72% 50% at 36% 112%,transparent 62%,rgba(8,127,89,.16) 63%,transparent 65%);
+  mask-image:linear-gradient(180deg,rgba(0,0,0,.95),rgba(0,0,0,.62) 68%,transparent 100%);
+}
+:root[data-theme="dark"] body{
+  background-image:linear-gradient(145deg,#071426 0%,#091a30 52%,#0b1b31 100%)!important;
+}
+:root[data-theme="dark"] body::before{display:none!important}
+
+/* Keep the hamburger neatly inside the header's reserved corner space. */
+.aurex-menu-trigger{top:30px!important;left:24px!important;width:40px!important;height:40px!important}
+.app-header{padding-left:76px!important}
+body.aurex-drawer-is-open .aurex-menu-trigger{visibility:hidden!important;pointer-events:none!important}
+@media(max-width:560px){
+  .aurex-menu-trigger{top:14px!important;left:14px!important;width:38px!important;height:38px!important}
+  .app-header{padding-left:62px!important}
+}
