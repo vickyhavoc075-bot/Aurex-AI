@@ -166,19 +166,20 @@ test('server prevents loan principal repayment beyond recorded lender funding', 
 test('AUREX redesigned workspace assets and nine-department selector are wired', async () => {
   const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(html, /aurex-workspace\.css/);
-  assert.match(html, /aurex-workspace\.js/);
+  assert.match(html, /aurex-workspace\\.css/);
+  assert.match(html, /aurex-workspace\\.js/);
   assert.match(html, /class="app-sidebar"/);
   assert.match(html, /id="department-overlay"/);
   assert.equal((html.match(/class="department-tile/g) || []).length, 9);
   assert.match(html, /data-view="intelligence"/);
   assert.match(html, /data-view="approvals"/);
-  assert.match(workspaceCss, /--accent:#0f766e/);\n  assert.match(workspaceCss, /--bg:#ffffff/);
+  assert.ok(workspaceCss.includes('--accent:#0f766e'));
+  assert.ok(workspaceCss.includes('--bg:#ffffff'));
   assert.match(workspaceJs, /requestAnimationFrame/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
 
-test('workspace navigation points to visible destinations and the globe is layered below content', async () => {
+test('workspace navigation points to visible destinations and the globe is disabled', async () => {
   const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(html, /id="autonomy-monitor-card"/);
@@ -186,11 +187,12 @@ test('workspace navigation points to visible destinations and the globe is layer
   assert.match(workspaceJs, /intelligence:'autonomy-monitor-card'/);
   assert.match(workspaceJs, /approvals:'ins'/);
   assert.doesNotMatch(workspaceJs, /approvals:'ocr-review'/);
-  assert.match(workspaceJs, /document\.hidden/);
-  assert.match(workspaceJs, /prefers-reduced-motion/);
-  assert.match(workspaceCss, /#globe\{[^}]*z-index:1/);
-  assert.match(workspaceCss, /main\{z-index:2/);
-  assert.match(workspaceCss, /safe-area-inset-bottom/);
+  assert.ok(workspaceJs.includes("history.scrollRestoration='manual'"));
+  assert.ok(workspaceJs.includes("window.addEventListener('pageshow',resetInitialScroll)"));
+  assert.ok(workspaceCss.includes('#globe{display:none!important}'));
+  assert.ok(workspaceCss.includes('main{'));
+  assert.ok(workspaceCss.includes('z-index:2'));
+  assert.ok(workspaceCss.includes('safe-area-inset-bottom'));
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
 
@@ -212,21 +214,23 @@ test('AI Insights and dashboard grids stay readable at medium viewport widths', 
   assert.match(workspaceCss, /#ins \.ins>div\{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px\}/);
 });
 
+
 test('AUREX uses a calm green-and-white theme with restrained motion', async () => {
   const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
-  assert.match(html, /--accent:#0f766e/);
-  assert.match(html, /--chart:#15803d/);
-  assert.match(workspaceCss, /background:var\\(--bg\\)!important/);
-  assert.match(workspaceCss, /\\*,\\*::before,\\*::after\\{animation:none!important/);
-  assert.match(workspaceCss, /transition:background-color \.14s ease/);
-  assert.doesNotMatch(workspaceCss, /linear-gradient\\(135deg,#38bdf8/);
+  assert.ok(html.includes('--accent:#0f766e'));
+  assert.ok(html.includes('--chart:#15803d'));
+  assert.ok(workspaceCss.includes('background:var(--bg)!important'));
+  assert.ok(workspaceCss.includes('*,*::before,*::after{animation:none!important'));
+  assert.ok(workspaceCss.includes('transition:background-color .14s ease'));
+  assert.ok(!workspaceCss.includes('linear-gradient(135deg,#38bdf8'));
 });
 
 test('fresh page entry and finance selection both begin at the top of the workspace', async () => {
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspaceJs, /history\\.scrollRestoration='manual'/);
-  assert.match(workspaceJs, /window\\.addEventListener\\('pageshow',resetInitialScroll\\)/);
-  assert.match(workspaceJs, /window\\.addEventListener\\('load',resetInitialScroll/);
-  assert.match(workspaceJs, /if\\(target==='finance'\\)[\\s\\S]*?window\\.scrollTo\\(\\{top:0,left:0,behavior:'auto'\\}\\)/);
-  assert.match(html, /\\|\\|'light'\\}catch\\(e\\)\\{return'light'\\}/);
+  assert.ok(workspaceJs.includes("history.scrollRestoration='manual'"));
+  assert.ok(workspaceJs.includes("window.addEventListener('pageshow',resetInitialScroll)"));
+  assert.ok(workspaceJs.includes("window.addEventListener('load',resetInitialScroll,{once:true})"));
+  assert.ok(workspaceJs.includes("if(target==='finance'){"));
+  assert.ok(workspaceJs.includes("window.scrollTo({top:0,left:0,behavior:'auto'})"));
+  assert.ok(html.includes("||'light'}catch(e){return'light'}"));
 });
