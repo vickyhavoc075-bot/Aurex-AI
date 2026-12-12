@@ -289,3 +289,15 @@ test('dark mode uses deep navy surfaces and restrained diagonal star trails', as
   assert.match(workspaceJs, /duration:'82s'/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
+
+
+test('closing the login department selector returns to login instead of opening Finance', async () => {
+  const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(workspaceJs, /let departmentOpenedFromLogin=false/);
+  assert.match(workspaceJs, /departmentOpenedFromLogin=true/);
+  assert.match(workspaceJs, /sessionStorage\.removeItem\('aurex-demo-employee-entry'\)/);
+  assert.match(workspaceJs, /document\.body\.classList\.add\('demo-locked'\)/);
+  assert.match(workspaceJs, /if\(login\)login\.hidden=false/);
+  assert.match(workspaceJs, /departmentOpenedFromLogin=false;\s*lastFocus=null/);
+  assert.doesNotThrow(() => new Function(workspaceJs));
+});
