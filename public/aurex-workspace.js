@@ -156,12 +156,12 @@
     const angle=time*.000025+.8,cos=Math.cos(angle),sin=Math.sin(angle);
     const dark=document.documentElement.dataset.theme==='dark';
     context.beginPath();context.arc(centerX,centerY,radius,0,Math.PI*2);
-    context.strokeStyle=dark?'rgba(56,189,248,.22)':'rgba(16,36,63,.16)';
+    context.strokeStyle=dark?'rgba(56,189,248,.22)':'rgba(2,10,22,.22)';
     context.lineWidth=1;context.stroke();
     points.forEach(point=>{
       const x=point.x*cos+point.z*sin,z=-point.x*sin+point.z*cos;
       if(z<-.08)return;
-      context.fillStyle=dark?(z>.6?'rgba(125,211,252,.66)':'rgba(56,189,248,.18)'):(z>.6?'rgba(16,36,63,.42)':'rgba(16,36,63,.12)');
+      context.fillStyle=dark?(z>.6?'rgba(125,211,252,.66)':'rgba(56,189,248,.18)'):(z>.6?'rgba(2,10,22,.62)':'rgba(2,10,22,.19)');
       const size=z>.65?1.5:1;
       context.fillRect(centerX+x*radius,centerY-point.y*radius,size,size);
     });
