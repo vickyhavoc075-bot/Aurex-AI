@@ -364,10 +364,13 @@ test('AUREX background pairs soft white with a stronger emerald flowing pattern'
 test('AUREX navigation hamburger stays aligned in the header and drawer shows only one close X', async () => {
   const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
   const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(js, /\.aurex-menu-trigger\{top:28px!important;left:20px!important;width:36px!important;height:36px!important/);
-  assert.match(js, /\.app-header\{padding-left:72px!important\}/);
-  assert.match(js, /width:34px!important;height:34px!important/);
-  assert.match(js, /padding:12px 10px 12px 58px!important/);
+  assert.match(js, /\.aurex-menu-trigger\{top:30px!important;left:12px!important;width:30px!important;height:30px!important/);
+  assert.match(js, /\.app-header\{padding-left:58px!important;overflow:visible!important\}/);
+  assert.match(js, /width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important/);
+  assert.match(js, /padding:12px 10px 12px 54px!important/);
+  assert.match(js, /\.account-dropdown\{right:0!important;top:calc\(100% \+ 10px\)!important;width:min\(320px,calc\(100vw - 24px\)\)!important/);
+  assert.match(js, /max-height:min\(72vh,560px\)!important;overflow-y:auto!important/);
+  assert.match(js, /\.account-menu-item>span:first-child\{display:grid!important/);
   assert.match(css, /body\.aurex-drawer-is-open \.aurex-menu-trigger\{visibility:hidden!important/);
   assert.match(js, /document\.body\.classList\.add\('aurex-drawer-is-open'\)/);
   assert.match(js, /document\.body\.classList\.remove\('aurex-drawer-is-open'\)/);
