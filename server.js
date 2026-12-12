@@ -587,7 +587,7 @@ app.post('/api/ledger/fixed-assets', fixedAssetLimiter, (req,res) => {
     const journal=db.prepare("SELECT id,entry_date,source_type FROM journal_entries WHERE id=? AND company_id=?").get(journalId,companyId);
     if(!journal || journal.source_type!=='fixed_asset_purchase') return res.status(409).json({error:'Register the asset against a posted fixed-asset acquisition journal.'});
     const fixedAssetDebit=db.prepare("SELECT COALESCE(SUM(debit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=? AND company_id=? AND account_code='1500'").get(journalId,companyId).amount;
-    const scale=10**(new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3],['OMR',3],['TND',3],['JPY',0],['KRW',0],['VND',0],['CLP',0]]).get(company.base_currency)??2);
+    const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
     const costMinor=Math.round((asset.cost+Number.EPSILON)*scale),residualMinor=Math.round((asset.residualValue+Number.EPSILON)*scale);
     if(fixedAssetDebit!==costMinor) return res.status(409).json({error:'Asset cost must exactly match the fixed-asset acquisition journal debit.'});
     if(asset.acquisitionDate!==journal.entry_date) return res.status(400).json({error:'Acquisition date must match the posted acquisition journal date.'});
