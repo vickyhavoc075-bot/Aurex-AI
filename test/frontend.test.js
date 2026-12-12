@@ -351,3 +351,24 @@ test('AUREX light workspace background blends soft white with a subtle sage flow
   assert.match(css, /linear-gradient\(128deg,#fbfcfa 0%,#f5f8f4 48%,#f9fbf8 100%\)/);
   assert.match(css, /:root\[data-theme="dark"\] body::before\{display:none!important\}/);
 });
+
+
+test('AUREX background pairs soft white with a stronger emerald flowing pattern', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /Stronger two-tone background: soft white with confident emerald flowing ribbons/);
+  assert.match(css, /rgba\(8,127,89,\.30\)/);
+  assert.match(css, /rgba\(16,160,111,\.27\)/);
+  assert.match(css, /linear-gradient\(128deg,#fbfcfa 0%,#f7faf6 48%,#fcfdfb 100%\)/);
+});
+
+test('AUREX navigation hamburger stays aligned in the header and drawer shows only one close X', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(css, /\.aurex-menu-trigger\{top:30px!important;left:24px!important/);
+  assert.match(css, /body\.aurex-drawer-is-open \.aurex-menu-trigger\{visibility:hidden!important/);
+  assert.match(js, /document\.body\.classList\.add\('aurex-drawer-is-open'\)/);
+  assert.match(js, /document\.body\.classList\.remove\('aurex-drawer-is-open'\)/);
+  assert.match(js, /closeButton\.textContent='×'/);
+  assert.doesNotMatch(js, /menuTrigger\.innerHTML='<span aria-hidden="true">×<\/span>'/);
+  assert.doesNotThrow(() => new Function(js));
+});
