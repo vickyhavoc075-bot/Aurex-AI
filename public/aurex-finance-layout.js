@@ -32,6 +32,16 @@
       .finance-overview-ask form{display:flex;gap:7px;align-items:center;flex:1.25;min-width:0}.finance-overview-ask input{width:100%;min-width:0;height:38px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px}
       .finance-overview-ask button{height:38px;flex:0 0 auto;padding:0 13px;border:0;border-radius:8px;background:var(--accent);color:white;font:650 12px inherit;font-family:inherit;cursor:pointer}
       @media(max-width:560px){.finance-overview-ask{align-items:stretch;flex-direction:column;gap:8px}.finance-overview-ask form{width:100%;flex:1}.finance-overview-ask button{padding:0 11px}}
+      .finance-recent{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+      .finance-recent-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+      .finance-recent-head h3{margin:0;font:600 15px/1.3 Georgia,serif;color:var(--ink)}
+      .finance-recent-head button{border:0;background:transparent;color:var(--accent);font:650 12px inherit;font-family:inherit;cursor:pointer}
+      .finance-recent .scroll{overflow-x:auto}.finance-recent table{width:100%;min-width:440px}
+      .finance-recent-empty{padding:12px 0;color:var(--mute);font-size:12px}
+      .finance-register-filter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+      .finance-register-filter label{font-size:12px;color:var(--mute);font-weight:600}
+      .finance-register-filter select{min-width:210px;max-width:100%;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px}
+      #transaction-tabs,#tx-show-all{display:none!important}
       .finance-view-panel .chart-card{margin-bottom:14px}.finance-view-panel #document-reader,.finance-view-panel #transaction-center,.finance-view-panel #ledger-panel{margin-top:0}
       @media(max-width:560px){#finance-workspace-tabs{margin-left:-10px;margin-right:-10px;padding:9px 10px}.finance-view-intro h2{font-size:18px}.finance-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.finance-quick-actions button{justify-content:flex-start;min-height:42px;padding:9px}}
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
@@ -89,8 +99,48 @@
       compactInput.value='';
     });
     overview.append(kpis);overview.append(chartCard);
+    const recent=document.createElement('section');recent.className='finance-recent';
+    const recentHead=document.createElement('div');recentHead.className='finance-recent-head';
+    const recentTitle=document.createElement('h3');recentTitle.textContent='Recent transactions';
+    const recentAll=document.createElement('button');recentAll.type='button';recentAll.textContent='View all transactions';
+    recentHead.append(recentTitle,recentAll);
+    const recentBody=document.createElement('div');recentBody.className='finance-recent-body';recentBody.setAttribute('aria-live','polite');
+    recent.append(recentHead,recentBody);overview.append(recent);
+    function syncRecentTransactions(){
+      const source=byId('transaction-tab-content');
+      const table=source?.querySelector('table');
+      if(!table){recentBody.innerHTML='<div class="finance-recent-empty">Your latest recorded transactions will appear here.</div>';return;}
+      const sourceRows=Array.from(table.querySelectorAll('tbody tr'));
+      const records=[];
+      for(let i=0;i<sourceRows.length;i++){
+        const row=sourceRows[i];
+        if(row.querySelector('td[colspan]'))continue;
+        records.push(row.cloneNode(true));
+        if(records.length===5)break;
+      }
+      if(!records.length){recentBody.innerHTML='<div class="finance-recent-empty">No transactions have been recorded yet.</div>';return;}
+      const copy=table.cloneNode(false);copy.removeAttribute('id');
+      const head=table.querySelector('thead');if(head)copy.append(head.cloneNode(true));
+      const body=document.createElement('tbody');records.forEach(row=>body.append(row));copy.append(body);
+      const wrap=document.createElement('div');wrap.className='scroll';wrap.append(copy);recentBody.replaceChildren(wrap);
+    }
+    recentAll.addEventListener('click',()=>selectTab('invoices'));
+    syncRecentTransactions();
+    const txSource=byId('transaction-tab-content');
+    if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncRecentTransactions).observe(txSource,{childList:true,subtree:true});
     if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
     panelMap.invoices.append(intro('Invoices & transactions','Create, record and review the financial activity that updates your accounts.'),transactions);
+    const registerFilter=document.createElement('div');registerFilter.className='finance-register-filter';
+    const filterLabel=document.createElement('label');filterLabel.textContent='Transaction type';filterLabel.htmlFor='finance-transaction-type-filter';
+    const filterSelect=document.createElement('select');filterSelect.id='finance-transaction-type-filter';
+    [['all','All transaction types'],['received','Money received'],['paid','Money paid'],['tax','Taxes & compliance'],['capital','Loans & capital'],['assets','Assets & investments'],['transfers','Transfers & adjustments']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;filterSelect.append(option)});
+    registerFilter.append(filterLabel,filterSelect);
+    const txContent=byId('transaction-tab-content');
+    if(txContent)transactions.insertBefore(registerFilter,txContent);
+    filterSelect.addEventListener('change',()=>{
+      const target=filterSelect.value==='all'?byId('tx-show-all'):transactions.querySelector('[data-tx-tab="'+filterSelect.value+'"]');
+      if(target)target.click();
+    });
     panelMap.documents.append(intro('Document intelligence','Upload and read source documents, then verify extracted details before using them.'),documents);
     panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),ledger);
     panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
@@ -98,27 +148,6 @@
     panelMap.intelligence.append(intro('AUREX Intelligence','Understand the signals behind your financial position and ask questions about your records.'));
     if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);if(monitor)panelMap.activity.append(monitor);
-    const assistantLauncher=document.createElement('button');
-    assistantLauncher.type='button';
-    assistantLauncher.id='aurex-intelligence-launcher';
-    assistantLauncher.setAttribute('aria-label','Open AUREX Intelligence');
-    assistantLauncher.innerHTML='<span aria-hidden="true">✧</span><span>Ask AUREX</span>';
-    document.body.append(assistantLauncher);
-    const launcherStyle=document.createElement('style');
-    launcherStyle.id='aurex-intelligence-launcher-style';
-    launcherStyle.textContent=`
-      #aurex-intelligence-launcher{position:fixed;right:24px;bottom:24px;z-index:80;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 18px;border:1px solid color-mix(in srgb,var(--accent) 65%,transparent);border-radius:999px;background:var(--accent);color:#fff;font:650 13px/1 inherit;font-family:inherit;box-shadow:0 8px 24px rgba(5,90,58,.22);cursor:pointer;transition:transform .22s ease,box-shadow .22s ease,filter .22s ease}
-      #aurex-intelligence-launcher span:first-child{font-size:19px;line-height:1}
-      #aurex-intelligence-launcher:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(5,90,58,.28);filter:brightness(1.04)}
-      #aurex-intelligence-launcher:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 35%,white);outline-offset:3px}
-      @media(max-width:560px){#aurex-intelligence-launcher{right:14px;bottom:calc(14px + env(safe-area-inset-bottom));min-height:46px;padding:0 16px}}
-      @media(prefers-reduced-motion:reduce){#aurex-intelligence-launcher{transition:none}}
-    `;
-    document.head.append(launcherStyle);
-    assistantLauncher.addEventListener('click',()=>{
-      selectTab('overview');
-      window.setTimeout(()=>compactInput.focus({preventScroll:true}),360);
-    });
     function selectTab(key,options){
       if(!panelMap[key])return;
       tabs.forEach(([tabKey])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panelMap[tabKey].hidden=!active;});
