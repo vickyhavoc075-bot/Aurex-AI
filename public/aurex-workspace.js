@@ -185,6 +185,42 @@
     document.body.prepend(starfield);
   }
 
+  // Brief, randomly-positioned multicolour sparkles across the visible workspace.
+  if(!document.querySelector('.aurex-sparkle-layer')&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const sparkleLayer=document.createElement('div');
+    sparkleLayer.className='aurex-sparkle-layer';
+    sparkleLayer.setAttribute('aria-hidden','true');
+    document.body.append(sparkleLayer);
+    const sparkleColours=[
+      ['#16c784','rgba(22,199,132,.35)'],
+      ['#24b8e6','rgba(36,184,230,.32)'],
+      ['#a78bfa','rgba(167,139,250,.34)'],
+      ['#ffbf47','rgba(255,191,71,.34)'],
+      ['#fb7185','rgba(251,113,133,.32)'],
+      ['#f4f7ff','rgba(244,247,255,.38)']
+    ];
+    let sparkleCount=0;
+    function createSparkle(){
+      if(!sparkleLayer.isConnected)return;
+      if(!document.hidden&&sparkleCount<18){
+        const colour=sparkleColours[Math.floor(Math.random()*sparkleColours.length)];
+        const sparkle=document.createElement('span');
+        sparkle.className='aurex-sparkle';
+        sparkle.style.setProperty('--spark-x',(Math.random()*98+1)+'vw');
+        sparkle.style.setProperty('--spark-y',(Math.random()*94+2)+'vh');
+        sparkle.style.setProperty('--spark-size',(2+Math.random()*3.5)+'px');
+        sparkle.style.setProperty('--spark-colour',colour[0]);
+        sparkle.style.setProperty('--spark-glow',colour[1]);
+        sparkle.style.setProperty('--spark-duration',(1.1+Math.random()*.9)+'s');
+        sparkleLayer.append(sparkle);
+        sparkleCount++;
+        sparkle.addEventListener('animationend',()=>{sparkle.remove();sparkleCount=Math.max(0,sparkleCount-1);},{once:true});
+      }
+      window.setTimeout(createSparkle,260+Math.random()*560);
+    }
+    createSparkle();
+  }
+
   // Collapsible top-left navigation drawer.
   const drawerStyle=document.createElement('style');
   drawerStyle.id='aurex-navigation-drawer-styles';
