@@ -106,14 +106,14 @@
     document.body.append(assistantLauncher);
     const launcherStyle=document.createElement('style');
     launcherStyle.id='aurex-intelligence-launcher-style';
-    launcherStyle.textContent=\`
+    launcherStyle.textContent=`
       #aurex-intelligence-launcher{position:fixed;right:24px;bottom:24px;z-index:80;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 18px;border:1px solid color-mix(in srgb,var(--accent) 65%,transparent);border-radius:999px;background:var(--accent);color:#fff;font:650 13px/1 inherit;font-family:inherit;box-shadow:0 8px 24px rgba(5,90,58,.22);cursor:pointer;transition:transform .22s ease,box-shadow .22s ease,filter .22s ease}
       #aurex-intelligence-launcher span:first-child{font-size:19px;line-height:1}
       #aurex-intelligence-launcher:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(5,90,58,.28);filter:brightness(1.04)}
       #aurex-intelligence-launcher:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 35%,white);outline-offset:3px}
       @media(max-width:560px){#aurex-intelligence-launcher{right:14px;bottom:calc(14px + env(safe-area-inset-bottom));min-height:46px;padding:0 16px}}
       @media(prefers-reduced-motion:reduce){#aurex-intelligence-launcher{transition:none}}
-    \`;
+    `;
     document.head.append(launcherStyle);
     assistantLauncher.addEventListener('click',()=>{
       selectTab('overview');
