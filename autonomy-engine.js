@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-const METRICS = new Set(['revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit']);
+const METRICS = new Set(['revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit','gross_profit_target','inventory_limit','debt_limit','tax_liability_limit']);
 
 export function ensureAutonomySchema(db) {
   db.exec(`
