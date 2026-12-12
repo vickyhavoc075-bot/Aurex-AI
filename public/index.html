@@ -859,7 +859,7 @@ function closeAccountMenu(){var menu=document.querySelector('.account-menu');if(
 $('account-support').addEventListener('click',function(){
  closeAccountMenu();
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='support-panel'});
- $('support-panel').hidden=false;$('support-panel').scrollIntoView({behavior:'smooth',block:'start'});
+ $('support-panel').hidden=false;$('support-panel').scrollIntoView({behavior:'auto',block:'start'});
 });
 $('support-back').addEventListener('click',function(){document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id==='settings-panel'||x.id==='company-panel'||x.id==='support-panel'});});
 (function(){
@@ -957,7 +957,7 @@ function renderClientDirectory(){
 }
 function showClientDirectory(){
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='client-directory'});
- $('client-directory').hidden=false;companyPanel().hidden=true;renderClientDirectory();$('client-directory').scrollIntoView({behavior:'smooth',block:'start'});
+ $('client-directory').hidden=false;companyPanel().hidden=true;renderClientDirectory();$('client-directory').scrollIntoView({behavior:'auto',block:'start'});
 }
 $('clients-open').addEventListener('click',showClientDirectory);
 function returnToAurexHome(){
@@ -965,7 +965,7 @@ function returnToAurexHome(){
  document.querySelectorAll("main>section").forEach(function(el){el.hidden=panels.indexOf(el.id)!==-1;});
  document.querySelectorAll("main>div.grid").forEach(function(el){el.hidden=false;});
  var homeLink=$("aurex-home-link");if(homeLink)homeLink.blur();
- window.scrollTo({top:0,behavior:"smooth"});
+ window.scrollTo({top:0,behavior:"auto"});
 }
 var aurexHomeLink=$("aurex-home-link");if(aurexHomeLink){aurexHomeLink.style.cursor="pointer";aurexHomeLink.addEventListener("click",returnToAurexHome);aurexHomeLink.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();returnToAurexHome();}});}
 
@@ -1010,7 +1010,7 @@ function companyPanel(){var p=$('company-panel');if(!p){p=document.createElement
 function openCompany(name){
  var r=S.recv.find(function(x){return x.who===name}),pay=S.pay.find(function(x){return x.who===name}),hasTx=(S.transactions||[]).some(function(x){return x.party===name}),v=r||pay;if(!v&&!hasTx&&!companyProfiles[name])return;
  activeCompany=name;activeCompanyTab='overview';var p=profileFor(name,r&&pay?'Customer & Supplier':r?'Customer':'Supplier');var panel=companyPanel();
- document.querySelectorAll('main>section:not(#settings-panel):not(#company-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=true;panel.hidden=false;renderCompany();panel.scrollIntoView({behavior:'smooth',block:'start'});
+ document.querySelectorAll('main>section:not(#settings-panel):not(#company-panel)').forEach(function(x){x.hidden=true});$('settings-panel').hidden=true;panel.hidden=false;renderCompany();panel.scrollIntoView({behavior:'auto',block:'start'});
 }
 function renderCompany(){
  var name=activeCompany,p=profileFor(name),r=S.recv.find(function(x){return x.who===name}),pay=S.pay.find(function(x){return x.who===name}),v=r||pay,panel=companyPanel();
@@ -1056,7 +1056,7 @@ function loadCompanyDocuments(){
    target.innerHTML=items.length?items.map(function(d){var extraction=d.extracted||{},invoice=['sales_invoice','supplier_bill'].includes(extraction.document_type);var summary=extraction.party_name?(' · '+escHTML(extraction.party_name)):'';var amount=extraction.total_amount!=null?(' · '+escHTML(extraction.currency||'')+' '+escHTML(extraction.total_amount)):'';var state=d.extractionStatus==='ready_for_review'?'Read · ready for review':d.extractionStatus==='needs_review'?'Read · needs verification':d.extractionStatus==='queued'?'Queued for AI reading':d.extractionStatus==='processing'?'AUREX is reading':d.extractionStatus==='unsupported'?'Stored · reading format not supported':d.extractionStatus==='failed'?'Reading failed: '+escHTML(d.extractionError||'Check server configuration'):'Status: '+escHTML(d.extractionStatus||'unknown');return'<div class="company-doc-row"><div><b>'+escHTML(d.name)+'</b><div class="sub">'+escHTML(d.type)+' · '+(d.size/1024).toFixed(1)+' KB · '+escHTML(new Date(d.addedAt).toLocaleString())+'</div><div class="sub">AUREX: '+state+summary+amount+'</div>'+(extraction.needs_review&&extraction.needs_review.length?'<div class="sub">Needs checking: '+escHTML(extraction.needs_review.join(' · '))+'</div>':'')+(extraction.bank_transactions&&extraction.bank_transactions.length?'<div class="sub">'+extraction.bank_transactions.length+' bank transaction(s) extracted · reconciliation review required</div>':'')+'</div><div class="company-action-row"><button class="btn ghost" data-doc-download="'+d.id+'" type="button">Download</button>'+(invoice?'<button class="btn" data-doc-use="'+d.id+'" type="button">Review & prepare</button>':'')+(d.extractionStatus==='needs_review'||d.extractionStatus==='ready_for_review'?'<button class="btn ghost" data-doc-reviewed="'+d.id+'" type="button">Mark reviewed</button>':'')+(d.extractionStatus==='failed'?'<button class="btn ghost" data-doc-retry="'+d.id+'" type="button">Retry reading</button>':'')+'<button class="btn ghost" data-doc-delete="'+d.id+'" type="button">Delete</button></div></div>'}).join(''):'<div class="company-empty">No documents uploaded in this category yet.</div>';
   });
   box.querySelectorAll('[data-doc-download]').forEach(function(b){b.onclick=async function(){try{var id=b.getAttribute('data-doc-download'),response=await fetch('/api/company-documents/'+encodeURIComponent(id)+'/download');if(!response.ok)throw new Error('Download failed.');var blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=b.closest('.company-doc-row').querySelector('b').textContent;a.click();setTimeout(function(){URL.revokeObjectURL(url)},1000)}catch(error){alert(error.message)}}});
-  box.querySelectorAll('[data-doc-use]').forEach(function(b){b.onclick=async function(){try{var id=b.getAttribute('data-doc-use'),docs=await listCompanyDocs(activeCompany),d=docs.find(function(x){return x.id===id});if(!d||!d.extracted)throw new Error('Document extraction is not ready yet. Refresh in a few seconds.');var x=d.extracted,type=x.document_type==='sales_invoice'?'sales':x.document_type==='supplier_bill'?'purchase':'';if(!type)throw new Error('This document cannot safely create an invoice transaction. Review it manually.');window.aurexPendingCompanyExtraction=x;window.aurexPendingInvoiceFileName=d.name;$('tx-type').value=type;$('tx-party').value=x.party_name||activeCompany;$('tx-amount').value=x.total_amount==null?'':x.total_amount;$('tx-tax').value=x.tax_amount==null?0:x.tax_amount;$('tx-date').value=x.document_date||new Date().toISOString().slice(0,10);$('tx-reference').value=x.document_number||'';$('tx-status-type').value='pending';$('tx-type').dispatchEvent(new Event('change'));var fileResponse=await fetch('/api/company-documents/'+encodeURIComponent(id)+'/download');if(fileResponse.ok){var fileBlob=await fileResponse.blob(),transfer=new DataTransfer();transfer.items.add(new File([fileBlob],d.name,{type:d.type}));$('tx-file').files=transfer.files}$('transaction-center').scrollIntoView({behavior:'smooth',block:'start'});$('tx-status').textContent='Extracted information copied for review. This invoice remains pending even if the document says paid. Verify payment against bank records separately, correct all fields, and submit only when ready. No ledger entry has been created yet.'}catch(error){alert(error.message)}}});
+  box.querySelectorAll('[data-doc-use]').forEach(function(b){b.onclick=async function(){try{var id=b.getAttribute('data-doc-use'),docs=await listCompanyDocs(activeCompany),d=docs.find(function(x){return x.id===id});if(!d||!d.extracted)throw new Error('Document extraction is not ready yet. Refresh in a few seconds.');var x=d.extracted,type=x.document_type==='sales_invoice'?'sales':x.document_type==='supplier_bill'?'purchase':'';if(!type)throw new Error('This document cannot safely create an invoice transaction. Review it manually.');window.aurexPendingCompanyExtraction=x;window.aurexPendingInvoiceFileName=d.name;$('tx-type').value=type;$('tx-party').value=x.party_name||activeCompany;$('tx-amount').value=x.total_amount==null?'':x.total_amount;$('tx-tax').value=x.tax_amount==null?0:x.tax_amount;$('tx-date').value=x.document_date||new Date().toISOString().slice(0,10);$('tx-reference').value=x.document_number||'';$('tx-status-type').value='pending';$('tx-type').dispatchEvent(new Event('change'));var fileResponse=await fetch('/api/company-documents/'+encodeURIComponent(id)+'/download');if(fileResponse.ok){var fileBlob=await fileResponse.blob(),transfer=new DataTransfer();transfer.items.add(new File([fileBlob],d.name,{type:d.type}));$('tx-file').files=transfer.files}$('transaction-center').scrollIntoView({behavior:'auto',block:'start'});$('tx-status').textContent='Extracted information copied for review. This invoice remains pending even if the document says paid. Verify payment against bank records separately, correct all fields, and submit only when ready. No ledger entry has been created yet.'}catch(error){alert(error.message)}}});
   box.querySelectorAll('[data-doc-retry]').forEach(function(b){b.onclick=async function(){try{var r=await fetch('/api/company-documents/'+encodeURIComponent(b.getAttribute('data-doc-retry'))+'/retry',{method:'POST'}),d=await r.json();if(!r.ok)throw new Error(d.error||'Retry failed');loadCompanyDocuments()}catch(error){alert(error.message)}}});
   box.querySelectorAll('[data-doc-reviewed]').forEach(function(b){b.onclick=async function(){try{var r=await fetch('/api/company-documents/'+encodeURIComponent(b.getAttribute('data-doc-reviewed'))+'/mark-reviewed',{method:'POST'}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not mark reviewed');loadCompanyDocuments()}catch(error){alert(error.message)}}});
   box.querySelectorAll('[data-doc-delete]').forEach(function(b){b.onclick=function(){if(!confirm('Delete this document from AUREX server storage?'))return;deleteCompanyDoc(b.getAttribute('data-doc-delete')).then(loadCompanyDocuments)}});
@@ -1211,7 +1211,7 @@ var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
 if(reportNav&&reportsPanel){
  reportNav.addEventListener('click',function(){
   document.querySelectorAll('main>section,main>div.grid').forEach(function(el){el.dataset.reportWasHidden=el.hidden?'1':'0';el.hidden=el!==reportsPanel});
-  reportsPanel.hidden=false;refreshReportCompanies();renderReportPreview();reportsPanel.scrollIntoView({behavior:'smooth',block:'start'});
+  reportsPanel.hidden=false;refreshReportCompanies();renderReportPreview();reportsPanel.scrollIntoView({behavior:'auto',block:'start'});
  });
  $('reports-back').addEventListener('click',function(){
   document.querySelectorAll('main>section,main>div.grid').forEach(function(el){if(el.dataset.reportWasHidden!==undefined){el.hidden=el.dataset.reportWasHidden==='1';delete el.dataset.reportWasHidden}});
@@ -1300,7 +1300,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    const target=document.getElementById('tx-file');
    try{const transfer=new DataTransfer();transfer.items.add(latestFile);target.files=transfer.files}catch(e){status.textContent+=' Your browser did not attach the source file automatically; attach it manually in the transaction form.'}
    document.getElementById('tx-type').dispatchEvent(new Event('change'));
-   document.getElementById('transaction-center').scrollIntoView({behavior:'smooth',block:'start'});
+   document.getElementById('transaction-center').scrollIntoView({behavior:'auto',block:'start'});
    document.getElementById('tx-status').textContent='Extracted fields copied for review. Verify and correct them, then submit the transaction to see the existing final confirmation. Nothing has been saved yet.';
  });
  document.getElementById('ocr-discard').addEventListener('click',function(){latestExtraction=null;latestFile=null;fileInput.value='';review.hidden=true;status.textContent='Extraction discarded. No document or financial record was saved.'});
@@ -1569,7 +1569,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  if(!menu||!userPanel||!passwordPanel)return;
  function showPanel(panel){
   document.querySelectorAll('main>section').forEach(el=>{el.hidden=el!==panel});
-  menu.open=false;panel.hidden=false;panel.scrollIntoView({behavior:'smooth',block:'start'});
+  menu.open=false;panel.hidden=false;panel.scrollIntoView({behavior:'auto',block:'start'});
  }
  function back(){userPanel.hidden=true;passwordPanel.hidden=true;document.querySelectorAll('main>section').forEach(el=>{el.hidden=el.id==='account-users-panel'||el.id==='account-password-panel';});}
  $('account-users-open').addEventListener('click',()=>{showPanel(userPanel);loadUsers()});
