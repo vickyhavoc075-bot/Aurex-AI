@@ -35,9 +35,9 @@ test('stale processing documents recover after restart without duplicating bank 
  ensureAutonomySchema(db);
  const extracted={document_type:'bank_statement',statement_start:'2026-12-01',statement_end:'2026-12-31',opening_balance:10000,closing_balance:11250,currency:'INR',bank_name:'Test Bank',account_last4:'1234',bank_transactions:[{date:'2026-12-01',description:'Customer receipt',amount:1250,direction:'credit',balance:11250,reference:'R-1'}],confidence:'high',needs_review:[]};
  const openai={responses:{create:async()=>({output_text:JSON.stringify(extracted)})}};
+ const worker=startDocumentWorker(db,openai);
  const csv=Buffer.from('Date,Description,Amount\\n2026-12-01,Customer receipt,1250.00\\n');
  db.prepare("INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,file_data,extraction_status,updated_at) VALUES('doc-stale','co-1','Client A','bank','statement.csv','text/csv',?,?,?,'processing','2000-01-01 00:00:00')").run(csv.length,'sha256-stale',csv);
- const worker=startDocumentWorker(db,openai);
  try{
   await worker.tick();
   assert.equal(db.prepare("SELECT extraction_status FROM company_documents WHERE id='doc-stale'").get().extraction_status,'ready_for_review');
