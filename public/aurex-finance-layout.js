@@ -47,7 +47,7 @@
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
     `;
     document.head.append(style);
-    const tabs=[['overview','Overview'],['invoices','Invoices & transactions'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
+    const tabs=[['overview','Overview'],['invoices','Invoicing'],['transactions','Transactions'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
     const nav=document.createElement('nav');nav.id='finance-workspace-tabs';nav.setAttribute('aria-label','Finance workspace sections');nav.setAttribute('role','tablist');
     const panels=document.createElement('div');panels.id='finance-workspace-panels';const root=document.createElement('section');root.id='finance-workspace-container';root.className='finance-workspace-container';const panelMap={};
     tabs.forEach(([key,label],index)=>{
@@ -59,7 +59,7 @@
     function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;copy.append(h);if(description){const p=document.createElement('p');p.textContent=description;copy.append(p)}el.append(copy);return el;}
     const overview=panelMap.overview;overview.append(intro('Financial health at a glance',''));
     const quick=document.createElement('div');quick.className='finance-quick-actions';quick.setAttribute('aria-label','Quick actions');
-    [['＋','New invoice','invoices'],['↥','Review documents','documents'],['⇄','Add transaction','invoices'],['▤','Match bank','banking']].forEach(([symbol,label,target])=>{
+    [['＋','New invoice','invoices'],['↥','Review documents','documents'],['⇄','Add transaction','transactions'],['▤','Match bank','banking']].forEach(([symbol,label,target])=>{
       const button=document.createElement('button');button.type='button';const icon=document.createElement('span');icon.textContent=symbol;const text=document.createElement('span');text.style.color='inherit';text.textContent=label;button.append(icon,text);button.addEventListener('click',()=>selectTab(target));quick.append(button);
     });
     overview.append(quick);
@@ -129,26 +129,60 @@
       if(all)all.click();
       const filter=byId('finance-transaction-type-filter');
       if(filter)filter.value='all';
-      selectTab('invoices',{keepScroll:true});
+      selectTab('transactions',{keepScroll:true});
       window.setTimeout(()=>{
         const history=byId('transaction-tab-content');
         if(history)history.scrollIntoView({behavior:'smooth',block:'start'});
-      },80);
+      },100);
     });
     syncRecentTransactions();
     const txSource=byId('transaction-tab-content');
     if(txSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncRecentTransactions).observe(txSource,{childList:true,subtree:true});
     if(chartGrid&&chartGrid!==chartCard&&chartGrid.children.length===0)chartGrid.remove();
-    panelMap.invoices.append(intro('Invoices & transactions','Create, record and review the financial activity that updates your accounts.'),transactions);
+    const entryForm=byId('transaction-form'),txStatus=byId('tx-status'),txType=byId('tx-type');
+    const txTypeLabel=txType?.closest('label');
+    const originalTxOptions=txType?Array.from(txType.options).map(option=>option.cloneNode(true)):[];
+    const entryCard=document.createElement('section');entryCard.className='card finance-entry-card';
+    const entryHeading=document.createElement('h2');entryHeading.textContent='Create an invoice or supplier bill';
+    const entryDescription=document.createElement('p');entryDescription.className='sub';
+    entryCard.append(entryHeading,entryDescription);
+    if(entryForm)entryCard.append(entryForm);
+    if(txStatus)entryCard.append(txStatus);
+    const historyCard=document.createElement('section');historyCard.className='card finance-history-card';
+    historyCard.append(intro('Complete transaction history','Review every recorded payment, receipt, tax entry, funding movement, asset transaction and adjustment.'));
     const registerFilter=document.createElement('div');registerFilter.className='finance-register-filter';
     const filterLabel=document.createElement('label');filterLabel.textContent='Transaction type';filterLabel.htmlFor='finance-transaction-type-filter';
     const filterSelect=document.createElement('select');filterSelect.id='finance-transaction-type-filter';
     [['all','All transaction types'],['received','Money received'],['paid','Money paid'],['tax','Taxes & compliance'],['capital','Loans & capital'],['assets','Assets & investments'],['transfers','Transfers & adjustments']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;filterSelect.append(option)});
     registerFilter.append(filterLabel,filterSelect);
-    const txContent=byId('transaction-tab-content');
-    if(txContent)transactions.insertBefore(registerFilter,txContent);
+    const txShowAll=byId('tx-show-all'),txCategoryTabs=byId('transaction-tabs'),txContent=byId('transaction-tab-content');
+    historyCard.append(registerFilter);
+    if(txShowAll)historyCard.append(txShowAll);
+    if(txCategoryTabs)historyCard.append(txCategoryTabs);
+    if(txContent)historyCard.append(txContent);
+    transactions.remove();
+    panelMap.invoices.append(intro('Invoicing','Create customer sales invoices and record supplier bills. Payments and other financial movements are kept in Transactions.'));
+    panelMap.transactions.append(intro('Transactions','Record and review payments, receipts, taxes, funding, assets, transfers and adjustments.'));
+    function setEntryMode(key){
+      if(!entryForm||!txType)return;
+      const invoiceMode=key==='invoices';
+      const invoiceValues=new Set(['sales','purchase']);
+      const allowed=originalTxOptions.filter(option=>invoiceMode?invoiceValues.has(option.value):!invoiceValues.has(option.value));
+      txType.replaceChildren(...allowed.map(option=>option.cloneNode(true)));
+      txType.value=invoiceMode?'sales':'received';
+      if(txTypeLabel&&txTypeLabel.firstChild)txTypeLabel.firstChild.textContent=invoiceMode?'Invoice / bill type':'Transaction type';
+      entryHeading.textContent=invoiceMode?'Create an invoice or supplier bill':'Record a financial transaction';
+      entryDescription.textContent=invoiceMode
+        ?'Add a customer sales invoice or supplier bill. Payment receipts and other cash movements belong in the separate Transactions page.'
+        :'Record a verified payment, receipt, tax entry, funding movement, asset transaction, transfer or adjustment. Invoices and supplier bills are managed separately.';
+      const submit=entryForm.querySelector('button[type="submit"]');
+      if(submit)submit.textContent=invoiceMode?'Save invoice / bill':'Record transaction';
+      if(invoiceMode)panelMap.invoices.append(entryCard);
+      else panelMap.transactions.insertBefore(entryCard,historyCard);
+      txType.dispatchEvent(new Event('change',{bubbles:true}));
+    }
     filterSelect.addEventListener('change',()=>{
-      const target=filterSelect.value==='all'?byId('tx-show-all'):transactions.querySelector('[data-tx-tab="'+filterSelect.value+'"]');
+      const target=filterSelect.value==='all'?txShowAll:historyCard.querySelector('[data-tx-tab="'+filterSelect.value+'"]');
       if(target)target.click();
     });
     panelMap.documents.append(intro('Document intelligence','Upload and read source documents, then verify extracted details before using them.'),documents);
@@ -161,6 +195,7 @@
     function selectTab(key,options){
       if(!panelMap[key])return;
       tabs.forEach(([tabKey])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panelMap[tabKey].hidden=!active;});
+      if(key==='invoices'||key==='transactions')setEntryMode(key);
       if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
     }
