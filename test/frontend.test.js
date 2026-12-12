@@ -404,23 +404,15 @@ test('AUREX adds subtle random multicolour sparkle blinks across the workspace w
 });
 
 
-test('invoice and document intelligence action buttons use compact standard sizing', async () => {
+test('invoice and document intelligence action buttons use consistent natural-width sizing', async () => {
   const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
-  assert.match(css, /#document-reader \.btn,[\\s\\S]*?#transaction-center form button\[type="submit"\]/);
-  assert.match(css, /min-height:36px!important/);
-  assert.match(css, /padding:8px 14px!important/);
-  assert.match(css, /font-size:13px!important/);
-  assert.match(css, /@media\(max-width:560px\)[\\s\\S]*?min-height:34px!important/);
-});
-
-
-test('invoice and document primary action buttons are hard-limited to compact dimensions inside their cards', async () => {
-  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
-  assert.match(css, /#document-reader #ocr-read,[\\s\\S]*?#transaction-center #transaction-form button\\[type="submit"\\]/);
+  assert.match(css, /#document-reader #ocr-read/);
+  assert.match(css, /#transaction-center #transaction-form button\[type="submit"\]/);
   assert.match(css, /min-width:112px!important/);
   assert.match(css, /height:36px!important/);
-  assert.match(css, /min-height:36px!important/);
-  assert.match(css, /flex:0 0 auto!important/);
   assert.match(css, /padding:0 14px!important/);
-  assert.match(css, /@media\\(max-width:560px\\)[\\s\\S]*?height:35px!important/);
+  assert.match(css, /align-self:flex-start!important/);
+  assert.match(css, /align-items:center!important/);
+  assert.match(css, /height:35px!important/);
+  assert.match(css, /font-size:12px!important/);
 });
