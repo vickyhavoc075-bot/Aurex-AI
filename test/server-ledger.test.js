@@ -278,3 +278,10 @@ test('audit history endpoint returns traceable company ledger events', async () 
   assert.ok(data.events.some(event=>event.event_type==='customer_advance_applied'));
   assert.ok(data.events.every(event=>event.details&&typeof event.details==='object'));
 });
+
+
+test('server fixed-asset depreciation converts minor units using ISO currency precision',()=>{
+  const source=fs.readFileSync(new URL('../server.js',import.meta.url),'utf8');
+  assert.ok(source.includes("new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits"));
+  assert.ok(!source.includes("new Map([['BHD',3],['IQD',3],['JOD',3],['KWD',3]"));
+});
