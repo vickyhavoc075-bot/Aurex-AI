@@ -12,7 +12,7 @@
     const receivables=byId('recv')?.closest('.grid'),activity=byId('log')?.closest('section.card'),ai=byId('aurex-ai');
     if(!header||!kpis||!chartCard||!transactions||!documents||!ledger)return;
     const style=document.createElement('style');style.id='aurex-finance-workspace-layout';
-    style.textContent=\`
+    style.textContent=`
       #finance-workspace-container{display:block;border:0;padding:0;margin:0;background:transparent;min-width:0}\n      #finance-workspace-tabs{position:sticky;top:0;z-index:30;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);scrollbar-width:thin}
       #finance-workspace-tabs button{flex:0 0 auto;border:1px solid transparent;border-radius:9px;padding:9px 13px;background:transparent;color:var(--mute);font:600 13px/1.2 inherit;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .2s ease,color .2s ease,border-color .2s ease}
       #finance-workspace-tabs button:hover{background:color-mix(in srgb,var(--accent) 7%,var(--surface));color:var(--ink)}
@@ -28,7 +28,7 @@
       .finance-view-panel .chart-card{margin-bottom:14px}.finance-view-panel #document-reader,.finance-view-panel #transaction-center,.finance-view-panel #ledger-panel{margin-top:0}
       @media(max-width:560px){#finance-workspace-tabs{margin-left:-10px;margin-right:-10px;padding:9px 10px}.finance-view-intro h2{font-size:18px}.finance-quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.finance-quick-actions button{justify-content:flex-start;min-height:42px;padding:9px}}
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
-    \`;
+    `;
     document.head.append(style);
     const tabs=[['overview','Overview'],['invoices','Invoices & transactions'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
     const nav=document.createElement('nav');nav.id='finance-workspace-tabs';nav.setAttribute('aria-label','Finance workspace sections');nav.setAttribute('role','tablist');
