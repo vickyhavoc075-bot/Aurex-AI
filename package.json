@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --check public/aurex-workspace.js && node --check server.js && node --check finance-engine.js && node --check ledger-engine.js && node --check fixed-asset-engine.js && node --check autonomy-engine.js && node --check document-worker.js && node --check office-reader.js && node --check fx-engine.js && node --test"
+    "test": "node --check public/aurex-workspace.js && node --check server.js && node --check finance-engine.js && node --check ledger-engine.js && node --check fixed-asset-engine.js && node --check autonomy-engine.js && node --check document-worker.js && node --check office-reader.js && node --check fx-engine.js && node --check preview-security.js && node --test"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
