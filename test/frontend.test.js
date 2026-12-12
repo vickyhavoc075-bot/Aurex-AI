@@ -439,5 +439,5 @@ test('invoice and document intelligence action buttons use consistent natural-wi
 
 
 test('user-controlled activity log text is HTML-escaped before rendering',()=>{
-  assert.match(html,/S\\.log\\.map\\(function\\(l\\)\\{return'<li>'\\+escHTML\\(l\\)\\+'<\\/li>'\\}/);
+  assert.ok(html.includes("S.log.map(function(l){return'<li>'+escHTML(l)+'</li>'}"));
 });
