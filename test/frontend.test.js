@@ -236,3 +236,18 @@ test('fresh page entry and finance selection both begin at the top of the worksp
   assert.ok(workspaceJs.includes("window.scrollTo({top:0,left:0,behavior:'auto'})"));
   assert.ok(html.includes("||'light'}catch(e){return'light'}"));
 });
+
+
+test('page scrolling avoids expensive fixed backgrounds and backdrop filters', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(workspaceCss, /background-attachment:scroll!important/);
+  assert.match(workspaceCss, /backdrop-filter:none!important/);
+  assert.match(workspaceCss, /-webkit-overflow-scrolling:touch/);
+  assert.match(workspaceCss, /main\{transform:none!important;will-change:auto!important\}/);
+});
+
+test('background monitoring UI does not poll and repaint every five seconds', () => {
+  assert.match(html, /setInterval\(refreshAutonomy,30000\)/);
+  assert.match(html, /setInterval\(function\(\)\{if\(activeCompany&&activeCompanyTab==='documents'&&!panel\.hidden\)loadCompanyDocuments\(\)\},30000\)/);
+  assert.doesNotMatch(html, /setInterval\(refreshAutonomy,5000\)/);
+});
