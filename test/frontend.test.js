@@ -301,3 +301,14 @@ test('closing the login department selector returns to login instead of opening 
   assert.match(workspaceJs, /departmentOpenedFromLogin=false;\s*lastFocus=null/);
   assert.doesNotThrow(() => new Function(workspaceJs));
 });
+
+
+test('AUREX cards, KPI tiles, tabs and graph panels have stronger colourful borders', async () => {
+  const workspaceCss = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(workspaceCss, /--aurex-border-strong:#c7d9ce/);
+  assert.match(workspaceCss, /\.card,\.chart-card,\.app-header,\.kpi,\.company-stat/);
+  assert.match(workspaceCss, /border:1\.5px solid var\(--aurex-border-strong\)!important/);
+  assert.match(workspaceCss, /\.company-tabs button:nth-child\(4n\+3\)/);
+  assert.match(workspaceCss, /\.chart-card,#chart/);
+  assert.match(workspaceCss, /:root\[data-theme="dark"\] \.company-tabs button\.active/);
+});
