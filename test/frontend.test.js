@@ -446,14 +446,14 @@ test('user-controlled activity log text is HTML-escaped before rendering',()=>{
 test('transaction settlement checks run before posting and cannot reject after a successful ledger post',async()=>{
  const source=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
  const start=source.indexOf('function recordTransaction');
- const end=source.indexOf('\\nfunction render(){',start);
+ const end=source.indexOf('\nfunction render(){',start);
  const handler=source.slice(start,end);
  const request=handler.indexOf("fetch('/api/ledger/post-transaction'");
  assert.ok(request>0);
  assert.ok(handler.indexOf('var preReceivableMatches')<request);
  assert.ok(handler.indexOf('var prePayableMatches')<request);
  assert.ok(handler.indexOf('var localCashRequired')<request);
- assert.doesNotMatch(handler.slice(request),/if\\(S\\.cash</);
- assert.doesNotMatch(handler.slice(request),/receivableMatches\\.length|payableMatches\\.length/);
+ assert.doesNotMatch(handler.slice(request),/if\(S\.cash</);
+ assert.doesNotMatch(handler.slice(request),/receivableMatches\.length|payableMatches\.length/);
  assert.match(handler,/supplier-advance.*amount:0/);
 });
