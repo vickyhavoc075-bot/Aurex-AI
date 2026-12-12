@@ -372,3 +372,12 @@ test('AUREX navigation hamburger stays aligned in the header and drawer shows on
   assert.doesNotMatch(js, /menuTrigger\.innerHTML='<span aria-hidden="true">×<\/span>'/);
   assert.doesNotThrow(() => new Function(js));
 });
+
+
+test('AUREX light background has gentle flowing motion with dark-mode and reduced-motion safeguards', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes aurex-background-flow/);
+  assert.match(css, /animation:aurex-background-flow 34s ease-in-out infinite alternate/);
+  assert.match(css, /:root\[data-theme="dark"\] body::before\{[\s\S]*?animation:none!important/);
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)[\s\S]*?body::before\{animation:none!important/);
+});
