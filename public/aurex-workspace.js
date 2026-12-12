@@ -243,12 +243,30 @@
     body.demo-locked .aurex-menu-trigger,body.demo-locked .aurex-drawer-backdrop{display:none!important}
     @media(max-width:560px){.aurex-menu-trigger{top:12px;left:12px;width:40px;height:40px;border-radius:11px}main{width:calc(100% - 20px)!important;padding:12px 10px calc(34px + env(safe-area-inset-bottom))!important}.app-header{padding:12px 10px 12px 58px!important}.app-sidebar{width:min(310px,88vw)!important;padding:19px 15px 18px!important}}
     @media(prefers-reduced-motion:reduce){.app-sidebar,.aurex-drawer-backdrop,.aurex-menu-trigger,.aurex-drawer-close{transition:none!important}}
-    /* Reserve a real gap between the screen edge, menu control and first header tab. */
-    .aurex-menu-trigger{top:28px!important;left:20px!important;width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;padding:0!important;box-sizing:border-box!important}
-    .app-header{padding-left:72px!important}
+    /* Compact, evenly-spaced menu control with a clear gap before the header content. */
+    .aurex-menu-trigger{top:30px!important;left:12px!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;padding:0!important;box-sizing:border-box!important;border-radius:9px!important;font-size:18px!important}
+    .app-header{padding-left:58px!important;overflow:visible!important}
+    .header-actions{position:relative!important;z-index:70!important}
+    .account-menu{position:relative!important;z-index:72!important}
+    .account-menu>summary{cursor:pointer;outline-offset:3px}
+    .account-trigger{min-height:44px!important;gap:10px!important;padding:6px 11px!important;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:0 3px 12px rgba(15,45,30,.06)!important}
+    .account-avatar{flex:0 0 30px!important;width:30px!important;height:30px!important}
+    .account-dropdown{right:0!important;top:calc(100% + 10px)!important;width:min(320px,calc(100vw - 24px))!important;max-height:min(72vh,560px)!important;overflow-y:auto!important;overscroll-behavior:contain!important;padding:12px!important;border:1px solid var(--line)!important;border-radius:16px!important;background:var(--surface)!important;box-shadow:0 20px 54px rgba(12,35,23,.22)!important;z-index:80!important}
+    .account-dropdown-head{gap:5px!important;padding:10px 10px 14px!important;margin-bottom:7px!important;border-bottom:1px solid var(--line)!important}
+    .account-dropdown-head b{font-size:15px!important;font-weight:750!important;color:var(--ink)!important}
+    .account-dropdown-head span{font-size:11px!important;line-height:1.45!important}
+    .account-menu-item{min-height:54px!important;gap:12px!important;padding:10px!important;border-radius:10px!important;white-space:normal!important}
+    .account-menu-item>span:first-child{display:grid!important;place-items:center!important;flex:0 0 34px!important;width:34px!important;height:34px!important;border:1px solid var(--line)!important;border-radius:10px!important;background:var(--bg)!important;color:var(--accent)!important;font-size:17px!important}
+    .account-menu-item>span:last-child{min-width:0!important;gap:3px!important}
+    .account-menu-item b{font-size:13px!important;line-height:1.3!important;color:var(--ink)!important}
+    .account-menu-item small{font-size:11px!important;line-height:1.4!important;white-space:normal!important}
+    .account-menu-item:hover,.account-menu-item:focus-visible{background:color-mix(in srgb,var(--accent) 8%,var(--surface))!important;outline:none}
+    .account-menu-item:disabled{opacity:.55!important;cursor:not-allowed!important}
+    .account-menu-note{margin-top:8px!important;padding:10px!important;border:1px solid var(--line)!important;border-radius:10px!important;background:var(--bg)!important;font-size:11px!important;line-height:1.5!important}
     @media(max-width:560px){
-      .aurex-menu-trigger{top:12px!important;left:12px!important;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important}
-      .app-header{padding:12px 10px 12px 58px!important}
+      .aurex-menu-trigger{top:12px!important;left:10px!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important}
+      .app-header{padding:12px 10px 12px 54px!important}
+      .account-dropdown{right:0!important;width:min(320px,calc(100vw - 24px))!important;max-height:68vh!important}
     }
   `;
   document.head.append(drawerStyle);
