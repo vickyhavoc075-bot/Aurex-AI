@@ -72,7 +72,8 @@ test('cleanSnapshot rejects zero-value open balances', () => {
 });
 
 test('cleanSnapshot rejects invalid currency and negative buffer', () => {
-  assert.throws(() => cleanSnapshot({ ...baseSnapshot, currency: 'RUPEES' }), /three-letter ISO/i);
+  assert.throws(() => cleanSnapshot({ ...baseSnapshot, currency: 'RUPEES' }), /ISO/i);
+  assert.throws(() => cleanSnapshot({ ...baseSnapshot, currency: 'ZZZ' }), /ISO/i);
   assert.throws(() => cleanSnapshot({ ...baseSnapshot, minimumCashBuffer: -1 }), /cannot be negative/i);
 });
 
@@ -142,4 +143,10 @@ test('cleanSnapshot rejects unsupported forecast horizons and malformed recurrin
   assert.throws(()=>cleanSnapshot({...baseSnapshot,forecastDays:0}),/1 to 365/i);
   assert.throws(()=>cleanSnapshot({...baseSnapshot,assumptions:{recurringFlows:[{direction:'inflow',amount:100,startDate:'2026-12-01',intervalDays:10}]}}),/interval/i);
   assert.throws(()=>cleanSnapshot({...baseSnapshot,assumptions:{recurringFlows:[{direction:'unknown',amount:100,startDate:'2026-12-01',intervalDays:7}]}}),/direction/i);
+});
+
+
+test('forecast uses zero-decimal ISO currencies without inventing fractional units',()=>{
+  const result=calculateSnapshot(cleanSnapshot({...baseSnapshot,currency:'XAF',cashToday:1000,forecastDays:2,assumptions:{dailyOperatingInflow:1}}));
+  assert.equal(result.forecastEndCash,1002);
 });
