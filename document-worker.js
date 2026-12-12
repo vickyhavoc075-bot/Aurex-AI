@@ -36,6 +36,9 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={
   const tick=async()=>{
     if(busy||stopped)return;
     const claim=db.transaction(()=>{
+      // A process crash can leave a job in processing forever. Extraction calls have a 45-second timeout,
+      // so a ten-minute lease is safely stale and can be returned to the queue.
+      db.prepare("UPDATE company_documents SET extraction_status='queued',updated_at=CURRENT_TIMESTAMP WHERE extraction_status='processing' AND updated_at < datetime('now','-10 minutes')").run();
       const candidate=db.prepare("SELECT id FROM company_documents WHERE extraction_status='queued' ORDER BY created_at LIMIT 1").get();
       if(!candidate)return null;
       const changed=db.prepare("UPDATE company_documents SET extraction_status='processing',updated_at=CURRENT_TIMESTAMP WHERE id=? AND extraction_status='queued'").run(candidate.id);
@@ -48,8 +51,6 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={
       if(!openai) throw new Error('Document reading is not configured. Set OPENAI_API_KEY on the server.');
       const extracted=await extract(openai,job.file_name,job.mime_type,job.file_data);
       const status=extracted.confidence==='low'||extracted.needs_review.length?'needs_review':'ready_for_review';
-      db.prepare('UPDATE company_documents SET extraction_status=?,extraction_json=?,extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?')
-        .run(status,JSON.stringify(extracted),job.id);
       if(extracted.document_type==='bank_statement'&&Array.isArray(extracted.bank_transactions)){
         const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(job.company_id);
         const requestedCurrency=String(extracted.currency||company?.base_currency||'INR').toUpperCase();
@@ -64,14 +65,18 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={
         const savedImport=db.prepare('SELECT id FROM bank_statement_imports WHERE document_id=?').get(job.id);
         const insert=db.prepare(`INSERT OR IGNORE INTO bank_statement_import_lines(id,import_id,company_id,line_date,description,amount_minor,direction,balance_minor,reference)
           VALUES(?,?,?,?,?,?,?,?,?)`);
-        for(const line of extracted.bank_transactions.slice(0,5000)){
+        for(const [lineIndex,line] of extracted.bank_transactions.slice(0,5000).entries()){
           const amount=Number(line.amount),direction=line.direction==='credit'?'credit':line.direction==='debit'?'debit':null;
           if(!direction||!Number.isFinite(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(String(line.date||'')))continue;
           let amountMinor;try{amountMinor=toMinorUnits(amount,currency)}catch{continue}
           let balanceMinor=null;if(line.balance!=null&&Number.isFinite(Number(line.balance))){try{balanceMinor=toMinorUnits(Number(line.balance),currency)}catch{}}
-          insert.run(crypto.randomUUID(),savedImport.id,job.company_id,String(line.date),String(line.description||'Statement transaction').slice(0,240),amountMinor,direction,balanceMinor,String(line.reference||'').slice(0,120));
+          insert.run(crypto.createHash('sha256').update(job.id+':'+lineIndex).digest('hex'),savedImport.id,job.company_id,String(line.date),String(line.description||'Statement transaction').slice(0,240),amountMinor,direction,balanceMinor,String(line.reference||'').slice(0,120));
         }
       }
+      // Mark the document complete only after all bank-statement review rows have been persisted.
+      // Stable line IDs make a retried extraction safe if the process stops midway through this write.
+      db.prepare('UPDATE company_documents SET extraction_status=?,extraction_json=?,extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        .run(status,JSON.stringify(extracted),job.id);
     } catch(error) {
       db.prepare("UPDATE company_documents SET extraction_status='failed',extraction_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
         .run(String(error?.message||error).slice(0,500),job.id);
