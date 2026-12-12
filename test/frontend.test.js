@@ -326,3 +326,17 @@ test('AUREX signature visual system includes premium emerald hero, layered panel
   assert.match(css, /@media\(max-width:560px\)/);
   assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
 });
+
+
+test('AUREX colour pass styles all workspace tabs, table rows, chart plot surfaces and dark mode', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /Colour-rich workspace pass/);
+  assert.match(css, /\.company-tabs button:nth-child\(6n\+3\)/);
+  assert.match(css, /\[role="tablist"\] button\[aria-selected="true"\]/);
+  assert.match(css, /table tbody tr:nth-child\(even\) td/);
+  assert.match(css, /table tbody tr:hover td/);
+  assert.match(css, /#chart svg text/);
+  assert.match(css, /:root\[data-theme="dark"\] table tbody tr:nth-child\(even\) td/);
+  assert.match(css, /:root\[data-theme="dark"\] #chart svg text/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+});
