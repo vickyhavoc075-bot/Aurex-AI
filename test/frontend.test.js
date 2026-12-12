@@ -172,7 +172,7 @@ test('AUREX redesigned workspace assets and nine-department selector are wired',
   assert.match(html, /id="department-overlay"/);
   assert.equal((html.match(/class="department-tile/g) || []).length, 9);
   assert.match(html, /data-view="intelligence"/);
-  assert.match(html, /data-view="approvals"/);
+  assert.match(html, /data-view="activity"/);
   assert.ok(workspaceCss.includes('--accent:#0f766e'));
   assert.ok(workspaceCss.includes('--bg:#ffffff'));
   assert.match(workspaceJs, /requestAnimationFrame/);
