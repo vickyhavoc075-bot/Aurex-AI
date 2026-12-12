@@ -74,7 +74,7 @@
     if(target==='departments'){
       lastFocus=document.activeElement;
       department.classList.add('open');
-      byId('select-finance')?.focus();
+      department.querySelector('[data-department]')?.focus();
       return;
     }
     if(target==='command'){openCommand();return;}
@@ -114,17 +114,38 @@
   byId('sidebar-settings')?.addEventListener('click',()=>navigate('settings'));
   byId('department-close')?.addEventListener('click',closeDepartment);
   byId('command-close')?.addEventListener('click',closeCommand);
-  byId('select-finance')?.addEventListener('click',()=>{
-    department.classList.remove('open');
-    departmentOpenedFromLogin=false;
-    lastFocus=null;
-    navigate('finance');
-  });
+  const departmentProfiles={
+    sales:{name:'Sales & Revenue',summary:'Turn pipeline activity, customer demand and commercial performance into a shared revenue picture.',features:[['01','Pipeline intelligence','Opportunity stages, velocity and forecast confidence'],['02','Revenue performance','Bookings, recurring revenue and target progress'],['03','Growth signals','Conversion, retention and emerging revenue risk']]},
+    inventory:{name:'Inventory',summary:'Connect stock movement, demand and working capital to understand what the business has, needs and risks holding.',features:[['01','Stock health','Availability, ageing and movement visibility'],['02','Demand signals','Replenishment needs and demand patterns'],['03','Working capital','Slow-moving stock and inventory exposure']]},
+    workforce:{name:'Workforce',summary:'Bring people capacity, workforce planning and employee operations into the wider business context.',features:[['01','People operations','Employee lifecycle and workforce records'],['02','Capacity planning','Attendance, leave and team availability'],['03','Workforce signals','Performance cycles and people risks']]},
+    procurement:{name:'Procurement',summary:'Understand supplier performance, purchasing commitments and cost exposure as connected business signals.',features:[['01','Supplier intelligence','Supplier records and performance signals'],['02','Purchase control','Requests, orders and approval pathways'],['03','Cost visibility','Price variance and supplier exposure']]},
+    customer:{name:'Customer',summary:'Connect customer experience, service activity and retention signals to the revenue and operations picture.',features:[['01','Customer health','Account context and relationship signals'],['02','Service intelligence','Cases, response and resolution patterns'],['03','Retention signals','Renewal risk and customer sentiment']]},
+    operations:{name:'Operations',summary:'See how work moves through the business, where delivery slows and which processes need attention.',features:[['01','Execution visibility','Operational activity and throughput'],['02','Process intelligence','Bottlenecks, delays and hand-off signals'],['03','Delivery performance','Service levels and operational reliability']]},
+    risk:{name:'Risk & Compliance',summary:'Bring obligations, internal controls and emerging business exposure into an explainable review environment.',features:[['01','Control posture','Control ownership and evidence status'],['02','Obligation calendar','Upcoming reviews and compliance milestones'],['03','Risk signals','Exceptions, exposure and review priorities']]},
+    strategy:{name:'Projects & Strategy',summary:'Connect strategic priorities to initiatives, ownership and measurable business outcomes.',features:[['01','Strategic priorities','Company goals and key outcomes'],['02','Initiative health','Milestones, dependencies and ownership'],['03','Outcome tracking','Progress, impact and decision history']]}
+  };
+  function openDepartmentWorkspace(key){
+    const profile=departmentProfiles[key];if(!profile)return;
+    document.querySelector('.department-workspace-preview')?.remove();
+    const view=document.createElement('section');view.className='department-workspace-preview';view.setAttribute('role','dialog');view.setAttribute('aria-modal','true');view.setAttribute('aria-labelledby','department-preview-title');
+    view.innerHTML='<div class="department-preview-top"><div class="department-preview-brand">AUREX<small>BEYOND NUMBERS. INTO INTELLIGENCE.</small></div><button class="department-preview-back" type="button">← ALL DEPARTMENTS</button></div><div class="department-preview-content"><div class="department-preview-kicker">DEPARTMENT WORKSPACE / FOUNDATION PREVIEW</div><h1 id="department-preview-title"></h1><p class="department-preview-summary"></p><div class="department-preview-grid"></div><div class="department-preview-note">This is a workspace foundation preview, not a live operational module. Department-specific data connections, workflows, permissions and actions are not yet implemented. No operational data or business results are being represented here.</div></div>';
+    view.querySelector('#department-preview-title').textContent=profile.name;
+    view.querySelector('.department-preview-summary').textContent=profile.summary;
+    const grid=view.querySelector('.department-preview-grid');
+    profile.features.forEach(item=>{const card=document.createElement('article');card.className='department-preview-card';const number=document.createElement('small');number.textContent=item[0]+' / WORKSPACE LAYER';const heading=document.createElement('b');heading.textContent=item[1];const detail=document.createElement('span');detail.textContent=item[2];card.append(number,heading,detail);grid.append(card);});
+    view.querySelector('.department-preview-back').addEventListener('click',()=>{view.remove();department.classList.add('open');department.querySelector('[data-department="'+key+'"]')?.focus();});
+    document.body.append(view);view.querySelector('.department-preview-back').focus();
+  }
+  department.querySelectorAll('[data-department]').forEach(button=>button.addEventListener('click',()=>{
+    const key=button.dataset.department;department.classList.remove('open');
+    if(key==='finance'){departmentOpenedFromLogin=false;lastFocus=null;navigate('finance');return;}
+    openDepartmentWorkspace(key);
+  }));
   byId('demo-continue')?.addEventListener('click',()=>{
     departmentOpenedFromLogin=true;
     lastFocus=document.activeElement;
     department.classList.add('open');
-    byId('select-finance')?.focus();
+    department.querySelector('[data-department]')?.focus();
   });
   try{
     if(sessionStorage.getItem('aurex-demo-employee-entry')==='1'&&!document.body.classList.contains('demo-locked')){

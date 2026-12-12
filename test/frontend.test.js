@@ -471,3 +471,19 @@ test('transaction form prevents duplicate submits while a ledger post is pending
  assert.ok(handler.includes('window.aurexTransactionSubmissionInProgress=false'));
  assert.ok(handler.includes('submitButton.disabled=false'));
 });
+
+test('department entry exposes all nine selectable workspaces', () => {
+  const start = html.indexOf('<section class="department-overlay"');
+  const end = html.indexOf('</section>', start);
+  const selector = html.slice(start, end);
+  const ids = [...selector.matchAll(/data-department="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(ids.length, 9);
+  assert.equal(new Set(ids).size, 9);
+  assert.doesNotMatch(selector, /\\sdisabled(?:\\s|>)/);
+  assert.match(selector, /NINE INTELLIGENCE LAYERS/);
+});
+test('non-finance department previews disclose foundation-only status', async () => {
+  const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  assert.match(workspace, /openDepartmentWorkspace/);
+  assert.match(workspace, /not a live operational module/);
+});

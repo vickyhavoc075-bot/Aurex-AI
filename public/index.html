@@ -160,20 +160,40 @@ body.demo-locked main{display:none}
  <div class="sidebar-spacer"></div><div class="sidebar-status"><b><span style="color:#2dd4bf">●</span> Finance workspace</b>Preview environment · Demo data</div>
  <div class="sidebar-bottom"><button id="sidebar-settings"><span class="nav-icon">⚙</span><span class="nav-text">Settings</span></button></div>
 </aside>
-<section class="department-overlay" id="department-overlay" role="dialog" aria-modal="true" aria-labelledby="department-title"><div class="department-dialog">
- <div class="dialog-topline"><div style="color:#7dd3fc;font-size:10px;font-weight:800;letter-spacing:2px">AUREX WORKSPACE</div><button class="dialog-close" id="department-close" type="button" aria-label="Close department selector">×</button></div><h2 id="department-title">Choose your department</h2>
- <p style="color:#9db3ca;font-size:13px;margin:0">Select a workspace to continue. This preview currently provides Finance; the other department workspaces are planned, not yet enabled.</p>
- <div class="department-grid">
- <button class="department-tile available" id="select-finance"><span class="dept-icon">▤</span><strong>Finance</strong><small>Available in this preview</small></button>
- <button class="department-tile" disabled><span class="dept-icon">↗</span><strong>Sales & Revenue</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">▦</span><strong>Inventory</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">♙</span><strong>Workforce & HR</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">⇄</span><strong>Procurement</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">♡</span><strong>Customer</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">⌘</span><strong>Operations</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">◇</span><strong>Risk & Compliance</strong><small>Planned workspace</small></button>
- <button class="department-tile" disabled><span class="dept-icon">◎</span><strong>Projects & Strategy</strong><small>Planned workspace</small></button>
- </div></div></section>
+<section class="department-overlay" id="department-overlay" role="dialog" aria-modal="true" aria-labelledby="department-title">
+ <div class="department-dialog constellation-dialog">
+  <header class="constellation-topbar">
+   <div class="constellation-brand"><span class="constellation-mark">A</span><span><b>AUREX</b><small>BUSINESS INTELLIGENCE OPERATING SYSTEM</small></span></div>
+   <div class="constellation-top-actions"><span class="constellation-preview"><i></i> PREVIEW ENVIRONMENT · DEMO DATA</span><button class="dialog-close" id="department-close" type="button" aria-label="Close department selector">×</button></div>
+  </header>
+  <div class="constellation-hero">
+   <div class="constellation-copy">
+    <div class="constellation-kicker"><span></span> THE COMPANY, CONNECTED</div>
+    <h2 id="department-title">One business.<br><em>Nine intelligence layers.</em></h2>
+    <p>Every department creates signals. AUREX connects them into one living view of your business — so decisions are made with context, not in silos.</p>
+    <div class="constellation-proof"><span><b>09</b><small>DEPARTMENTS</small></span><span><b>01</b><small>SHARED INTELLIGENCE CORE</small></span><span><b>HUMAN</b><small>CONTROLLED ACTIONS</small></span></div>
+   </div>
+   <div class="constellation-visual" aria-hidden="true">
+    <div class="constellation-halo"></div><div class="constellation-orbit orbit-one"></div><div class="constellation-orbit orbit-two"></div><div class="constellation-orbit orbit-three"></div>
+    <div class="constellation-core"><span class="core-glyph">A</span><b>AUREX</b><small>INTELLIGENCE CORE</small></div>
+    <span class="constellation-node node-one">FIN</span><span class="constellation-node node-two">REV</span><span class="constellation-node node-three">INV</span><span class="constellation-node node-four">HR</span><span class="constellation-node node-five">SUP</span><span class="constellation-node node-six">CRM</span><span class="constellation-node node-seven">OPS</span><span class="constellation-node node-eight">RISK</span><span class="constellation-node node-nine">STR</span>
+   </div>
+  </div>
+  <div class="constellation-section-heading"><div><span>01 / SELECT YOUR DOMAIN</span><h3>Enter your workspace</h3></div><small>Choose a department to explore its workspace.</small></div>
+  <div class="department-grid">
+   <button class="department-tile" data-department="finance" id="select-finance"><span class="dept-top"><small>01 / FIN</small><span class="dept-arrow">↗</span></span><strong>Finance</strong><small class="dept-description">Cash flow, accounts & financial control</small><span class="dept-status live">FINANCE MODULE · LIVE PREVIEW</span></button>
+   <button class="department-tile" data-department="sales"><span class="dept-top"><small>02 / REV</small><span class="dept-arrow">↗</span></span><strong>Sales & Revenue</strong><small class="dept-description">Pipeline, performance & revenue growth</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="inventory"><span class="dept-top"><small>03 / INV</small><span class="dept-arrow">↗</span></span><strong>Inventory</strong><small class="dept-description">Stock health, movement & demand</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="workforce"><span class="dept-top"><small>04 / HR</small><span class="dept-arrow">↗</span></span><strong>Workforce</strong><small class="dept-description">People, capacity & team performance</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="procurement"><span class="dept-top"><small>05 / SUP</small><span class="dept-arrow">↗</span></span><strong>Procurement</strong><small class="dept-description">Suppliers, purchasing & cost control</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="customer"><span class="dept-top"><small>06 / CRM</small><span class="dept-arrow">↗</span></span><strong>Customer</strong><small class="dept-description">Customer health, service & retention</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="operations"><span class="dept-top"><small>07 / OPS</small><span class="dept-arrow">↗</span></span><strong>Operations</strong><small class="dept-description">Execution, process & delivery</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="risk"><span class="dept-top"><small>08 / RISK</small><span class="dept-arrow">↗</span></span><strong>Risk & Compliance</strong><small class="dept-description">Controls, obligations & exposure</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button class="department-tile" data-department="strategy"><span class="dept-top"><small>09 / STR</small><span class="dept-arrow">↗</span></span><strong>Projects & Strategy</strong><small class="dept-description">Priorities, initiatives & outcomes</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+  </div>
+  <footer class="constellation-footer"><span>BEYOND NUMBERS. INTO INTELLIGENCE.</span><span>PREVIEW DATA ONLY · DEPARTMENT ACCESS POLICIES REQUIRE PRODUCTION AUTHENTICATION</span></footer>
+ </div>
+</section>
 <section class="command-overlay" id="command-overlay" role="dialog" aria-modal="true" aria-label="AUREX command"><div class="command-dialog">
  <div class="command-top"><input class="command-search" id="command-search" placeholder="Search pages and actions…" autocomplete="off"><button class="dialog-close" id="command-close" type="button" aria-label="Close command search">×</button></div><div class="command-results" id="command-results"></div><div class="command-hint">Enter to open · Esc to close · Ctrl/⌘ K</div>
  </div></section>
