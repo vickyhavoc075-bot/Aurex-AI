@@ -307,6 +307,7 @@
       if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
     }
+    window.aurexSelectFinanceTab=selectTab;
     nav.addEventListener('click',event=>{const button=event.target.closest('[data-finance-tab]');if(button)selectTab(button.dataset.financeTab,{keepScroll:true});});
     nav.addEventListener('keydown',event=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;const buttons=Array.from(nav.querySelectorAll('[role=tab]'));const current=buttons.indexOf(document.activeElement);let next=current;
