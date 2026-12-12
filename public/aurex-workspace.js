@@ -91,7 +91,7 @@
     };
     const element=byId(targetIds[target]);
     const section=target==='approvals'?(element?.closest('.card')||element):element;
-    if(section)section.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+    if(section)section.scrollIntoView({behavior:'auto',block:'start'});
   }
   function closeDepartment(){
     department.classList.remove('open');
