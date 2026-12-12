@@ -221,6 +221,12 @@ test('transaction supporting-document downloads use the server document endpoint
   assert.doesNotMatch(html, /docRequest\('readonly'/);
 });
 
+test('client profile screen inserts beside the Finance workspace, not inside a moved KPI node', async () => {
+  assert.match(html, /workspace=\\$\\('finance-workspace-container'\\)/);
+  assert.match(html, /anchor&&anchor.parentElement===main\\)main.insertBefore\\(p,anchor\\);else main.append\\(p\\)/);
+  assert.doesNotMatch(html, /insertBefore\\(p,\\$\\('kpis'\\)\\)/);
+});
+
 test('company profile back action returns to the client directory exactly once', async () => {
   assert.match(html, /id="company-back" type="button">← Back to clients/);
   assert.match(html, /showClientDirectory\(\);/);
