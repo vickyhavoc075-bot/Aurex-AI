@@ -861,6 +861,7 @@ function render(){
   $('log').innerHTML=S.log.length?S.log.map(function(l){return'<li>'+escHTML(l)+'</li>'}).join(''):'<li>No actions yet. Approve an insight above to see the forecast change.</li>';renderTransactionTabs();
   $('speedv').textContent=S.speed;$('bufv').textContent=money(S.buffer);
   $('speed').value=S.speed;$('buf').value=S.buffer;flashRows(_snap);persistDemoState();
+  window.dispatchEvent(new Event('aurex:forecast-updated'));
 }
 window.aurexRenderDashboard=render;
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
