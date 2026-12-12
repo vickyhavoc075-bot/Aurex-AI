@@ -274,6 +274,8 @@
       metricNodes.documents.textContent=String(uploaded.size);
       activityList.replaceChildren();
       const activityRows=Array.isArray(saved.invoiceActivity)?saved.invoiceActivity.slice().sort((a,b)=>new Date(b.at)-new Date(a.at)).slice(0,12):[];
+      const monthActivity=Array.isArray(saved.invoiceActivity)?saved.invoiceActivity.filter(event=>event&&event.at&&localDayKey(event.at).slice(0,7)===month):[];
+      metricNodes.edited.textContent=String(monthActivity.filter(event=>event.action==='edited').length);
       if(!activityRows.length){const empty=document.createElement('div');empty.className='finance-recent-empty';empty.textContent='No invoice activity recorded yet.';activityList.append(empty)}
       activityRows.forEach(event=>{
         const row=document.createElement('div');row.className='finance-user-activity-row';
