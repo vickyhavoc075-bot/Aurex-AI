@@ -420,6 +420,7 @@ app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
   if(db.prepare("SELECT COUNT(*) AS count FROM app_users WHERE role='developer'").get().count)return res.status(409).json({error:'A platform developer account already exists.'});
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid platform email.'});
+  if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
   const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
