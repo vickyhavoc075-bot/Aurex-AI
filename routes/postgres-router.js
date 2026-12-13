@@ -462,11 +462,16 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
         const locked=(await client.query('SELECT status FROM bank_statement_imports WHERE id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows[0];
         if(!locked||locked.status==='reconciled')throw new Error('This statement was reconciled by another request. Refresh and retry.');
+        const latestBook=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
+        const latestPeriod=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
+        const latestOutstanding=Number(latestPeriod?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
+        const latestBookClosing=Number(latestBook?.balance_minor||0);
+        if(closingMinor+latestOutstanding-latestBookClosing!==0)throw new Error('The ledger changed while reconciliation was being prepared. Refresh and reconcile the current statement balance again.');
         const latest=(await client.query('SELECT id,status,matched_journal_id FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows;
         if(latest.length!==matched.length||latest.some(line=>line.status!=='matched'||!line.matched_journal_id))throw new Error('Statement lines changed during review. Refresh and retry.');
         for(const match of matched)if((await client.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[companyId,match.journalId])).rowCount)throw new Error('A ledger entry has already been reconciled.');
         await client.query(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at)
-          VALUES($1,$2,$3,$4,$5,$6,$7,0,'reconciled',now())`,[id,companyId,accountCode,statementStart,statementEnd,closingMinor,bookClosing]);
+          VALUES($1,$2,$3,$4,$5,$6,$7,0,'reconciled',now())`,[id,companyId,accountCode,statementStart,statementEnd,closingMinor,latestBookClosing]);
         for(const match of matched)await client.query('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES($1,$2,$3,$4)',[id,companyId,match.journalId,match.amountMinor]);
         await client.query("UPDATE bank_statement_imports SET statement_start=$1,statement_end=$2,closing_balance=$3,status='reconciled',updated_at=now() WHERE id=$4 AND company_id=$5",[statementStart,statementEnd,closingBalance,item.id,companyId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[companyId,req.user.id,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length})]);
