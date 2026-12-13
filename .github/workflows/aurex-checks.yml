@@ -1,9 +1,9 @@
 name: AUREX checks
 on:
   push:
-    branches: [aurex-upgrade]
+    branches: [aurex-upgrade, aurex-finance-completion, aurex-postgres-migration]
   pull_request:
-    branches: [aurex-upgrade]
+    branches: [aurex-upgrade, aurex-finance-completion, aurex-postgres-migration]
 jobs:
   finance-engine-tests:
     runs-on: ubuntu-latest
@@ -27,5 +27,9 @@ jobs:
       - run: npm install
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium webkit
+      - name: Map a dedicated local HTTP hostname for WebKit
+        run: echo '127.0.0.1 aurex.test' | sudo tee -a /etc/hosts
       - name: Test laptop, iPhone Safari and Android Chrome layouts
+        env:
+          AUREX_BROWSER_SMOKE_HOST: aurex.test
         run: node scripts/browser-smoke.mjs
