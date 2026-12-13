@@ -84,6 +84,35 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
     WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020')
     GROUP BY substr(e.entry_date,1,7) ORDER BY month`).all(companyId,from,to);
 
+  // Management cash-flow classification uses the transaction's recorded source type.
+  // Unknown source types remain explicitly unclassified rather than being guessed.
+  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt']);
+  const investingTypes=new Set(['fixed_asset_purchase','fixed_asset_disposal','investment_purchase']);
+  const financingTypes=new Set(['investor_funding','owner_contribution','loan_received','loan_repayment']);
+  const cashFlowEntries=db.prepare(`SELECT e.id,e.entry_date,e.source_type,e.source_id,e.description,
+      SUM(l.debit_minor-l.credit_minor) AS net_minor
+    FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+    WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020')
+    GROUP BY e.id,e.entry_date,e.source_type,e.source_id,e.description
+    ORDER BY e.entry_date,e.created_at,e.id`).all(companyId,from,to).map(row=>({
+      ...row,
+      classification:operatingTypes.has(row.source_type)?'operating':
+        investingTypes.has(row.source_type)?'investing':
+        financingTypes.has(row.source_type)?'financing':
+        row.source_type==='cash_transfer'?'internal_transfer':'unclassified'
+    }));
+  const sumCashFlow=classification=>cashFlowEntries.filter(row=>row.classification===classification).reduce((sum,row)=>sum+Number(row.net_minor||0),0);
+  const cashFlowStatement={
+    basis:'Management classification from posted journal source types; unclassified entries are shown separately.',
+    netOperatingMinor:sumCashFlow('operating'),
+    netInvestingMinor:sumCashFlow('investing'),
+    netFinancingMinor:sumCashFlow('financing'),
+    netUnclassifiedMinor:sumCashFlow('unclassified'),
+    internalTransfersMinor:sumCashFlow('internal_transfer'),
+    netChangeMinor:cashFlowEntries.reduce((sum,row)=>sum+Number(row.net_minor||0),0),
+    entries:cashFlowEntries
+  };
+
   return {
     companyId,currency:company.base_currency,period:{from,to,asOf},
     profitAndLoss:{revenueMinor,contraRevenueMinor,netRevenueMinor,expensesMinor,netProfitMinor,accounts:pnl},
@@ -93,6 +122,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
     workingCapital:{asOf,receivablesMinor:receivables.reduce((n,r)=>n+r.outstanding_minor,0),payablesMinor:payables.reduce((n,r)=>n+r.outstanding_minor,0),
       receivables:receivables.map(r=>({party:r.party_key,reference:r.external_reference,invoiceDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor})),
       payables:payables.map(r=>({party:r.party_key,reference:r.external_reference,billDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor}))},
-    cashMovements
+    cashMovements,
+    cashFlowStatement
   };
 }
