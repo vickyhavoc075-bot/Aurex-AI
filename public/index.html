@@ -1874,7 +1874,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   if(newPassword!==confirmPassword){status.textContent='The new passwords do not match.';return}
   if(newPassword===currentPassword){status.textContent='Choose a new password different from the current password.';return}
   button.disabled=true;status.textContent='Updating password…';
-  try{const data=await api('/api/account/change-password',{method:'POST',body:JSON.stringify({email,currentPassword,newPassword})});status.textContent=data.message||'Password updated.';$('account-change-password-form').reset()}
+  try{const data=await api('/api/account/change-password',{method:'POST',body:JSON.stringify({email,currentPassword,newPassword})});status.textContent=data.message||'Password updated.';$('account-change-password-form').reset();window.aurexEmployee=null;window.aurexCsrfToken=null;setTimeout(()=>location.reload(),1200)}
   catch(err){status.textContent=err.message}
   finally{button.disabled=false}
  });
