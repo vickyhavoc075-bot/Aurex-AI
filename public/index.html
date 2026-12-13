@@ -1516,6 +1516,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
   var companyWrap=document.getElementById('demo-login-company-wrap');
   if(!gate||!form||!button)return;
+  var nativeFetch=window.fetch.bind(window);
+  window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts)};
   var user=null;
   function showError(message){if(error){error.textContent=message;error.hidden=false}}
   function applyUser(value){
@@ -1533,7 +1535,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     });
     document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"],.sidebar-nav [data-view="today"]').forEach(function(item){item.hidden=!financeAllowed});var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!financeAllowed;
   }
-  async function enterWorkspace(value){
+  async function enterWorkspace(value,csrfToken){
+    window.aurexCsrfToken=csrfToken||null;
     applyUser(value);
     document.body.classList.remove('demo-locked');gate.hidden=true;
     if(typeof window.aurexOpenAuthorizedDepartments==='function')window.aurexOpenAuthorizedDepartments();
@@ -1556,7 +1559,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         button.textContent='Sign in';
       }
       var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
-      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user);return;}}
+      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}}
       gate.hidden=false;document.body.classList.add('demo-locked');
     }catch(e){gate.hidden=false;document.body.classList.add('demo-locked');showError('AUREX could not reach the sign-in service. Refresh and try again.');}
   }
@@ -1575,7 +1578,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         document.getElementById('demo-login-password').value='';
         return;
       }
-      await enterWorkspace(result.user);
+      await enterWorkspace(result.user,result.csrfToken);
     }catch(e){showError(e.message||'Sign in failed.');}
     finally{button.disabled=false;}
   });
