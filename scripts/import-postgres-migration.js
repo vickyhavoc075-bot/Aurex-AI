@@ -78,6 +78,11 @@ try {
       const available=(await client.query('SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2',['public',table])).rows.map(row=>row.column_name);
       const allowed=new Set(available);
       for(const row of rows) {
+        if(table==='app_users') {
+          let departments=[];
+          try { const raw=row.departments_json;departments=Array.isArray(raw)?raw:typeof raw==='string'?JSON.parse(raw):[]; } catch { departments=[]; }
+          row.departments_json=JSON.stringify(row.role==='developer'?[]:(row.role==='admin'||departments.includes('finance')?['finance']:[]));
+        }
         const values=Object.entries(row).filter(([column,value])=>allowed.has(column)&&column!=='file_data'&&value!==undefined).map(([column,value])=>{
           if(jsonbColumns.has(column)&&value!=null) {
             const parsed=typeof value==='string'?JSON.parse(value):value;
@@ -95,6 +100,11 @@ try {
     }
     for(const sequence of ['ai_conversations','journal_lines','ledger_audit_events','bank_reconciliation_lines']) {
       await client.query(`SELECT setval(pg_get_serial_sequence('${sequence}','id'),COALESCE((SELECT MAX(id) FROM ${sequence}),1),(SELECT MAX(id) IS NOT NULL FROM ${sequence}))`);
+    }
+    for(const table of tableOrder) {
+      const expected=(tables[table]||[]).length;
+      const actual=Number((await client.query('SELECT COUNT(*)::int AS count FROM '+table)).rows[0].count);
+      if(actual!==expected)throw new Error('Imported row count mismatch for '+table+': expected '+expected+', found '+actual+'.');
     }
     for(const companyId of requestedIds) {
       const totals=await client.query('SELECT COALESCE(SUM(total_debit_minor),0) AS debits,COALESCE(SUM(total_credit_minor),0) AS credits FROM journal_entries WHERE company_id=$1',[companyId]);
