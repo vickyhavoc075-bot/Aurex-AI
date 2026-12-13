@@ -143,6 +143,10 @@
       const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
     });
     root.append(nav,panels);header.insertAdjacentElement('afterend',root);
+    // Keep top-level Clients and Reports workspaces above the Finance graph/dashboard.
+    const clientDirectory=byId('client-directory'),reportsPanel=byId('reports-panel');
+    if(clientDirectory)root.before(clientDirectory);
+    if(reportsPanel)root.before(reportsPanel);
     function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;copy.append(h);if(description){const p=document.createElement('p');p.textContent=description;copy.append(p)}el.append(copy);return el;}
     const overview=panelMap.overview;overview.append(intro('Financial health at a glance',''));
     overview.append(kpis);
