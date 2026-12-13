@@ -44,8 +44,11 @@ export async function fetchFxRate(db,from,to,{date=null,fetchImpl=globalThis.fet
     cached=date?cachedQuery.get(base,quote,date):cachedQuery.get(base,quote);
   }
   const cacheAge=cached?now-Date.parse(cached.fetched_at):Infinity;
-  if(date&&cached)return{base,quote,rate:cached.rate,rateDate:cached.rate_date,source:cached.source,fetchedAt:cached.fetched_at,stale:false};
-  if(!date&&cached&&cacheAge<6*60*60*1000)return{base,quote,rate:cached.rate,rateDate:cached.rate_date,source:cached.source,fetchedAt:cached.fetched_at,stale:false};
+  const cachedRate=cached?Number(cached.rate):null;
+  const cachedRateDate=cached?(cached.rate_date instanceof Date?cached.rate_date.toISOString().slice(0,10):String(cached.rate_date)):null;
+  const cachedFetchedAt=cached?new Date(cached.fetched_at).toISOString():null;
+  if(date&&cached)return{base,quote,rate:cachedRate,rateDate:cachedRateDate,source:cached.source,fetchedAt:cachedFetchedAt,stale:false};
+  if(!date&&cached&&cacheAge<6*60*60*1000)return{base,quote,rate:cachedRate,rateDate:cachedRateDate,source:cached.source,fetchedAt:cachedFetchedAt,stale:false};
   const endpoint=date
     ?'https://api.frankfurter.dev/v1/'+encodeURIComponent(date)+'?base='+base+'&symbols='+quote
     :'https://api.frankfurter.dev/v1/latest?base='+base+'&symbols='+quote;
@@ -68,7 +71,7 @@ export async function fetchFxRate(db,from,to,{date=null,fetchImpl=globalThis.fet
     }
     return{base,quote,rate,rateDate,source:'Frankfurter / ECB reference rates',fetchedAt,stale:false};
   }catch(error){
-    if(!date&&cached&&cacheAge<7*24*60*60*1000)return{base,quote,rate:cached.rate,rateDate:cached.rate_date,source:cached.source,fetchedAt:cached.fetched_at,stale:true,warning:'Live rates are unavailable. This cached rate may be stale.'};
+    if(!date&&cached&&cacheAge<7*24*60*60*1000)return{base,quote,rate:cachedRate,rateDate:cachedRateDate,source:cached.source,fetchedAt:cachedFetchedAt,stale:true,warning:'Live rates are unavailable. This cached rate may be stale.'};
     throw error;
   }
 }
