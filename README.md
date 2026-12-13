@@ -33,25 +33,34 @@ AUREX_ACCESS_PASSWORD=<choose a long unique password>
 
 The browser will request these credentials when opening the preview. Leave neither variable unset in a shared preview. This is a single shared preview gate, not employee accounts, role permissions, or tenant isolation. Do not reuse an important personal password.
 
-### Finance user provisioning (preview only)
+### Employee authentication and company workspaces
 
-The account dropdown includes User management and Change password. User management is protected by the preview HTTP Basic Access gate and supports up to **3 active Finance user records**. An administrator can add a company email and password, list accounts, and disable an account to free a seat. Passwords are stored as salted scrypt hashes, never as plain text.
+The first-time setup screen creates a company workspace and its first administrator. Subsequent employees sign in with their own email and password. Passwords are stored as salted scrypt hashes. Sessions use random opaque tokens stored as hashes in SQLite and an HttpOnly, SameSite=Strict cookie with a 12-hour expiry.
 
-- Configure both `AUREX_ACCESS_USERNAME` and `AUREX_ACCESS_PASSWORD` before using these management endpoints.
-- First-time self-registration is disabled.
-- Email verification is disabled and no verification email is sent.
-- The employee sign-in/session flow is not enabled. These are provisioned credential records only; they do not yet create separate authenticated user sessions, roles, or company-data isolation.
-- The three-user cap applies to active records in the server database. Use the persistent Render disk described above so the registry survives redeploys.
+- Company administrators can provision up to **3 active employee accounts per company**, assign Admin or User roles, select one or more department permissions, list accounts and disable access.
+- Developer access is reserved for platform operators and cannot be granted through company user management.
+- Finance, ledger, reports, AI, documents, clients, settings and budget endpoints enforce the authenticated company identity and Finance department permission on the server.
+- Account management endpoints require an authenticated Admin or Developer session. Employees can change only their own password; changing it revokes existing sessions.
+- First-time self-registration and email verification remain disabled. The first administrator is created through the one-time workspace setup flow; in production, keep the preview HTTP Basic Access gate configured as an additional perimeter control.
+- Sessions expire after 12 hours. Account recovery, MFA, verified email activation and session-device management are not implemented yet.
 
-Do not treat this as production-grade multi-user security. A future release must add verified email activation, authenticated sessions, role/permission checks, tenant isolation, account recovery, and end-to-end security tests before user sign-in is enabled.
+This is a significant improvement over the previous demo login, but it still requires independent security review and end-to-end verification before production use with confidential financial records.
+
+### Database backups
+
+When `DB_PATH` is configured, AUREX creates a SQLite snapshot at startup and then every 24 hours. The latest 14 snapshots are retained. By default, backups are stored in a `backups` directory beside the database; set `BACKUP_DIR` to select another directory on persistent storage. Administrators can inspect backup status and trigger a manual snapshot in Settings.
+
+Backups are local files, not off-site disaster recovery. Configure a separate protected backup destination and test restoration before relying on them for production recovery. Do not place backup files on an ephemeral filesystem.
 
 ### Document extraction
 
 Set `OPENAI_API_KEY` using a server-side secret in Render. Optionally set `OPENAI_DOCUMENT_MODEL`; if unset, the server defaults to `gpt-4.1-nano`. OpenAI API billing is separate from a ChatGPT subscription. Extraction will not work while the API project has no available credits or billing capacity.
 
-### Security limitations
+### Security and data limitations
 
-The current preview still uses a demo company identity for ledger API routes and a browser-only demo employee entry screen. It does not yet provide real user authentication, role permissions, or tenant isolation. Do not upload confidential or live customer financial records. A persistent disk alone does not solve these security limitations.
+Employee authentication, department permissions and company-scoped Finance API access are now implemented in the upgrade branch, but they have not yet completed the independent verification and testing phase. The first company workspace is created during administrator onboarding; existing legacy accounts are migrated to the legacy demo-company tenant. Some forecasting and dashboard planning inputs remain browser-local, while posted journals, accounting reports, bank statement records, company documents, client profiles, budgets, settings and AI history are stored against the authenticated company ID.
+
+Do not upload confidential or live customer financial records until the new login, tenant boundaries, session revocation, document access and backup/restore paths have been independently tested. A persistent disk and local backups do not replace off-site disaster recovery, encryption-at-rest controls or a formal security review.
 
 ## Finance prototype scope
 
@@ -67,7 +76,7 @@ The preview includes configurable recurring forecast assumptions (7, 14, 30, 90 
 - GST postings support manually entered tax amounts classified as intra-state CGST/SGST, inter-state IGST or an unclassified GST control. Customer credit notes reverse output GST; supplier refunds reverse recoverable input GST. The user remains responsible for the correct place-of-supply classification, rate, eligibility and source-document review. GST liability settlement can apply a user-entered amount from one selected input-tax-credit account against one selected output-liability account; the system validates both ledger balances but does not automate statutory cross-utilisation ordering or return reconciliation.
 - TDS workflows support a user-entered withholding amount on customer receipts (TDS receivable) and supplier payments (TDS payable), plus a separate TDS deposit transaction that cannot exceed the recorded TDS payable balance. The settlement amount represents the gross invoice amount; cash movement is net of TDS. The TDS section can be recorded as a reference, but no section-specific rate, threshold, exemption or due-date calculation is performed automatically.
 - Forecasts use deterministic daily cash movements, expected receipt/payment dates, recurring cash-flow assumptions and integer currency minor units; unsupported statistical confidence bands are not presented.
-- Dashboard balances remain browser-local demo state while journals are server-side; reconciliation detects differences but does not provide authenticated company isolation or automatic bank-statement reconciliation.
+- Forecast and planning inputs remain browser-local, while posted journals, server-backed financial reports and control balances are stored per authenticated company. Reconciliation detects differences but does not provide automatic bank connectivity or automatic bank-statement matching.
 - Tax amounts and TDS withheld are user-entered. The ledger provides basic India-style GST component and TDS withholding/deposit classifications, but it does not calculate statutory rates, determine place of supply, validate registration thresholds/exemptions, calculate TDS sections or thresholds, automatically calculate eligible input credits or statutory cross-utilisation, prepare/file GSTR or TDS returns, or replace a tax professional's review. Country-specific VAT regimes, multi-currency ledger posting and full asset-register depreciation schedules are not implemented.
 - Customer invoices and supplier bills remain outstanding until separately settled.
 - Receipts and supplier/tax payments require matching open items.
@@ -76,4 +85,4 @@ The preview includes configurable recurring forecast assumptions (7, 14, 30, 90 
 
 ## Release gate
 
-Before production use, complete authenticated user and company isolation, server-side document storage with access controls, persistent database configuration, backup/restore testing, API billing, and browser end-to-end testing of upload, confirmation, posting, settlement and dashboard reconciliation.
+Before production use, complete independent verification and end-to-end testing of employee authentication, tenant isolation, role enforcement, document access, ledger posting, backup restoration, persistent storage, and browser workflows for upload, review, posting, settlement and dashboard reconciliation. API and AI billing configuration is a separate operational step.
