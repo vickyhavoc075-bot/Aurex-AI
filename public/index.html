@@ -1289,6 +1289,7 @@ async function loadServerLedgerSummary(){
   var payload=await response.json();if(!response.ok)throw new Error(payload.error||'Ledger summary unavailable.');
   var exponent=new Intl.NumberFormat('en',{style:'currency',currency:payload.currency||'INR'}).resolvedOptions().maximumFractionDigits;
   var fmt=new Intl.NumberFormat(undefined,{style:'currency',currency:payload.currency||'INR'});
+  window.aurexServerLedgerSummary=payload;S.cash=Number(payload.cashBalanceMinor||0)/(10**exponent);persistDemoState();render();
   [['Cash & bank',payload.cashBalanceMinor],['Receivables',payload.receivablesMinor],['Payables',payload.payablesMinor],['Net profit · today',payload.netProfitMinor],['Balance-sheet difference',payload.balanceSheetDifferenceMinor]].forEach(function(item){
    var card=document.createElement('div');card.className='company-stat';var label=document.createElement('span');label.textContent=item[0];var value=document.createElement('b');value.textContent=fmt.format(Number(item[1]||0)/(10**exponent));card.append(label,value);host.append(card);
   });
