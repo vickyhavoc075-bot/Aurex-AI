@@ -103,3 +103,16 @@ This is a limited first engine port. Other finance engines, workers, server rout
 - Added tests for PostgreSQL autonomy, reporting and the Neon object-storage adapter.
 
 The server's upload/download/delete routes still use SQLite's `file_data` BLOB and the overall server startup/auth/session/finance routes still use synchronous SQLite calls. The worker/storage paths are not live until those routes and startup are ported. No Render environment variables or production Neon schema/storage settings have been changed.
+
+### PostgreSQL runtime route foundation
+
+- Added a dedicated `routes/postgres-router.js` so PostgreSQL endpoints do not fall through to the synchronous SQLite handlers.
+- Added async session lookup, CSRF enforcement and last-seen updates using the PostgreSQL compatibility facade.
+- Ported bootstrap/login/session/logout, administrator user management, password change, Finance-only department permissions, company settings, display currency, FX rates, budget targets and autonomy insights.
+- Ported posted-ledger financial reports, dashboard summary and trial balance.
+- Ported ledger transaction posting into `ledger-postgres.js`, with parameterized SQL, tenant locking, idempotency/duplicate checks, balanced journal creation, settlement linking and audit events in one transaction. Cash and tax-liability balances are rechecked under the company lock.
+- Ported fixed-asset register and depreciation posting with row locking and journal/audit writes in one transaction.
+- Ported client profile synchronization and document upload/download/delete/retry/review routes. Document bytes are uploaded to the private Neon bucket; PostgreSQL stores only object keys and metadata.
+- Added a PostgreSQL router smoke test and extended syntax checks.
+
+The PostgreSQL router intentionally returns HTTP 501 for routes not yet migrated rather than allowing those requests to reach synchronous SQLite handlers. Remaining route work includes advance applications, opening balances, bank reconciliation and statement review, remaining finance settings/open-items, AI conversation endpoints, support, and any remaining UI API paths. Do not set `DATABASE_URL` on Render yet.
