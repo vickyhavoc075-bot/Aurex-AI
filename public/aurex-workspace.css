@@ -1245,6 +1245,11 @@ main,
 }
 
 
+/* Keep the mobile tab rail above the decorative header stacking layer so taps reach the tabs. */
+@media(max-width:760px){
+  .app-header{z-index:1!important}
+}
+
 /* Mobile horizontal gesture containment: keep the page fixed while the tab rail scrolls. */
 @media(max-width:760px){
   html,body{
