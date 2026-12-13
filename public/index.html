@@ -571,10 +571,6 @@ function fresh(){return{
 var S=fresh();
 var DEMO_STATE_KEY='aurex-finance-state-v2';
 function companyStateKey(){return DEMO_STATE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
-function persistDemoState(){
-  try{localStorage.setItem(companyStateKey(),JSON.stringify(S))}
-  catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
-}
 window.aurexLoadCompanyFinanceState=function(){
   var defaults=fresh();
   try{
