@@ -1179,7 +1179,7 @@ app.put('/api/finance/forecast-settings',(req,res)=>{
  try{
   const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id);
   if(!company)return res.status(404).json({error:'Company settings were not found.'});
-  const cashBuffer=Number(req.body?.cashBuffer||0),collectionSpeedDays=Number(req.body?.collectionSpeedDays||0),flows=Array.isArray(req.body?.recurringFlows)?req.body.recurringFlows:[];
+  const cashBuffer=Number(req.body?.cashBuffer??0),collectionSpeedDays=Number(req.body?.collectionSpeedDays??0),flows=Array.isArray(req.body?.recurringFlows)?req.body.recurringFlows:[];
   if(!Number.isFinite(cashBuffer)||cashBuffer<0||cashBuffer>1e12)return res.status(400).json({error:'Cash buffer must be between 0 and 1,000,000,000,000.'});
   if(!Number.isInteger(collectionSpeedDays)||collectionSpeedDays<0||collectionSpeedDays>60)return res.status(400).json({error:'Collection speed must be a whole number from 0 to 60 days.'});
   if(flows.length>100)return res.status(413).json({error:'A maximum of 100 recurring cash-flow assumptions can be saved.'});
