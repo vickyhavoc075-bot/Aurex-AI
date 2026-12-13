@@ -322,7 +322,7 @@ function readCookie(req,name){
  return '';
 }
 function writeSessionCookie(res,token,maxAge){
- const secure=process.env.NODE_ENV==='production'?' Secure;':'';
+ const secure=(process.env.NODE_ENV==='production'||process.env.RENDER_SERVICE_ID)?' Secure;':'';
  res.setHeader('Set-Cookie',`aurex_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge};${secure}`);
 }
 function clearSessionCookie(res){
