@@ -145,14 +145,11 @@ body.demo-locked main{display:none}
     <h1 id="demo-login-title">User login</h1>
     <p id="demo-login-description">Sign in to your assigned department workspace with your employee account.</p>
     <form id="demo-login-form" novalidate>
-      <label class="demo-login-field" id="demo-login-company-wrap" for="demo-login-company">Company name
-        <input id="demo-login-company" name="companyName" type="text" autocomplete="organization" placeholder="Your company name" maxlength="140">
+      <label class="demo-login-field" for="demo-login-email">Demo email
+        <input id="demo-login-email" name="email" type="email" autocomplete="username" value="demo@aurex.ai" required maxlength="180">
       </label>
-      <label class="demo-login-field" for="demo-login-email">Work email
-        <input id="demo-login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" value="" required maxlength="180">
-      </label>
-      <label class="demo-login-field" for="demo-login-password">Password
-        <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" value="" required maxlength="128">
+      <label class="demo-login-field" for="demo-login-password">Demo password
+        <input id="demo-login-password" name="password" type="password" autocomplete="current-password" value="AurexDemo@2026" required maxlength="128">
       </label>
       <button class="btn" id="demo-continue" type="submit">Login</button>
       <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
@@ -1573,19 +1570,10 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   }
   async function initialise(){
     try{
-      var statusResponse=await fetch('/api/auth/status',{cache:'no-store'});
-      var status=await statusResponse.json();
-      if(!status.hasUsers){
-        title.textContent='Create your AUREX workspace';
-        description.textContent='Set up your company workspace and first administrator. Use a strong password of at least 12 characters.';
-        if(companyWrap)companyWrap.hidden=false;
-        button.textContent='Create workspace';
-      }else{
-        title.textContent='Employee sign in';
-        description.textContent='Sign in with the work email and password issued by your administrator.';
-        if(companyWrap)companyWrap.hidden=true;
-        button.textContent='Sign in';
-      }
+      title.textContent='Demo sign in';
+      description.textContent='Use the demo credentials to open the AUREX Finance prototype.';
+      if(companyWrap)companyWrap.hidden=true;
+      button.textContent='Login';
       var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
       if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}}
       gate.hidden=false;document.body.classList.add('demo-locked');
@@ -1596,16 +1584,9 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     var email=document.getElementById('demo-login-email').value.trim();
     var password=document.getElementById('demo-login-password').value;
     try{
-      var statusResponse=await fetch('/api/auth/status',{cache:'no-store'}),status=await statusResponse.json();
-      var endpoint=status.hasUsers?'/api/auth/login':'/api/auth/bootstrap-admin';
-      var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,companyName:document.getElementById('demo-login-company')?.value.trim()})});
+      var response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
       var result=await response.json();
-      if(!response.ok)throw new Error(result.error||'Sign in failed.');
-      if(!status.hasUsers){
-        title.textContent='Employee sign in';description.textContent='Workspace created. Sign in with your administrator credentials.';if(companyWrap)companyWrap.hidden=true;button.textContent='Sign in';
-        document.getElementById('demo-login-password').value='';
-        return;
-      }
+      if(!response.ok)throw new Error(result.error||'Demo sign in failed.');
       await enterWorkspace(result.user,result.csrfToken);
     }catch(e){showError(e.message||'Sign in failed.');}
     finally{button.disabled=false;}
