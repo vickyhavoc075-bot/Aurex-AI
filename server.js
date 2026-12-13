@@ -50,6 +50,14 @@ CREATE TABLE IF NOT EXISTS app_users (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_app_users_active ON app_users(active);
+CREATE TABLE IF NOT EXISTS app_sessions (
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+ csrf_token TEXT NOT NULL, expires_at TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES app_users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_app_sessions_user ON app_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_app_sessions_expiry ON app_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS support_tickets (
   id TEXT PRIMARY KEY,
   category TEXT NOT NULL,
@@ -205,6 +213,11 @@ for (const account of DEFAULT_CHART_OF_ACCOUNTS) {
   seedLedgerAccount.run('demo-company',account.code,account.name,account.type,account.normalBalance);
 }
 
+const appUserColumns=new Set(db.prepare("PRAGMA table_info(app_users)").all().map(column=>column.name));
+if(!appUserColumns.has('company_id'))db.exec("ALTER TABLE app_users ADD COLUMN company_id TEXT NOT NULL DEFAULT 'demo-company'");
+if(!appUserColumns.has('role'))db.exec("ALTER TABLE app_users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+if(!appUserColumns.has('departments_json'))db.exec("ALTER TABLE app_users ADD COLUMN departments_json TEXT NOT NULL DEFAULT '[\"finance\"]'");
+db.exec("CREATE INDEX IF NOT EXISTS idx_app_users_company ON app_users(company_id,active)");
 ensureAutonomySchema(db);
 ensureFxSchema(db);
 
@@ -288,6 +301,43 @@ app.use((req,res,next) => {
 
 app.use('/api', rateLimit({windowMs:60_000,limit:120,standardHeaders:true,legacyHeaders:false}));
 app.use(express.json({limit:'22mb',strict:true}));
+const SESSION_TTL_MS=12*60*60*1000;
+const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false});
+function readCookie(req,name){
+ const raw=String(req.headers.cookie||'');
+ for(const part of raw.split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()===name)return decodeURIComponent(part.slice(i+1).trim());}
+ return '';
+}
+function writeSessionCookie(res,token,maxAge){
+ const secure=process.env.NODE_ENV==='production'?' Secure;':'';
+ res.setHeader('Set-Cookie',`aurex_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge};${secure}`);
+}
+function clearSessionCookie(res){
+ const secure=process.env.NODE_ENV==='production'?' Secure;':'';
+ res.setHeader('Set-Cookie',`aurex_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0;${secure}`);
+}
+function requireEmployeeSession(req,res,next){
+ if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session'].includes(req.path))return next();
+ const token=readCookie(req,'aurex_session');
+ if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
+ const hash=crypto.createHash('sha256').update(token).digest('hex');
+ const row=db.prepare(`SELECT s.id AS session_id,s.expires_at,u.id,u.email,u.company_id,u.role,u.departments_json
+ FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(hash);
+ if(!row||Date.parse(row.expires_at)<=Date.now()){
+  if(row)db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
+  clearSessionCookie(res);return res.status(401).json({error:'Your session expired. Please sign in again.'});
+ }
+ req.user={id:row.id,email:row.email,company_id:row.company_id,role:row.role,departments:(()=>{try{return JSON.parse(row.departments_json)}catch{return []}})(),sessionId:row.session_id};
+ if(!['GET','HEAD','OPTIONS'].includes(req.method)){
+  const origin=req.get('origin');
+  if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
+ }
+ if(req.path.startsWith('/account/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+ if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx)\//.test(req.path)&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+ db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
+ next();
+}
+app.use('/api',requireEmployeeSession);
 // Never accept business-data writes against an ephemeral deployment filesystem.
 if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
   app.use('/api', (req,res,next) => {
@@ -319,8 +369,8 @@ if (supportMailerReady) {
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'vickyhavoc075@gmail.com';
 
 // Finance workspace account provisioning. Protected by the preview-wide Basic Access gate.
-const selfRegistrationEnabled = false; // Deliberately disabled until a complete verified sign-in flow is released.
-const emailVerificationEnabled = false; // SMTP verification workflow is reserved for a later release.
+const selfRegistrationEnabled=false;
+const emailVerificationEnabled=false; // Email verification requires a separately verified SMTP workflow.
 const userManagementLimiter = rateLimit({windowMs:60_000,limit:12,standardHeaders:true,legacyHeaders:false});
 const scryptAsync = (password,salt) => new Promise((resolve,reject) => crypto.scrypt(password,salt,64,(err,key)=>err?reject(err):resolve(key)));
 async function hashAccountPassword(password,salt=crypto.randomBytes(16).toString('hex')) {
@@ -331,8 +381,43 @@ function accountManagementRequired(req,res,next) {
   if (!accessGateEnabled) return res.status(503).json({error:'User management is locked until both AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured in the protected preview environment.'});
   next();
 }
+app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,async(req,res)=>{
+ try{
+  if(db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count)return res.status(409).json({error:'An employee account already exists.'});
+  const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid administrator email.'});
+  if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
+  const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
+  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,'demo-company','admin',?)").run(id,email,hash,salt,JSON.stringify(['finance']));
+  res.status(201).json({created:true});
+ }catch(error){res.status(500).json({error:'Administrator account could not be created.'})}
+});
+app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
+ try{
+  const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+  const user=db.prepare('SELECT id,email,password_hash,password_salt,active,role,departments_json FROM app_users WHERE email=?').get(email);
+  if(!user||user.active!==1)return res.status(401).json({error:'The email or password is incorrect.'});
+  const actual=await scryptAsync(password,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
+  if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))return res.status(401).json({error:'The email or password is incorrect.'});
+  const token=crypto.randomBytes(32).toString('base64url'),expires=new Date(Date.now()+SESSION_TTL_MS).toISOString();
+  db.prepare('DELETE FROM app_sessions WHERE user_id=? OR expires_at<=CURRENT_TIMESTAMP').run(user.id);
+  db.prepare('INSERT INTO app_sessions(id,user_id,token_hash,csrf_token,expires_at) VALUES(?,?,?,?,?)').run(crypto.randomUUID(),user.id,crypto.createHash('sha256').update(token).digest('hex'),crypto.randomBytes(24).toString('base64url'),expires);
+  writeSessionCookie(res,token,SESSION_TTL_MS/1000);
+  res.json({authenticated:true,user:{id:user.id,email:user.email,role:user.role,departments:JSON.parse(user.departments_json||'[]')},expiresAt:expires});
+ }catch(error){res.status(500).json({error:'Sign-in could not be completed.'})}
+});
+app.get('/api/auth/session',(req,res)=>{
+ const token=readCookie(req,'aurex_session');if(!token)return res.status(401).json({authenticated:false});
+ const row=db.prepare(`SELECT s.expires_at,u.id,u.email,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(crypto.createHash('sha256').update(token).digest('hex'));
+ if(!row||Date.parse(row.expires_at)<=Date.now())return res.status(401).json({authenticated:false});
+ res.json({authenticated:true,user:{id:row.id,email:row.email,role:row.role,departments:JSON.parse(row.departments_json||'[]')},expiresAt:row.expires_at});
+});
+app.post('/api/auth/logout',(req,res)=>{
+ const token=readCookie(req,'aurex_session');if(token)db.prepare('DELETE FROM app_sessions WHERE token_hash=?').run(crypto.createHash('sha256').update(token).digest('hex'));
+ clearSessionCookie(res);res.json({loggedOut:true});
+});
 app.get('/api/account/config', accountManagementRequired, (_req,res) => {
-  res.json({maxActiveUsers:3,selfRegistrationEnabled,emailVerificationEnabled,signInEnabled:false});
+ res.json({maxActiveUsers:3,selfRegistrationEnabled,emailVerificationEnabled,signInEnabled:true});
 });
 app.get('/api/account/users', accountManagementRequired, userManagementLimiter, (_req,res) => {
   const users=db.prepare('SELECT id,email,active,email_verified,created_at FROM app_users ORDER BY created_at,id').all();
@@ -342,6 +427,11 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
   try {
     const email=String(req.body?.email||'').trim().toLowerCase();
     const password=String(req.body?.password||'');
+    const role=String(req.body?.role||'user');
+    const departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:['finance'];
+    const allowedDepartments=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+    if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
+    if(!departments.length||departments.some(value=>!allowedDepartments.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
     if (db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
@@ -349,8 +439,8 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     if (activeCount>=3) return res.status(409).json({error:'The Finance workspace already has 3 active users. Disable an existing user before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
-    db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified) VALUES(?,?,?,?,1,0)').run(id,email,hash,salt);
-    res.status(201).json({id,email,active:true,emailVerified:false,message:'User provisioned. Email verification and employee sign-in remain disabled until a later release.'});
+    db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+    res.status(201).json({id,email,active:true,emailVerified:true,role,departments,message:'Employee account created and ready to sign in.'});
   } catch (err) {
     if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'An account with that email already exists.'});
     res.status(500).json({error:'The user account could not be created.'});
