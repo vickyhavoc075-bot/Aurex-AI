@@ -88,6 +88,40 @@ test('PostgreSQL demo mode provisions the reserved Finance workspace and authent
 });
 
 
+
+test('PostgreSQL demo account does not block first-company workspace creation', async t => {
+  const express=(await import('express')).default;
+  const saved={mode:process.env.AUREX_DEMO_MODE,email:process.env.AUREX_DEMO_LOGIN_EMAIL};
+  process.env.AUREX_DEMO_MODE='1';process.env.AUREX_DEMO_LOGIN_EMAIL='demo@aurex.ai';
+  const statements=[];
+  const client={async query(sql,values=[]){statements.push({sql,values});if(sql.includes('SELECT COUNT(*)::int AS count FROM app_users WHERE lower(email)<>lower($1)'))return {rows:[{count:0}],rowCount:1};return {rows:[],rowCount:1};}};
+  const db={async query(sql){if(sql.includes('SELECT COUNT(*)::int AS count FROM app_users WHERE lower(email)<>lower($1)'))return {rows:[{count:0}],rowCount:1};return {rows:[],rowCount:0};},async transaction(work){return work(client);}};
+  const app=express();app.use(express.json());app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));if(saved.mode===undefined)delete process.env.AUREX_DEMO_MODE;else process.env.AUREX_DEMO_MODE=saved.mode;if(saved.email===undefined)delete process.env.AUREX_DEMO_LOGIN_EMAIL;else process.env.AUREX_DEMO_LOGIN_EMAIL=saved.email;});
+  const status=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/status');
+  assert.deepEqual(await status.json(),{hasUsers:false});
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/bootstrap-admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({companyName:'Test Company',email:'owner@example.com',password:'StrongPassword123!'})});
+  assert.equal(response.status,201,await response.clone().text());
+  assert.ok(statements.some(item=>item.sql.startsWith('INSERT INTO companies')));
+  assert.ok(statements.some(item=>item.sql.startsWith('INSERT INTO app_users')));
+});
+
+test('PostgreSQL demo mode still permits ordinary employee credentials', async t => {
+  const crypto=await import('node:crypto'),express=(await import('express')).default;
+  const saved={mode:process.env.AUREX_DEMO_MODE,email:process.env.AUREX_DEMO_LOGIN_EMAIL,password:process.env.AUREX_DEMO_LOGIN_PASSWORD};
+  process.env.AUREX_DEMO_MODE='1';process.env.AUREX_DEMO_LOGIN_EMAIL='demo@aurex.ai';process.env.AUREX_DEMO_LOGIN_PASSWORD='DemoPassword123!';
+  const password='EmployeePassword123!',salt='test-salt',hash=crypto.scryptSync(password,salt,64).toString('hex');
+  const employee={id:'employee-1',email:'owner@example.com',password_hash:hash,password_salt:salt,active:1,company_id:'company-1',role:'admin',departments_json:'["finance"]'};
+  const db={async query(sql){if(sql.startsWith('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users'))return {rows:[employee],rowCount:1};return {rows:[],rowCount:0};},async transaction(work){return work({async query(){return {rows:[],rowCount:1};}});}};
+  const app=express();app.use(express.json());app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));for(const [key,value] of Object.entries({AUREX_DEMO_MODE:saved.mode,AUREX_DEMO_LOGIN_EMAIL:saved.email,AUREX_DEMO_LOGIN_PASSWORD:saved.password})){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:employee.email,password})});
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).user.email,employee.email);
+});
+
 test('PostgreSQL router covers every API endpoint used by the Finance frontend', async () => {
   const { readFile } = await import('node:fs/promises');
   const uiFiles = await Promise.all([

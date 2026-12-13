@@ -91,7 +91,7 @@ main{position:relative;z-index:1}
 
 /* Temporary prototype employee entry screen */
 body.demo-locked main{display:none}
-#demo-login{min-height:100vh;display:grid;place-items:center;padding:24px;position:relative;z-index:5}
+#demo-login{min-height:100vh;display:grid;place-items:center;padding:24px;position:fixed;inset:0;z-index:9999;background:var(--bg)}
 #demo-login[hidden]{display:none}
 .demo-access-picker{position:fixed;top:22px;right:24px;z-index:8;display:grid;gap:5px;min-width:150px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px rgba(15,23,42,.08)}
 .demo-access-picker span{font-size:10px;font-weight:750;letter-spacing:1.2px;color:var(--mute)}
@@ -136,9 +136,31 @@ body.demo-locked main{display:none}
 <link rel="stylesheet" href="/aurex-workspace.css">
 <style id="aurex-hidden-state-fix">[hidden]{display:none!important;visibility:hidden!important;pointer-events:none!important}#platform-companies-panel:not([hidden]){pointer-events:auto}</style>
 </head>
-<body>
+<body class="demo-locked">
 
-<div id="demo-login" hidden aria-hidden="true"></div>
+<div id="demo-login">
+  <section class="demo-login-card" aria-labelledby="demo-login-title">
+    <div class="demo-kicker">Business operating intelligence</div><div class="demo-brand">AUREX</div><p>The Intelligence That Runs Business</p>
+    <h1 id="demo-login-title">Employee sign in</h1>
+    <p id="demo-login-description">Sign in with the work email and password issued by your company administrator.</p>
+    <form id="demo-login-form" novalidate>
+      <label class="demo-login-field" id="demo-login-company-wrap" for="demo-login-company" hidden>Company name
+        <input id="demo-login-company" name="companyName" type="text" autocomplete="organization" placeholder="Your company name" maxlength="140">
+      </label>
+      <label class="demo-login-field" id="demo-login-email-label" for="demo-login-email">Work email
+        <input id="demo-login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" required maxlength="180">
+      </label>
+      <label class="demo-login-field" id="demo-login-password-label" for="demo-login-password">Password
+        <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required minlength="12" maxlength="128">
+      </label>
+      <button class="btn" id="demo-continue" type="submit">Sign in</button>
+      <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
+      <p class="demo-login-notice" id="demo-login-notice" role="status" aria-live="polite" hidden></p>
+    </form>
+    <button class="btn ghost" id="demo-login-toggle" type="button" style="width:100%;margin-top:12px">Create your company workspace</button>
+    <p class="demo-temporary">Company records are stored in PostgreSQL. Uploaded documents use durable object storage.</p>
+  </section>
+</div>
 
 <canvas id="globe" aria-hidden="true"></canvas>
 <aside class="app-sidebar" aria-label="AUREX primary navigation">
@@ -1565,66 +1587,100 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 <script>
 (function(){
   var gate=document.getElementById('demo-login'),form=document.getElementById('demo-login-form');
-  var button=document.getElementById('demo-continue'),title=document.getElementById('demo-login-title');
-  var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
-  var companyWrap=document.getElementById('demo-login-company-wrap');
-  if(!gate)return;
+  var button=document.getElementById('demo-continue'),toggle=document.getElementById('demo-login-toggle');
+  var title=document.getElementById('demo-login-title'),description=document.getElementById('demo-login-description');
+  var error=document.getElementById('demo-login-error'),notice=document.getElementById('demo-login-notice');
+  var companyWrap=document.getElementById('demo-login-company-wrap'),companyInput=document.getElementById('demo-login-company');
+  var emailInput=document.getElementById('demo-login-email'),passwordInput=document.getElementById('demo-login-password');
+  var emailLabel=document.getElementById('demo-login-email-label'),passwordLabel=document.getElementById('demo-login-password-label');
+  if(!gate||!form||!button)return;
+  var mode='login';
   var nativeFetch=window.fetch.bind(window);
-  window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts).then(function(response){if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload()}return response})};
-  var user=null;
-  function showError(message){if(error){error.textContent=message;error.hidden=false}}
+  window.fetch=function(input,options){
+    var opts=options||{},method=String(opts.method||'GET').toUpperCase();
+    if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){
+      var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers});
+    }
+    return nativeFetch(input,opts).then(function(response){
+      if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload();}
+      return response;
+    });
+  };
+  function showError(message){if(error){error.textContent=message;error.hidden=false;}if(notice)notice.hidden=true;}
+  function showNotice(message){if(notice){notice.textContent=message;notice.hidden=false;}if(error)error.hidden=true;}
+  function setMode(next){
+    mode=next==='create'?'create':'login';var creating=mode==='create';
+    title.textContent=creating?'Create your AUREX workspace':'Employee sign in';
+    description.textContent=creating?'Create the first company workspace and its administrator account. Use a strong password of at least 12 characters.':'Sign in with the work email and password issued by your company administrator.';
+    companyWrap.hidden=!creating;companyInput.required=creating;
+    emailLabel.childNodes[0].textContent=creating?'Administrator work email':'Work email';
+    passwordLabel.childNodes[0].textContent=creating?'Create password':'Password';
+    passwordInput.autocomplete=creating?'new-password':'current-password';
+    button.textContent=creating?'Create workspace':'Sign in';
+    toggle.textContent=creating?'Already have an account? Sign in':'Create your company workspace';
+    if(error)error.hidden=true;if(notice)notice.hidden=true;
+  }
   async function applyUser(value){
-    user=value;window.aurexEmployee=value;if(typeof window.aurexLoadCompanyFinanceState==='function')await window.aurexLoadCompanyFinanceState();
+    window.aurexEmployee=value;
+    if(typeof window.aurexLoadCompanyFinanceState==='function')await window.aurexLoadCompanyFinanceState();
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
     var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
-    if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var platformLink=document.getElementById('platform-companies-open');if(platformLink)platformLink.hidden=role!=='developer';var platformPanel=document.getElementById('platform-companies-panel');if(platformPanel)platformPanel.hidden=true;var backupSettings=document.getElementById('backup-settings');if(backupSettings)backupSettings.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();if(financeAllowed&&typeof window.aurexLoadForecastSettings==='function')window.aurexLoadForecastSettings();if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);var companyNameInput=document.getElementById('cfg-company');if(companyNameInput)companyNameInput.disabled=!['admin','developer'].includes(role);if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
+    if(name)name.textContent=value.email;if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);
+    var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';
+    var platformLink=document.getElementById('platform-companies-open');if(platformLink)platformLink.hidden=role!=='developer';
+    var platformPanel=document.getElementById('platform-companies-panel');if(platformPanel)platformPanel.hidden=true;
+    var backupSettings=document.getElementById('backup-settings');if(backupSettings)backupSettings.hidden=role!=='admin'&&role!=='developer';
+    var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;
+    if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();
+    if(financeAllowed&&typeof window.aurexLoadForecastSettings==='function')window.aurexLoadForecastSettings();
+    if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}
+    var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;
+    var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);
+    var companyNameInput=document.getElementById('cfg-company');if(companyNameInput)companyNameInput.disabled=!['admin','developer'].includes(role);
+    if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name;}).catch(function(){});
+    var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;
+    var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
-      var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
-      tile.hidden=!allowed;tile.disabled=!allowed;
+      var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));tile.hidden=!allowed;tile.disabled=!allowed;
     });
-    document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"],.sidebar-nav [data-view="today"]').forEach(function(item){item.hidden=!financeAllowed});var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!financeAllowed;
+    document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"],.sidebar-nav [data-view="today"]').forEach(function(item){item.hidden=!financeAllowed;});
+    var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!financeAllowed;
   }
   async function enterWorkspace(value,csrfToken){
-    window.aurexCsrfToken=csrfToken||null;
-    await applyUser(value);
+    window.aurexCsrfToken=csrfToken||null;await applyUser(value);
     document.body.classList.remove('demo-locked');gate.hidden=true;
     if(typeof window.aurexOpenAuthorizedDepartments==='function')window.aurexOpenAuthorizedDepartments();
     else{var department=document.getElementById('department-overlay');if(department)department.classList.add('open');}
-    try{sessionStorage.setItem('aurex-demo-employee-entry','1');sessionStorage.setItem('aurex-demo-user-email',value.email)}catch(e){}
+    try{sessionStorage.setItem('aurex-demo-employee-entry','1');sessionStorage.setItem('aurex-demo-user-email',value.email);}catch(e){}
   }
   async function initialise(){
-    if(companyWrap)companyWrap.hidden=true;
-    gate.hidden=true;
-    document.body.classList.remove('demo-locked');
+    gate.hidden=false;document.body.classList.add('demo-locked');
     try{
-      // Reuse authenticated employee sessions, but refresh the reserved demo account
-      // so its nine-department access is restored on every prototype entry.
       var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
-      if(sessionResponse.ok){
-        var session=await sessionResponse.json();
-        if(session.authenticated&&String(session.user?.email||'').toLowerCase()!=='demo@aurex.ai'){
-          await enterWorkspace(session.user,session.csrfToken);return;
-        }
-      }
-      var response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'demo@aurex.ai',password:'AurexDemo@2026'})});
-      var result=await response.json();
-      if(!response.ok)throw new Error(result.error||'Could not open the AUREX prototype.');
-      await enterWorkspace(result.user,result.csrfToken);
-    }catch(e){
-      console.error('AUREX automatic prototype entry failed:',e);
-      document.body.classList.remove('demo-locked');
-      gate.hidden=true;
-      var notice=document.createElement('div');
-      notice.textContent='AUREX could not start. Please refresh the page.';
-      notice.setAttribute('role','alert');
-      notice.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;padding:12px 18px;border:1px solid #b42318;border-radius:10px;background:#fff;color:#7f1d1d;font:14px system-ui;box-shadow:0 8px 24px #0002';
-      document.body.appendChild(notice);
-    }
+      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}}
+      var statusResponse=await fetch('/api/auth/status',{cache:'no-store'});
+      if(!statusResponse.ok)throw new Error('The sign-in service could not check workspace setup.');
+      var status=await statusResponse.json();setMode(status.hasUsers?'login':'create');
+      gate.hidden=false;document.body.classList.add('demo-locked');
+    }catch(e){setMode('login');gate.hidden=false;document.body.classList.add('demo-locked');showError(e.message||'AUREX could not reach the sign-in service. Refresh and try again.');}
   }
+  toggle.addEventListener('click',function(){setMode(mode==='create'?'login':'create');});
+  form.addEventListener('submit',async function(event){
+    event.preventDefault();if(error)error.hidden=true;if(notice)notice.hidden=true;button.disabled=true;
+    var email=emailInput.value.trim(),password=passwordInput.value;
+    try{
+      var creating=mode==='create',endpoint=creating?'/api/auth/bootstrap-admin':'/api/auth/login';
+      var payload={email:email,password:password};if(creating)payload.companyName=companyInput.value.trim();
+      var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      var result=await response.json();if(!response.ok)throw new Error(result.error||(creating?'Workspace creation failed.':'Sign in failed.'));
+      if(creating){emailInput.value=email;passwordInput.value='';companyInput.value='';setMode('login');showNotice('Your company workspace has been created. Sign in with the administrator email and password you just set.');return;}
+      await enterWorkspace(result.user,result.csrfToken);
+    }catch(e){showError(e.message||'The request could not be completed.');}
+    finally{button.disabled=false;}
+  });
   initialise();
 })();
 </script>

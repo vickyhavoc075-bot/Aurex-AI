@@ -76,7 +76,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/auth/register',(_req,res)=>res.status(403).json({error:'Self-registration is disabled. Ask your company administrator to create your account.'}));
 
   router.get('/auth/status',async(_req,res)=>{
-    const result=await db.query('SELECT COUNT(*)::int AS count FROM app_users');
+    const demoMode=process.env.AUREX_DEMO_MODE==='1';
+    const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+    const result=await db.query(demoMode
+      ? 'SELECT COUNT(*)::int AS count FROM app_users WHERE lower(email)<>lower($1)'
+      : 'SELECT COUNT(*)::int AS count FROM app_users',
+      demoMode?[demoEmail]:[]);
     res.json({hasUsers:Number(result.rows[0]?.count||0)>0});
   });
 
@@ -108,8 +113,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/auth/bootstrap-admin',sessionLimiter,async(req,res)=>{
     try {
       if(process.env.NODE_ENV==='production'&&!accessGateEnabled)return res.status(503).json({error:'Protected preview access must be configured before the first administrator can be created.'});
-      const count=await db.query('SELECT COUNT(*)::int AS count FROM app_users');
-      if(Number(count.rows[0]?.count||0)>0)return res.status(409).json({error:'An employee account already exists.'});
+      const demoMode=process.env.AUREX_DEMO_MODE==='1';
+      const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+      const count=await db.query(demoMode
+        ? 'SELECT COUNT(*)::int AS count FROM app_users WHERE lower(email)<>lower($1)'
+        : 'SELECT COUNT(*)::int AS count FROM app_users',
+        demoMode?[demoEmail]:[]);
+      if(Number(count.rows[0]?.count||0)>0)return res.status(409).json({error:'Initial workspace setup is already complete. Sign in or ask a platform administrator to provision another company.'});
       const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
       const companyName=String(req.body?.companyName||'').trim().slice(0,140);
       if(!validEmail(email))return res.status(400).json({error:'Enter a valid administrator email.'});
@@ -118,7 +128,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const {salt,hash}=await hashAccountPassword(password),userId=crypto.randomUUID(),companyId=crypto.randomUUID();
       await db.transaction(async client=>{
         await client.query('SELECT pg_advisory_xact_lock(724190340)');
-        const again=await client.query('SELECT COUNT(*)::int AS count FROM app_users');
+        const again=await client.query(demoMode
+          ? 'SELECT COUNT(*)::int AS count FROM app_users WHERE lower(email)<>lower($1)'
+          : 'SELECT COUNT(*)::int AS count FROM app_users',
+          demoMode?[demoEmail]:[]);
         if(Number(again.rows[0]?.count||0)>0)throw new Error('An administrator account was already created. Sign in instead.');
         await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,companyName,'INR']);
         for(const account of DEFAULT_CHART_OF_ACCOUNTS) {
@@ -138,10 +151,11 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try {
       const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
       if(!validEmail(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
-      if(process.env.AUREX_DEMO_MODE==='1'){
-        const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+      const demoMode=process.env.AUREX_DEMO_MODE==='1';
+      const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+      if(demoMode&&email===demoEmail){
         const demoPassword=String(process.env.AUREX_DEMO_LOGIN_PASSWORD||'');
-        if(!demoPassword||email!==demoEmail||!constantTimeTextEqual(password,demoPassword))return res.status(401).json({error:'The demo login details are incorrect.'});
+        if(!demoPassword||!constantTimeTextEqual(password,demoPassword))return res.status(401).json({error:'The demo login details are incorrect.'});
         const {salt,hash}=await hashAccountPassword(demoPassword);
         await db.transaction(async client=>{
           await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-demo-company','AUREX Demo','INR') ON CONFLICT(id) DO NOTHING");

@@ -13,13 +13,16 @@ test('all inline browser scripts parse before deployment', () => {
   });
 });
 
-test('prototype opens automatically without showing a login page', () => {
-  assert.match(html, /<div id="demo-login" hidden aria-hidden="true"><\/div>/);
-  assert.doesNotMatch(html, /<body class="demo-locked">/);
-  assert.match(html, /fetch\('\/api\/auth\/login'/);
-  assert.match(html, /email:'demo@aurex\.ai',password:'AurexDemo@2026'/);
-  assert.match(html, /AUREX automatic prototype entry failed/);
-  assert.match(html, /if\(!gate\)return/);
+test('employee login and first-company workspace setup are available', () => {
+  assert.match(html, /<body class="demo-locked">/);
+  assert.match(html, /<div id="demo-login">/);
+  assert.match(html, /id="demo-login-form"/);
+  assert.match(html, /id="demo-login-company-wrap"/);
+  assert.match(html, /id="demo-login-toggle"/);
+  assert.match(html, /\/api\/auth\/bootstrap-admin/);
+  assert.match(html, /\/api\/auth\/login/);
+  assert.match(html, /Your company workspace has been created/);
+  assert.doesNotMatch(html, /email:'demo@aurex\.ai',password:'AurexDemo@2026'/);
 });
 
 test('dashboard value and forecast containers exist', () => {

@@ -4,23 +4,39 @@ AUREX is an approval-first finance intelligence prototype. It is not yet product
 
 ## Preview deployment
 
-- Preview branch: `aurex-upgrade`
-- Production branch: `main` (do not merge preview changes until release review).
+- Active hosted deployment branch: `main`.
+- Render service `Aurex-AI-1` runs on the Free plan; no Render persistent disk is required for the PostgreSQL deployment.
 - Build/runtime: Node.js 22.12.x.
 - Start command: `npm start`.
 - Test command: `npm test`.
 
 ## Required Render configuration
 
-### Persistent database
+### PostgreSQL and durable document storage
 
-The server uses SQLite and supports the `DB_PATH` environment variable. On Render, attach a persistent disk to the preview service and mount it at `/var/data`, then set:
+Hosted AUREX uses Neon PostgreSQL whenever `DATABASE_URL` is configured. Company workspaces, employee accounts, sessions, ledger records, finance state and document metadata are stored in PostgreSQL. Do not configure SQLite as the hosted business-data database and do not add a Render persistent disk for this architecture.
 
-```text
-DB_PATH=/var/data/aurex.sqlite
+Apply the versioned PostgreSQL migrations with:
+
+```bash
+npm run db:migrate:pg
 ```
 
-Do not use the default application-directory database for business records on an ephemeral filesystem. Without a persistent disk, database changes can be lost when the service restarts or redeploys. A persistent disk is not automatically created by this repository. Set `BACKUP_DIR=/var/data/backups` to place scheduled local backups in a dedicated directory on the mounted disk. These are not off-site backups.
+The migration runner checks each migration checksum and refuses to silently change an already-applied migration. The server also refuses to start when the required PostgreSQL schema version is missing. Keep the numbered files in `db/migrations` and add a new migration for future schema changes; do not rewrite applied migration history.
+
+Uploaded document bytes are stored in the configured S3-compatible Neon Object Storage bucket, not in the Render service filesystem. Configure these server-side variables:
+
+```text
+AWS_ENDPOINT_URL_S3=
+AWS_REGION=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+AUREX_DOCUMENTS_BUCKET=aurex-documents
+```
+
+The PostgreSQL document table stores metadata and object keys only. Do not write uploaded files, database files, or backups to Render's temporary filesystem. Render's filesystem is not the durable storage layer.
+
+SQLite remains available only as a local development/test fallback when `DATABASE_URL` is absent. `DB_PATH` and `BACKUP_DIR` are optional local SQLite settings; they are not required for the hosted Neon deployment. Manage PostgreSQL backup and point-in-time recovery through Neon.
 
 ### Preview access gate
 
@@ -35,7 +51,7 @@ The browser will request these credentials when opening the preview. Leave neith
 
 ### Employee authentication and company workspaces
 
-The first-time setup screen creates a company workspace and its first administrator. Subsequent employees sign in with their own email and password. Passwords are stored as salted scrypt hashes. Sessions use random opaque tokens stored as hashes in SQLite and an HttpOnly, SameSite=Strict cookie with a 12-hour expiry.
+The first-time setup screen creates a company workspace and its first administrator. Subsequent employees sign in with their own email and password. Passwords are stored as salted scrypt hashes. Hosted sessions use random opaque tokens stored as hashes in PostgreSQL and an HttpOnly, SameSite=Strict cookie with a 12-hour expiry. Local SQLite is used only for development fallback.
 
 - Company administrators can provision up to **3 active employee accounts per company**, assign Admin or User roles, select one or more department permissions, list accounts and disable access.
 - Developer access is reserved for platform operators and cannot be granted through company user management.
@@ -61,9 +77,9 @@ After signing in as that Developer, use Account → Platform companies to create
 
 ### Database backups
 
-When `DB_PATH` is configured, AUREX creates a SQLite snapshot at startup and then every 24 hours. The latest 14 snapshots are retained. By default, backups are stored in a `backups` directory beside the database; set `BACKUP_DIR` to select another directory on persistent storage. Administrators can inspect backup status and trigger a manual snapshot in Settings.
+The hosted PostgreSQL database is managed by Neon. Use Neon's backup and point-in-time recovery controls for the hosted database, and periodically verify that recovery is available. The application does not create SQLite snapshots in PostgreSQL mode. Do not create local backup files on Render's ephemeral filesystem.
 
-Backups are local files, not off-site disaster recovery. Configure a separate protected backup destination and test restoration before relying on them for production recovery. Do not place backup files on an ephemeral filesystem. To restore, stop the running AUREX service first, then run `DB_PATH=/path/to/aurex.sqlite npm run db:restore -- /path/to/backup.sqlite`. The restore utility checks SQLite integrity and preserves the previous database beside the target before replacing it. Never run a restore while the application is writing to the database.
+For local SQLite development only, `DB_PATH` and `BACKUP_DIR` may be used with the repository's SQLite backup/restore utilities. Never treat those local files as hosted production backups.
 
 ### Document extraction
 
