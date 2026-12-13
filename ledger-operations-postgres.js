@@ -127,6 +127,7 @@ export async function applyAdvancePostgres(db,{companyId,actorUserId,kind,party,
     return {advanceOriginal:num(advanceOriginal?.amount),advanceApplied:num(advanceApplied?.amount),invoiceOriginal:num(invoiceOriginal?.amount),invoiceSettled:num(invoiceSettled?.amount),invoiceAdvanced:num(invoiceAdvanced?.amount)};
   };
   const initial=await getBalances(db);
+  let finalBalances=initial;
   if(amountMinor>initial.advanceOriginal-initial.advanceApplied)reject('Application exceeds the unapplied '+(supplier?'supplier':'customer')+' advance balance.',409);
   if(amountMinor>initial.invoiceOriginal-initial.invoiceSettled-initial.invoiceAdvanced)reject('Application exceeds the outstanding '+(supplier?'supplier bill':'sales invoice')+' balance.',409);
   const journalId=crypto.randomUUID(),applicationId=crypto.randomUUID();
@@ -136,6 +137,7 @@ export async function applyAdvancePostgres(db,{companyId,actorUserId,kind,party,
     const current=await getBalances(client);
     if(amountMinor>current.advanceOriginal-current.advanceApplied)reject('Application exceeds the remaining unapplied advance balance.',409);
     if(amountMinor>current.invoiceOriginal-current.invoiceSettled-current.invoiceAdvanced)reject('Application exceeds the outstanding invoice balance.',409);
+    finalBalances=current;
     const sourceType=supplier?'supplier_advance_application':'customer_advance_application';
     const description=(supplier?'Supplier advance applied · ':'Customer advance applied · ')+party+' · '+advanceReference+' → '+invoiceReference;
     await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
@@ -154,6 +156,6 @@ export async function applyAdvancePostgres(db,{companyId,actorUserId,kind,party,
       [companyId,actorUserId,supplier?'supplier_advance_applied':'customer_advance_applied',journalId,JSON.stringify({party,advanceReference,invoiceReference,amountMinor,advanceJournalId:advance.journal_entry_id,invoiceJournalId:invoice.journal_entry_id})]);
   });
   return supplier
-    ?{applied:true,journalId,amountMinor,remainingAdvanceMinor:initial.advanceOriginal-initial.advanceApplied-amountMinor,remainingBillMinor:initial.invoiceOriginal-initial.invoiceSettled-initial.invoiceAdvanced-amountMinor}
-    :{applied:true,journalId,amountMinor,remainingAdvanceMinor:initial.advanceOriginal-initial.advanceApplied-amountMinor,remainingInvoiceMinor:initial.invoiceOriginal-initial.invoiceSettled-initial.invoiceAdvanced-amountMinor};
+    ?{applied:true,journalId,amountMinor,remainingAdvanceMinor:finalBalances.advanceOriginal-finalBalances.advanceApplied-amountMinor,remainingBillMinor:finalBalances.invoiceOriginal-finalBalances.invoiceSettled-finalBalances.invoiceAdvanced-amountMinor}
+    :{applied:true,journalId,amountMinor,remainingAdvanceMinor:finalBalances.advanceOriginal-finalBalances.advanceApplied-amountMinor,remainingInvoiceMinor:finalBalances.invoiceOriginal-finalBalances.invoiceSettled-finalBalances.invoiceAdvanced-amountMinor};
 }
