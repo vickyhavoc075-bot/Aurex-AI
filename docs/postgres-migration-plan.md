@@ -45,3 +45,21 @@ This is an application-wide persistence migration, not a connection-string-only 
 - Uploaded documents remain retrievable after restart/redeploy.
 - Backup/restore and operational recovery are documented and tested.
 - No production cutover occurs until all acceptance criteria are met.
+## Implementation progress (2026-12-13)
+
+Completed on `aurex-postgres-migration`:
+
+- Added the `pg` PostgreSQL driver dependency and `db:migrate:pg` command.
+- Added `db/postgres.js`: TLS-verified Neon pool, connection validation, parameterized query entry point, transaction helper with rollback, and clean shutdown.
+- Added `scripts/migrate-postgres.js`: ordered SQL migration discovery, SHA-256 immutability checks, a PostgreSQL migration ledger, and an advisory lock to prevent concurrent migration runners.
+- Added unit tests for missing/invalid connection URLs, commit, rollback, and client release.
+- Added the migration branch to the existing GitHub Actions push/PR workflow filters and syntax checks.
+
+Not yet completed:
+
+- The PostgreSQL business schema migrations are not authored yet.
+- The Finance application still imports and uses `better-sqlite3`; no production runtime switch has been made.
+- Route/engine/worker async repository refactors, durable object storage, PostgreSQL integration tests, and Render configuration remain pending.
+- The Neon `production` branch remains untouched; it currently contains no AUREX business tables.
+
+The foundation is intentionally not enabled in the application until the complete schema and repository refactor are ready. Do not set `DATABASE_URL` on the live Render service yet.
