@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startDocumentWorker } from '../document-worker.js';
+
+test('PostgreSQL document worker claims a job and reads its bytes from object storage', async () => {
+  const calls=[];
+  let transactions=0;
+  const job={
+    id:'123e4567-e89b-12d3-a456-426614174000',
+    company_id:'company-1',
+    file_name:'invoice.pdf',
+    mime_type:'application/pdf',
+    storage_key:'companies/company-1/documents/123e4567-e89b-12d3-a456-426614174000'
+  };
+  const db={
+    async transaction(work) {
+      transactions++;
+      const client={async query(sql,values=[]) {
+        calls.push({sql,values});
+        if(sql.includes('SELECT id FROM company_documents')) return {rows:[{id:job.id}]};
+        if(sql.includes('RETURNING *')) return {rows:[job]};
+        return {rows:[],rowCount:1};
+      }};
+      return work(client);
+    },
+    async query(sql,values=[]) { calls.push({sql,values}); return {rows:[],rowCount:1}; }
+  };
+  const downloaded=[];
+  const storage={async download(key){downloaded.push(key);return Buffer.from('%PDF-1.4 test document');}};
+  const openai={responses:{async create(){
+    return {output_text:JSON.stringify({
+      document_type:'other',needs_review:[],confidence:'high'
+    })};
+  }}};
+  const worker=startDocumentWorker(db,openai,{intervalMs:100000,storage});
+  const pending=worker.tick();
+  await pending;
+  worker.stop();
+  assert.equal(downloaded.length,1);
+  assert.equal(downloaded[0],job.storage_key);
+  assert.equal(transactions,2);
+  assert.ok(calls.some(call=>call.sql.includes('FOR UPDATE SKIP LOCKED')));
+  const save=calls.find(call=>call.sql.includes('extraction_status=$1'));
+  assert.ok(save);
+  assert.equal(save.values[0],'ready_for_review');
+  assert.ok(save.sql.includes('extraction_json=$2::jsonb'));
+});
