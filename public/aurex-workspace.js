@@ -42,6 +42,7 @@
     {name:'Documents',keywords:'documents upload OCR files extraction',target:'documents'},
     {name:'Banking & ledger',keywords:'banking transactions reconciliation ledger accounts',target:'banking'},
     {name:'Working capital',keywords:'working capital receivables payables collections',target:'working-capital'},
+    {name:'Intelligence',keywords:'intelligence AI insights analysis recommendations finance',target:'intelligence'},
     {name:'Clients & suppliers',keywords:'clients customers suppliers directory company profiles',target:'clients'},
     {name:'Activity & audit trail',keywords:'activity history audit log recorded actions',target:'activity'},
     {name:'Reports & exports',keywords:'reports export profit loss cashflow',target:'reports'},
@@ -105,9 +106,9 @@
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
-    const homeTargets=['today','finance','departments','invoices','documents','banking','working-capital','clients','activity','support','users','password'];
+    const homeTargets=['today','finance','departments','invoices','documents','banking','working-capital','intelligence','clients','activity','support','users','password'];
     if(homeTargets.includes(target))window.returnToAurexHome?.();
-    const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','clients','support','users','password'].includes(target)?'today':target;
+    const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','intelligence','clients','support','users','password'].includes(target)?'today':target;
     setActive(activeTarget);
     if(target==='departments'){
       lastFocus=document.activeElement;
@@ -124,7 +125,7 @@
     if(target==='support'){byId('account-support')?.click();return;}
     if(target==='users'){byId('account-users-open')?.click();return;}
     if(target==='password'){byId('account-password-open')?.click();return;}
-    if(['invoices','documents','banking','working-capital','activity'].includes(target)){window.aurexSelectFinanceTab?.(target==='activity'?'activity':target);return;}
+    if(['invoices','documents','banking','working-capital','intelligence','activity'].includes(target)){window.aurexSelectFinanceTab?.(target==='activity'?'activity':target);return;}
   }
   function closeDepartment(){
     department.classList.remove('open');
