@@ -1283,32 +1283,36 @@ main,
 }
 
 
-/* Desktop-layout-on-phone fix: keep the Finance tab rail above the animated header.
-   The fixed 1280px viewport intentionally prevents phone-width media queries from
-   activating, so this stacking order must apply at every viewport width. */
-.app-header{z-index:10!important}
-#finance-workspace-tabs{position:sticky!important;top:0!important;z-index:30!important;isolation:isolate}
-#finance-workspace-tabs button{position:relative;z-index:1;pointer-events:auto!important;touch-action:manipulation}
-
-
-/* Final Finance navigation hit-testing layer for fixed desktop viewport on phones.
-   Keep the header below the tab rail in the same main stacking context. */
-.app-header{z-index:0!important}
-#finance-workspace-container{position:relative!important;z-index:1!important}
+/* Finance tab hit-target correction.
+   Keep the tab rail in normal document flow: a sticky rail at the top of the
+   fixed 1280px phone viewport could occupy the same hit area as the header.
+   Preserve the header's account-menu stacking layer without covering tabs. */
+.app-header{position:relative!important;z-index:1000!important;overflow:visible!important}
+#finance-workspace-container{position:relative!important;z-index:auto!important;isolation:auto!important}
 #finance-workspace-tabs{
-  position:sticky!important;
-  top:0!important;
-  z-index:1001!important;
-  isolation:isolate!important;
+  position:relative!important;
+  top:auto!important;
+  z-index:auto!important;
+  display:flex!important;
+  overflow-x:auto!important;
+  overflow-y:visible!important;
+  isolation:auto!important;
   pointer-events:auto!important;
+  scroll-behavior:auto!important;
 }
 #finance-workspace-tabs button{
   position:relative!important;
-  z-index:1!important;
+  z-index:auto!important;
   display:inline-flex!important;
   flex:0 0 auto!important;
   box-sizing:border-box!important;
-  margin:0 1px!important;
+  margin:0!important;
+  transform:none!important;
   pointer-events:auto!important;
   touch-action:manipulation!important;
+}
+#finance-workspace-tabs button[hidden]{
+  display:none!important;
+  visibility:hidden!important;
+  pointer-events:none!important;
 }
