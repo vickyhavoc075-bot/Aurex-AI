@@ -72,7 +72,7 @@ async function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()
           if(!savedImportId)throw new Error('Bank statement import could not be persisted.');
           for(const [lineIndex,line] of extracted.bank_transactions.slice(0,5000).entries()){
             const amount=Number(line.amount),direction=line.direction==='credit'?'credit':line.direction==='debit'?'debit':null;
-            if(!direction||!Number.isFinite(amount)||amount<=0||!/^d{4}-d{2}-d{2}$/.test(String(line.date||'')))continue;
+            if(!direction||!Number.isFinite(amount)||amount<=0||!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(line.date||'')))continue;
             let amountMinor;try{amountMinor=toMinorUnits(amount,currency)}catch{continue}
             let balanceMinor=null;if(line.balance!=null&&Number.isFinite(Number(line.balance))){try{balanceMinor=toMinorUnits(Number(line.balance),currency)}catch{}}
             const lineId=crypto.createHash('sha256').update(job.id+':'+lineIndex).digest('hex');
