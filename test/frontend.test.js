@@ -652,3 +652,9 @@ test('Clients and Reports workspaces are placed above the Finance graph and resp
   assert.match(html, /if\(document\.body\.dataset\.demoRole==='user'\)return/);
   assert.match(html, /\$\('clients-open'\)\.addEventListener\('click',showClientDirectory\)/);
 });
+
+
+test('PDF / Print report selection opens the print window branch',()=>{
+  assert.match(html, /<option value="print">PDF \/ Print<\/option>/);
+  assert.match(html, /if\(format==='print'\)\{\s*win=window\.open\('','_blank'\)/);
+});
