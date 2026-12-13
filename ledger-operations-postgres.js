@@ -81,20 +81,27 @@ export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCod
   const period=await one(db,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd]);
   const bookClosing=num(book?.balance_minor),periodNet=num(period?.net_minor),matchedNet=matched.reduce((sum,item)=>sum+item.amountMinor,0);
   const outstandingNet=periodNet-matchedNet,adjustedStatement=statementClosing+outstandingNet,difference=adjustedStatement-bookClosing;
+  let finalBookClosing=bookClosing,finalOutstandingNet=outstandingNet,finalDifference=difference;
   if(difference!==0)reject('The statement does not reconcile. Check unmatched bank statement lines, missing ledger entries, duplicate matches and the closing balance. Book closing: '+bookClosing+'. Adjusted statement: '+adjustedStatement+'. Difference: '+difference+'.');
   const reconciliationId=crypto.randomUUID();
   await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    const latestBook=await one(client,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd]);
+    const latestPeriod=await one(client,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd]);
+    finalBookClosing=num(latestBook?.balance_minor);
+    finalOutstandingNet=num(latestPeriod?.net_minor)-matchedNet;
+    finalDifference=statementClosing+finalOutstandingNet-finalBookClosing;
+    if(finalDifference!==0)reject('The ledger changed while reconciliation was being prepared. Refresh and reconcile the current statement balance again.',409);
     for(const item of matched)if(await one(client,'SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[companyId,item.journalId]))reject('A selected ledger transaction has already been reconciled.');
     await client.query(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,0,'reconciled',now())`,
-      [reconciliationId,companyId,accountCode,statementStart,statementEnd,statementClosing,bookClosing]);
+      [reconciliationId,companyId,accountCode,statementStart,statementEnd,statementClosing,finalBookClosing]);
     for(const item of matched)await client.query('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES($1,$2,$3,$4)',
       [reconciliationId,companyId,item.journalId,item.amountMinor]);
     await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
-      [companyId,actorUserId,'bank_reconciliation_completed',reconciliationId,JSON.stringify({accountCode,start:statementStart,end:statementEnd,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,matchedCount:matched.length,outstandingBookItemsMinor:outstandingNet})]);
+      [companyId,actorUserId,'bank_reconciliation_completed',reconciliationId,JSON.stringify({accountCode,start:statementStart,end:statementEnd,statementClosingMinor:statementClosing,bookClosingMinor:finalBookClosing,matchedCount:matched.length,outstandingBookItemsMinor:finalOutstandingNet})]);
   });
-  return {reconciled:true,reconciliationId,accountCode,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,outstandingBookItemsMinor:outstandingNet,differenceMinor:difference,matchedCount:matched.length};
+  return {reconciled:true,reconciliationId,accountCode,statementClosingMinor:statementClosing,bookClosingMinor:finalBookClosing,outstandingBookItemsMinor:finalOutstandingNet,differenceMinor:finalDifference,matchedCount:matched.length};
 }
 
 export async function applyAdvancePostgres(db,{companyId,actorUserId,kind,party,advanceReference,invoiceReference,date,amount}) {
