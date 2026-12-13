@@ -611,7 +611,7 @@ window.aurexFormatMoney=function(value,sourceCurrency,minorUnits){
 var money=function(n){return window.aurexFormatMoney(n,window.aurexFxState.base||'INR',false)};
 var base=new Date();
 var dstr=function(d){var x=new Date(base);x.setDate(x.getDate()+d);return x.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
-function dateAfterDays(days){var x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDate()+days);return x.toISOString()}
+function dateAfterDays(days){var x=new Date();x.setHours(12,0,0,0);x.setDate(x.getDate()+days);return x.toISOString().slice(0,10)}
 function daysUntil(date,fallback){if(!date)return Number(fallback)||0;var today=new Date();today.setHours(0,0,0,0);var target=new Date(date);if(!Number.isFinite(target.getTime()))return Number(fallback)||0;target.setHours(0,0,0,0);return Math.ceil((target-today)/86400000)}
 function recvDay(r){var expected=daysUntil(r.expectedDate,r.due+Math.max(0,r.delay));return Math.max(1,expected-S.speed)}
 function payDay(p){return Math.max(1,daysUntil(p.expectedDate,p.due-p.early))}
