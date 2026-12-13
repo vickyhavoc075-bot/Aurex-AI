@@ -106,6 +106,22 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     }
     await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
 
+    // Client and Reports panels must be rendered before the Finance graph, not below it.
+    assert.equal(await page.locator('#clients-open').isVisible(), true, `${label}: Clients must be available for every access role`);
+    await page.locator('#clients-open').click();
+    assert.equal(await page.locator('#client-directory').isVisible(), true, `${label}: Clients directory did not open`);
+    assert.equal(await page.locator('#client-directory').evaluate(el => !!(el.compareDocumentPosition(document.getElementById('finance-workspace-container')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, `${label}: Clients panel is not positioned above the Finance graph`);
+    await page.locator('#aurex-home-link').click();
+    if (accessType === 'user') {
+      assert.equal(await page.locator('#reports-open').isVisible(), false, `${label}: Reports must remain restricted for Users`);
+    } else {
+      assert.equal(await page.locator('#reports-open').isVisible(), true, `${label}: Reports should be available to Admin/Developer`);
+      await page.locator('#reports-open').click();
+      assert.equal(await page.locator('#reports-panel').isVisible(), true, `${label}: Reports panel did not open`);
+      assert.equal(await page.locator('#reports-panel').evaluate(el => !!(el.compareDocumentPosition(document.getElementById('finance-workspace-container')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, `${label}: Reports panel is not positioned above the Finance graph`);
+      await page.locator('#reports-back').click();
+    }
+
     const tabKeys = accessType === 'user' ? ['overview', 'invoices', 'documents'] : ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'intelligence', 'activity'];
     if (accessType === 'user') {
       for (const restricted of ['banking', 'working-capital', 'intelligence', 'activity']) {
