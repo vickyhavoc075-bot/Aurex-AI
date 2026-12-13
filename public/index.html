@@ -1316,6 +1316,24 @@ async function loadServerLedgerReports(){
   var cashBody=document.createElement('tbody');r.cashMovements.forEach(function(item){var row=document.createElement('tr');[item.month,fmt.format(item.net_minor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))].forEach(function(value){var td=document.createElement('td');td.textContent=String(value);row.append(td)});cashBody.append(row)});
   if(!r.cashMovements.length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=2;td.textContent='No posted cash movements in this period.';row.append(td);cashBody.append(row)}
   cashTable.append(cashBody);details.append(cashTable);
+  var cf=r.cashFlowStatement||null;
+  if(cf){
+   var cfHeading=document.createElement('h5');cfHeading.textContent='Management cash flow statement';details.append(cfHeading);
+   var cfNote=document.createElement('p');cfNote.className='sub';cfNote.textContent=cf.basis||'Classified from posted journal source types.';details.append(cfNote);
+   var cfRows=[['Operating activities',cf.netOperatingMinor],['Investing activities',cf.netInvestingMinor],['Financing activities',cf.netFinancingMinor],['Unclassified cash movements',cf.netUnclassifiedMinor],['Internal cash transfers',cf.internalTransfersMinor],['Net change in cash',cf.netChangeMinor]];
+   var cfTable=document.createElement('table'),cfHead=document.createElement('thead'),cfHeadRow=document.createElement('tr');
+   ['Cash flow category','Net movement'].forEach(function(label){var th=document.createElement('th');th.textContent=label;cfHeadRow.append(th)});cfHead.append(cfHeadRow);cfTable.append(cfHead);
+   var cfBody=document.createElement('tbody');
+   cfRows.forEach(function(item){var row=document.createElement('tr');item.forEach(function(value,index){var td=document.createElement('td');td.textContent=index===0?String(value):fmt.format(Number(value||0)/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits));row.append(td)});cfBody.append(row)});
+   cfTable.append(cfBody);details.append(cfTable);
+   var cfEntriesHeading=document.createElement('h5');cfEntriesHeading.textContent='Cash flow transaction detail';details.append(cfEntriesHeading);
+   var cfDetail=document.createElement('table'),cfDetailHead=document.createElement('thead'),cfDetailHeadRow=document.createElement('tr');
+   ['Date','Classification','Source','Reference','Description','Net movement'].forEach(function(label){var th=document.createElement('th');th.textContent=label;cfDetailHeadRow.append(th)});cfDetailHead.append(cfDetailHeadRow);cfDetail.append(cfDetailHead);
+   var cfDetailBody=document.createElement('tbody');
+   (cf.entries||[]).forEach(function(item){var row=document.createElement('tr');[item.entry_date,item.classification,item.source_type,item.source_id,item.description,fmt.format(Number(item.net_minor||0)/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))].forEach(function(value){var td=document.createElement('td');td.textContent=value==null?'':String(value);row.append(td)});cfDetailBody.append(row)});
+   if(!(cf.entries||[]).length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;td.textContent='No posted cash transactions in this period.';row.append(td);cfDetailBody.append(row)}
+   cfDetail.append(cfDetailBody);details.append(cfDetail);
+  }
   status.textContent='Loaded from server-posted ledger · '+r.period.from+' to '+r.period.to+' · as of '+r.period.asOf+'.';
  }catch(error){status.textContent='Ledger report unavailable: '+error.message+' Existing browser-workspace reports remain separate.'}
  finally{if(button)button.disabled=false}
