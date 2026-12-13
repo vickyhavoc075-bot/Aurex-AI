@@ -71,6 +71,9 @@ async function runDevice({ label, engine, contextOptions }) {
       role: document.body.dataset.demoRole || '',
       loginHidden: document.getElementById('demo-login')?.hidden,
       overlayClass: document.getElementById('department-overlay')?.className || '',
+      overlayDisplay: getComputedStyle(document.getElementById('department-overlay')).display,
+      overlayVisibility: getComputedStyle(document.getElementById('department-overlay')).visibility,
+      overlayRect: (() => { const r = document.getElementById('department-overlay').getBoundingClientRect(); return { width: r.width, height: r.height }; })(),
       employeeEntry: sessionStorage.getItem('aurex-demo-employee-entry')
     }));
     assert.ok(loginTransition.overlayClass.includes('open'),
