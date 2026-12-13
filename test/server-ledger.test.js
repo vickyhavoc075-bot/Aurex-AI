@@ -30,7 +30,7 @@ const baseUrl = 'http://127.0.0.1:' + server.address().port;
 
 // Exercise the real employee authentication flow in integration tests. Never bypass
 // the production session or CSRF middleware just to reach financial endpoints.
-const bootstrap = await apiFetch('/api/auth/bootstrap-admin', {
+const bootstrap = await fetch(baseUrl + '/api/auth/bootstrap-admin', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -77,7 +77,7 @@ after(async () => {
 });
 
 async function post(transaction) {
-  const response = await fetch(baseUrl + '/api/ledger/post-transaction', {
+  const response = await apiFetch('/api/ledger/post-transaction', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ transaction: { date: '2026-12-12', currency: 'INR', ...transaction } })
@@ -91,12 +91,12 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
     body:JSON.stringify({date:'2026-12-01',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:90}]})
   });
   assert.equal(unbalancedOpening.status,400,'unbalanced opening balances must be rejected');
-  let invalidOpeningDate=await fetch(baseUrl+'/api/ledger/opening-balances',{
+  let invalidOpeningDate=await apiFetch('/api/ledger/opening-balances',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-02-30',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:100}]})
   });
   assert.equal(invalidOpeningDate.status,400,'invalid calendar dates must be rejected');
-  let opening = await fetch(baseUrl + '/api/ledger/opening-balances', {
+  let opening = await apiFetch('/api/ledger/opening-balances', {
     method:'POST', headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-12-01',lines:[
       {accountCode:'1000',debit:5000},
@@ -108,35 +108,35 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   const openingData=await opening.json();
   assert.equal(openingData.totalDebitMinor,600000);
   assert.equal(openingData.totalCreditMinor,600000);
-  let invalidOpening=await fetch(baseUrl+'/api/ledger/opening-balances',{
+  let invalidOpening=await apiFetch('/api/ledger/opening-balances',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-12-01',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:90}]})
   });
   assert.equal(invalidOpening.status,409,'opening balances cannot be posted twice');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='opening_balances_posted'").get().n,1);
 
-  let mismatch=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+  let mismatch=await apiFetch('/api/ledger/reconcile-bank',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-02',statementEnd:'2026-12-10',statementClosingBalance:1001,matchedEntries:[]})
   });
   assert.equal(mismatch.status,409,'bank statement closing balance must reconcile to book balance');
-  let openingRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+  let openingRecon=await apiFetch('/api/ledger/reconcile-bank',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-02',statementEnd:'2026-12-10',statementClosingBalance:1000,matchedEntries:[]})
   });
   assert.equal(openingRecon.status,201,await openingRecon.clone().text());
   let result = await post({ id:'int-capital', type:'investor', party:'Integration Owner', amount:5000, cashAccountCode:'1010', status:'completed' });
   assert.equal(result.status, 201);
-  const journalsResponse=await fetch(baseUrl+'/api/ledger/journals');
+  const journalsResponse=await apiFetch('/api/ledger/journals');
   const journalRows=(await journalsResponse.json()).journals;
   const capitalJournalId=journalRows.find(row=>row.source_id==='int-capital')?.id;
   assert.ok(capitalJournalId,'capital funding journal should be available for bank matching');
-  let capitalRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+  let capitalRecon=await apiFetch('/api/ledger/reconcile-bank',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:capitalJournalId,statementAmount:5000}]})
   });
   assert.equal(capitalRecon.status,201,await capitalRecon.clone().text());
-  const duplicateRecon=await fetch(baseUrl+'/api/ledger/reconcile-bank',{
+  const duplicateRecon=await apiFetch('/api/ledger/reconcile-bank',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({accountCode:'1010',statementStart:'2026-12-11',statementEnd:'2026-12-12',statementClosingBalance:6000,matchedEntries:[{journalEntryId:capitalJournalId,statementAmount:5000}]})
   });
@@ -196,7 +196,7 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
   result = await post({ id:'int-loan-overpayment', type:'loan-out', party:'Integration Bank', amount:651, interestAmount:50, status:'completed' });
   assert.equal(result.status, 409);
 
-  const trial = await fetch(baseUrl + '/api/ledger/trial-balance');
+  const trial = await apiFetch('/api/ledger/trial-balance');
   const trialData = await trial.json();
   assert.equal(trial.status, 200);
   assert.equal(trialData.balanced, true);
@@ -210,10 +210,10 @@ test('server enforces refund, loan, GST, TDS and tax settlement controls end to 
 test('fixed asset register posts depreciation with residual-value and audit controls', async () => {
   const purchase=await post({id:'int-fixed-asset-purchase',type:'asset-buy',party:'Asset Vendor',amount:1000,cashAccountCode:'1010',status:'completed',reference:'FA-INV-001'});
   assert.equal(purchase.status,201,JSON.stringify(purchase));
-  const journalRows=(await (await fetch(baseUrl+'/api/ledger/journals')).json()).journals;
+  const journalRows=(await (await apiFetch('/api/ledger/journals')).json()).journals;
   const acquisition=journalRows.find(row=>row.source_id==='int-fixed-asset-purchase');
   assert.ok(acquisition);
-  const registration=await fetch(baseUrl+'/api/ledger/fixed-assets',{
+  const registration=await apiFetch('/api/ledger/fixed-assets',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({acquisitionJournalId:acquisition.id,asset:{
       name:'Office laptop',reference:'FA-LAPTOP-001',cost:1000,residualValue:100,
@@ -222,12 +222,12 @@ test('fixed asset register posts depreciation with residual-value and audit cont
   });
   assert.equal(registration.status,201,await registration.clone().text());
   const assetId=(await registration.json()).assetId;
-  const beforeService=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
+  const beforeService=await apiFetch('/api/ledger/fixed-assets/'+assetId+'/depreciate',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({throughDate:'2026-12-14'})
   });
   assert.equal(beforeService.status,400);
-  const depreciation=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
+  const depreciation=await apiFetch('/api/ledger/fixed-assets/'+assetId+'/depreciate',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({throughDate:'2027-02-28'})
   });
@@ -235,12 +235,12 @@ test('fixed asset register posts depreciation with residual-value and audit cont
   const depData=await depreciation.json();
   assert.equal(depData.depreciationMinor,7500);
   assert.equal(depData.accumulatedDepreciationMinor,7500);
-  const duplicate=await fetch(baseUrl+'/api/ledger/fixed-assets/'+assetId+'/depreciate',{
+  const duplicate=await apiFetch('/api/ledger/fixed-assets/'+assetId+'/depreciate',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({throughDate:'2027-02-28'})
   });
   assert.equal(duplicate.status,409);
-  const assets=await (await fetch(baseUrl+'/api/ledger/fixed-assets')).json();
+  const assets=await (await apiFetch('/api/ledger/fixed-assets')).json();
   assert.equal(assets.assets.length,1);
   assert.equal(assets.assets[0].accumulated_depreciation_minor,7500);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_audit_events WHERE event_type='fixed_asset_registered'").get().n,1);
@@ -253,7 +253,7 @@ test('supplier advances are recorded as assets and applied against matching bill
   assert.equal(result.status,201,JSON.stringify(result));
   result=await post({id:'int-supplier-advance',type:'supplier-advance',party:'Advance Supplier',amount:100,reference:'ADV-PREPAY-001',cashAccountCode:'1010',status:'completed'});
   assert.equal(result.status,201,JSON.stringify(result));
-  const apply=await fetch(baseUrl+'/api/ledger/apply-supplier-advance',{
+  const apply=await apiFetch('/api/ledger/apply-supplier-advance',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({party:'Advance Supplier',advanceReference:'ADV-PREPAY-001',billReference:'ADV-BILL-001',amount:100,date:'2026-12-12'})
   });
@@ -261,7 +261,7 @@ test('supplier advances are recorded as assets and applied against matching bill
   const applied=await apply.json();
   assert.equal(applied.remainingAdvanceMinor,0);
   assert.equal(applied.remainingBillMinor,40000);
-  const overApply=await fetch(baseUrl+'/api/ledger/apply-supplier-advance',{
+  const overApply=await apiFetch('/api/ledger/apply-supplier-advance',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({party:'Advance Supplier',advanceReference:'ADV-PREPAY-001',billReference:'ADV-BILL-001',amount:1,date:'2026-12-12'})
   });
@@ -283,7 +283,7 @@ test('customer advances remain liabilities until applied against earned sales in
   assert.equal(result.status,201,JSON.stringify(result));
   result=await post({id:'int-customer-advance-receipt',type:'advance',party:'Advance Customer',amount:100,reference:'ADV-CUST-PREPAY-001',cashAccountCode:'1010',status:'completed'});
   assert.equal(result.status,201,JSON.stringify(result));
-  const apply=await fetch(baseUrl+'/api/ledger/apply-customer-advance',{
+  const apply=await apiFetch('/api/ledger/apply-customer-advance',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({party:'Advance Customer',advanceReference:'ADV-CUST-PREPAY-001',invoiceReference:'ADV-CUST-INV-001',amount:100,date:'2026-12-12'})
   });
@@ -291,7 +291,7 @@ test('customer advances remain liabilities until applied against earned sales in
   const applied=await apply.json();
   assert.equal(applied.remainingAdvanceMinor,0);
   assert.equal(applied.remainingInvoiceMinor,20000);
-  const overApply=await fetch(baseUrl+'/api/ledger/apply-customer-advance',{
+  const overApply=await apiFetch('/api/ledger/apply-customer-advance',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({party:'Advance Customer',advanceReference:'ADV-CUST-PREPAY-001',invoiceReference:'ADV-CUST-INV-001',amount:1,date:'2026-12-12'})
   });
@@ -307,7 +307,7 @@ test('customer advances remain liabilities until applied against earned sales in
 
 
 test('audit history endpoint returns traceable company ledger events', async () => {
-  const response=await fetch(baseUrl+'/api/ledger/audit-events');
+  const response=await apiFetch('/api/ledger/audit-events');
   assert.equal(response.status,200);
   const data=await response.json();
   assert.ok(Array.isArray(data.events));
