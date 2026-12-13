@@ -2,6 +2,8 @@ const CURRENCY_CODE=/^[A-Z]{3}$/;
 const isValidIsoDate=value=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(String(value||'')))return false;const parsed=new Date(value+'T00:00:00Z');return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;};
 
 export function ensureFxSchema(db){
+  // PostgreSQL schema is managed exclusively by versioned SQL migrations.
+  if (typeof db.query === 'function') return;
   const columns=db.pragma('table_info(companies)');
   if(!columns.some(column=>column.name==='display_currency')){
     db.exec("ALTER TABLE companies ADD COLUMN display_currency TEXT NOT NULL DEFAULT 'INR'");
@@ -29,10 +31,18 @@ export async function fetchFxRate(db,from,to,{date=null,fetchImpl=globalThis.fet
   const base=validateCurrencyCode(from),quote=validateCurrencyCode(to);
   if(date&&(!isValidIsoDate(date)||date>new Date(now).toISOString().slice(0,10)))throw new Error('Historical exchange-rate date must be a valid date no later than today.');
   if(base===quote)return{base,quote,rate:1,rateDate:date||new Date(now).toISOString().slice(0,10),source:'Identity',fetchedAt:new Date(now).toISOString(),stale:false};
-  const cachedQuery=date
-    ? db.prepare('SELECT * FROM exchange_rates WHERE base_currency=? AND quote_currency=? AND rate_date=?')
-    : db.prepare('SELECT * FROM exchange_rates WHERE base_currency=? AND quote_currency=? ORDER BY rate_date DESC LIMIT 1');
-  const cached=date?cachedQuery.get(base,quote,date):cachedQuery.get(base,quote);
+  let cached;
+  if (typeof db.query === 'function') {
+    const result = date
+      ? await db.query('SELECT * FROM exchange_rates WHERE base_currency=$1 AND quote_currency=$2 AND rate_date=$3', [base, quote, date])
+      : await db.query('SELECT * FROM exchange_rates WHERE base_currency=$1 AND quote_currency=$2 ORDER BY rate_date DESC LIMIT 1', [base, quote]);
+    cached = result.rows[0] || null;
+  } else {
+    const cachedQuery=date
+      ? db.prepare('SELECT * FROM exchange_rates WHERE base_currency=? AND quote_currency=? AND rate_date=?')
+      : db.prepare('SELECT * FROM exchange_rates WHERE base_currency=? AND quote_currency=? ORDER BY rate_date DESC LIMIT 1');
+    cached=date?cachedQuery.get(base,quote,date):cachedQuery.get(base,quote);
+  }
   const cacheAge=cached?now-Date.parse(cached.fetched_at):Infinity;
   if(date&&cached)return{base,quote,rate:cached.rate,rateDate:cached.rate_date,source:cached.source,fetchedAt:cached.fetched_at,stale:false};
   if(!date&&cached&&cacheAge<6*60*60*1000)return{base,quote,rate:cached.rate,rateDate:cached.rate_date,source:cached.source,fetchedAt:cached.fetched_at,stale:false};
@@ -45,10 +55,17 @@ export async function fetchFxRate(db,from,to,{date=null,fetchImpl=globalThis.fet
     const payload=await response.json(),rate=Number(payload?.rates?.[quote]),rateDate=String(payload?.date||'');
     if(!Number.isFinite(rate)||rate<=0||!/^\d{4}-\d{2}-\d{2}$/.test(rateDate))throw new Error('Exchange-rate provider returned an invalid rate.');
     const fetchedAt=new Date(now).toISOString();
-    db.prepare(`INSERT INTO exchange_rates(base_currency,quote_currency,rate_date,rate,source,fetched_at)
-      VALUES(?,?,?,?,?,?) ON CONFLICT(base_currency,quote_currency,rate_date) DO UPDATE SET
-      rate=excluded.rate,source=excluded.source,fetched_at=excluded.fetched_at`)
-      .run(base,quote,rateDate,rate,'Frankfurter / ECB reference rates',fetchedAt);
+    if (typeof db.query === 'function') {
+      await db.query(`INSERT INTO exchange_rates(base_currency,quote_currency,rate_date,rate,source,fetched_at)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(base_currency,quote_currency,rate_date) DO UPDATE SET
+        rate=excluded.rate,source=excluded.source,fetched_at=excluded.fetched_at`,
+        [base,quote,rateDate,rate,'Frankfurter / ECB reference rates',fetchedAt]);
+    } else {
+      db.prepare(`INSERT INTO exchange_rates(base_currency,quote_currency,rate_date,rate,source,fetched_at)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(base_currency,quote_currency,rate_date) DO UPDATE SET
+        rate=excluded.rate,source=excluded.source,fetched_at=excluded.fetched_at`)
+        .run(base,quote,rateDate,rate,'Frankfurter / ECB reference rates',fetchedAt);
+    }
     return{base,quote,rate,rateDate,source:'Frankfurter / ECB reference rates',fetchedAt,stale:false};
   }catch(error){
     if(!date&&cached&&cacheAge<7*24*60*60*1000)return{base,quote,rate:cached.rate,rateDate:cached.rate_date,source:cached.source,fetchedAt:cached.fetched_at,stale:true,warning:'Live rates are unavailable. This cached rate may be stale.'};
