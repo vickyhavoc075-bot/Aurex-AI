@@ -446,6 +446,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email}));
   });
   create();res.status(201).json({companyId,name,adminEmail:email});
  }catch(error){res.status(500).json({error:'Company workspace could not be created.'})}
