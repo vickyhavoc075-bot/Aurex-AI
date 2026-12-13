@@ -1810,7 +1810,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     table.append(body);details.append(table);journals.append(details);
    });
   }catch(err){status.textContent='Could not load the ledger: '+err.message}
-  finally{refresh.disabled=false;window.aurexRefreshOpenItems?.()}
+  finally{refresh.disabled=false;window.aurexRefreshOpenItems?.();window.aurexRefreshServerLedgerSummary?.()}
  }
  refresh.addEventListener('click',load);
  window.addEventListener('aurex-ledger-updated',load);
