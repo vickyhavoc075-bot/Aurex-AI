@@ -116,3 +116,11 @@ The server's upload/download/delete routes still use SQLite's `file_data` BLOB a
 - Added a PostgreSQL router smoke test and extended syntax checks.
 
 The PostgreSQL router intentionally returns HTTP 501 for routes not yet migrated rather than allowing those requests to reach synchronous SQLite handlers. Remaining route work includes advance applications, opening balances, bank reconciliation and statement review, remaining finance settings/open-items, AI conversation endpoints, support, and any remaining UI API paths. Do not set `DATABASE_URL` on Render yet.
+
+### Remaining ledger operations
+
+- Added `ledger-operations-postgres.js` for opening balances, bank reconciliation, and supplier/customer advance applications.
+- Opening balances require an untouched company ledger, valid balance-sheet accounts, unique account lines and exact debit/credit equality; the final transaction rechecks the no-existing-journal condition under a company lock.
+- Bank reconciliation validates each selected journal against account, date, currency and signed statement amount, calculates adjusted closing balances, and writes the reconciliation, matched lines and audit event atomically.
+- Supplier/customer advance applications recheck both the unapplied advance and open invoice/bill balances under row locks before writing the application journal, application record and audit event.
+- Added unit tests for these PostgreSQL operations.
