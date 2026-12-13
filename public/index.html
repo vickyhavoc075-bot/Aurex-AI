@@ -297,8 +297,9 @@ body.demo-locked main{display:none}
 
 <section class="company-workspace" id="client-directory" hidden>
  <div class="company-head"><div><div class="sub">AUREX · RELATIONSHIP DIRECTORY</div><h2 style="font-size:22px;margin:3px 0">Clients & business partners</h2><div class="sub">All customer and supplier profiles in one place.</div></div><span class="sub" id="client-count"></span></div>
- <div class="company-action-row"><input id="client-search" type="search" placeholder="Search client or supplier" aria-label="Search clients" style="max-width:360px;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"></div>
- <div id="client-list" class="company-stat-grid"></div>
+ <div class="company-action-row"><input id="client-search" type="search" placeholder="Search client or supplier" aria-label="Search clients" style="max-width:360px;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"><button class="btn" id="client-add-toggle" type="button">+ Add client / supplier</button></div>
+  <form id="client-add-form" hidden><div class="settings-grid"><label>Company name<input id="client-add-name" maxlength="120" required></label><label>Relationship<select id="client-add-type"><option>Customer</option><option>Supplier</option><option>Customer & Supplier</option></select></label><label>Industry<input id="client-add-industry" maxlength="120"></label></div><button class="btn" type="submit">Create company profile</button><span class="sub" id="client-add-status" role="status"></span></form>
+  <div id="client-list" class="company-stat-grid"></div>
 </section>
 
 
@@ -984,16 +985,8 @@ $('cfg-save').addEventListener('click',async function(){
 
 function escHTML(s){return String(s).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})}
 
-var PROFILE_KEY='aurex-company-profiles-v1',companyProfiles={};
-var demoClientProfiles=[
- {name:'Northstar Technologies Pvt Ltd',type:'Customer',industry:'Technology'},
- {name:'BluePeak Retail Solutions',type:'Customer',industry:'Retail'},
- {name:'Vertex Manufacturing Co.',type:'Supplier',industry:'Manufacturing'},
- {name:'Greenline Office Supplies',type:'Supplier',industry:'Office supplies'},
- {name:'Summit Logistics Services',type:'Customer / Supplier',industry:'Logistics'}
-];
-demoClientProfiles.forEach(function(d){if(!companyProfiles[d.name])companyProfiles[d.name]={name:d.name,type:d.type,contact:'',email:'',phone:'',website:'',industry:d.industry,taxId:'',address:'',notes:'',tasks:'',activity:[],demo:true};});
-try{localStorage.setItem(PROFILE_KEY,JSON.stringify(companyProfiles))}catch(e){}
+var PROFILE_KEY='aurex-company-profiles-v2',companyProfiles={};
+
 function renderClientDirectory(){
  var host=$('client-list'),query=($('client-search').value||'').trim().toLowerCase();
  var names=Object.keys(companyProfiles).filter(function(n){return n.toLowerCase().includes(query)}).sort(function(a,b){return a.localeCompare(b)});
@@ -1020,8 +1013,10 @@ var aurexHomeLink=$("aurex-home-link");if(aurexHomeLink){aurexHomeLink.style.cur
 
 $('client-search').addEventListener('input',renderClientDirectory);
 
-try{companyProfiles=JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}')||{}}catch(e){companyProfiles={}}
-function saveCompanyProfiles(){try{localStorage.setItem(PROFILE_KEY,JSON.stringify(companyProfiles))}catch(e){alert('Could not save company profile in this browser. Storage may be full.')}}
+function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
+try{companyProfiles=JSON.parse(localStorage.getItem(clientProfileStorageKey())||'{}')||{}}catch(e){companyProfiles={}}
+function saveCompanyProfiles(){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){alert('Could not save company profile in this browser. Storage may be full.')};fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).catch(function(){});}
+window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory()}catch(error){console.warn('AUREX client directory sync unavailable:',error.message)}};
 function profileFor(name,type){if(!companyProfiles[name])companyProfiles[name]={name:name,type:type||'Customer / Supplier',contact:'',email:'',phone:'',website:'',industry:'',taxId:'',address:'',notes:'',tasks:'',activity:[]};if(type)companyProfiles[name].type=type;return companyProfiles[name]}
 function ensureInvoiceCompany(name,extracted,kind){
  var key=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===name.trim().toLowerCase()})||name;
