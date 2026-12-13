@@ -1,9 +1,9 @@
 name: AUREX checks
 on:
   push:
-    branches: [aurex-upgrade, aurex-finance-completion]
+    branches: [aurex-upgrade, aurex-finance-completion, aurex-postgres-migration]
   pull_request:
-    branches: [aurex-upgrade]
+    branches: [aurex-upgrade, aurex-postgres-migration]
 jobs:
   finance-engine-tests:
     runs-on: ubuntu-latest
