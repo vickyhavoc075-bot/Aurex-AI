@@ -343,7 +343,7 @@ function requireEmployeeSession(req,res,next){
  const token=readCookie(req,'aurex_session');
  if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
  const hash=crypto.createHash('sha256').update(token).digest('hex');
- const row=db.prepare(`SELECT s.id AS session_id,s.expires_at,u.id,u.email,u.company_id,u.role,u.departments_json
+ const row=db.prepare(`SELECT s.id AS session_id,s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
  FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(hash);
  if(!row||Date.parse(row.expires_at)<=Date.now()){
   if(row)db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
@@ -351,6 +351,8 @@ function requireEmployeeSession(req,res,next){
  }
  req.user={id:row.id,email:row.email,company_id:row.company_id,role:row.role,departments:(()=>{try{return JSON.parse(row.departments_json)}catch{return []}})(),sessionId:row.session_id};
  if(!['GET','HEAD','OPTIONS'].includes(req.method)){
+  const suppliedCsrf=String(req.get('x-aurex-csrf')||'');
+  if(!constantTimeTextEqual(suppliedCsrf,row.csrf_token))return res.status(403).json({error:'The request security token is missing or expired. Refresh the page and try again.'});
   const origin=req.get('origin');
   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
  }
