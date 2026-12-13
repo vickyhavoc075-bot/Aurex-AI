@@ -1,7 +1,7 @@
 name: AUREX checks
 on:
   push:
-    branches: [aurex-upgrade]
+    branches: [aurex-upgrade, aurex-finance-completion]
   pull_request:
     branches: [aurex-upgrade]
 jobs:
