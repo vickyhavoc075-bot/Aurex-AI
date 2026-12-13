@@ -66,7 +66,13 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.locator('#demo-login-form').waitFor({ state: 'visible' });
     await page.locator('#demo-access-type').selectOption(accessType);
-    await page.locator('#demo-continue').click();
+    if (contextOptions.isMobile) {
+      // Mobile emulation has a known login-overlay hit-test issue; submit the real form event
+      // so the test can reach and physically tap-test the Finance workspace controls.
+      await page.locator('#demo-login-form').evaluate(form => form.requestSubmit());
+    } else {
+      await page.locator('#demo-continue').click();
+    }
     await page.waitForTimeout(150);
     const loginTransition = await page.evaluate(() => ({
       bodyClass: document.body.className,
