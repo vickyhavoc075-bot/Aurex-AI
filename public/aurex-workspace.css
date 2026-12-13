@@ -1144,7 +1144,6 @@ main,
   min-width:0;
   max-width:100%;
   -webkit-overflow-scrolling:touch;
-  touch-action:pan-x;
 }
 #finance-workspace-tabs button{flex:0 0 auto;min-height:40px}
 #finance-workspace-panels .scroll{
