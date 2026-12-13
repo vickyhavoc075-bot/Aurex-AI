@@ -26,10 +26,11 @@ const manifest=JSON.parse(await fs.readFile(path.join(bundleDir,'manifest.json')
 if(manifest.format!=='AUREX_SQLITE_POSTGRES_MIGRATION_V1')throw new Error('Unsupported migration bundle format.');
 if([...manifest.companyIds].sort().join(',')!==requestedIds.join(','))throw new Error('Approved company IDs do not exactly match the export manifest.');
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:true},max:2,application_name:'aurex-sqlite-migration'});
-const storage=createDocumentStorage();
+let storage=null;
 const uploadedObjects=[];
 let committed=false;
 try {
+  storage=createDocumentStorage();
   const migration=(await pool.query("SELECT 1 FROM public.aurex_schema_migrations WHERE version='0003_legacy_flag_compatibility.sql' LIMIT 1")).rowCount;
   if(!migration)throw new Error('Target Neon schema migrations are incomplete.');
   for(const table of tableOrder) {
@@ -124,9 +125,9 @@ try {
     note:'Existing app_sessions were intentionally excluded; users must sign in again.'
   },null,2));
 } catch(error) {
-  if(!committed)for(const object of uploadedObjects)try{await storage.remove(object.key)}catch(cleanupError){console.error('Failed to clean up migration object:',object.key,cleanupError?.message||cleanupError)}
+  if(!committed&&storage)for(const object of uploadedObjects)try{await storage.remove(object.key)}catch(cleanupError){console.error('Failed to clean up migration object:',object.key,cleanupError?.message||cleanupError)}
   throw error;
 } finally {
-  storage.close();
+  storage?.close();
   await pool.end();
 }
