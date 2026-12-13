@@ -434,7 +434,8 @@
     if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
     function selectTab(key,options){
-      if(!panelMap[key])return;
+      const targetButton=byId('finance-tab-'+key);
+      if(!panelMap[key]||(targetButton&&targetButton.hidden))return;
       Object.entries(panelMap).forEach(([tabKey,panel])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);if(button){button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;}panel.hidden=!active;});
       if(key==='invoices'||key==='banking')setEntryMode(key==='invoices'?'invoices':'transactions');
       if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
