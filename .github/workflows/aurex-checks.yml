@@ -28,4 +28,4 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium webkit
       - name: Test laptop, iPhone Safari and Android Chrome layouts
-        run: node test/browser-smoke.mjs
+        run: node scripts/browser-smoke.mjs
