@@ -1,0 +1,961 @@
+import express from 'express';
+import rateLimit from 'express-rate-limit';
+import { cleanSnapshot, calculateSnapshot } from '../finance-engine.js';
+import crypto from 'node:crypto';
+import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
+import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
+import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
+import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
+import { postTransactionPostgres } from '../ledger-postgres.js';
+import { extractDocument } from '../document-worker.js';
+import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
+import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres } from '../ledger-operations-postgres.js';
+
+const SESSION_TTL_MS=12*60*60*1000;
+const DEPARTMENTS=new Set(['finance']);
+
+function parseJsonArray(value) {
+  if(Array.isArray(value))return value;
+  try { const parsed=JSON.parse(String(value||'[]')); return Array.isArray(parsed)?parsed:[]; }
+  catch { return []; }
+}
+function constantTimeTextEqual(actual,expected) {
+  const a=Buffer.from(String(actual)),b=Buffer.from(String(expected));
+  return a.length===b.length&&crypto.timingSafeEqual(a,b);
+}
+function readCookie(req,name) {
+  const raw=String(req.headers.cookie||'');
+  for(const part of raw.split(';')) {
+    const i=part.indexOf('=');
+    if(i>0&&part.slice(0,i).trim()===name)return decodeURIComponent(part.slice(i+1).trim());
+  }
+  return '';
+}
+function writeSessionCookie(res,token,maxAge) {
+  const secure=(process.env.NODE_ENV==='production'||process.env.RENDER_SERVICE_ID)?' Secure;':'';
+  res.setHeader('Set-Cookie',`aurex_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge};${secure}`);
+}
+function clearSessionCookie(res) {
+  const secure=(process.env.NODE_ENV==='production'||process.env.RENDER_SERVICE_ID)?' Secure;':'';
+  res.setHeader('Set-Cookie',`aurex_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0;${secure}`);
+}
+const scryptAsync=(password,salt)=>new Promise((resolve,reject)=>crypto.scrypt(password,salt,64,(error,key)=>error?reject(error):resolve(key)));
+async function hashAccountPassword(password,salt=crypto.randomBytes(16).toString('hex')) {
+  const hash=await scryptAsync(password,salt);
+  return {salt,hash:hash.toString('hex')};
+}
+function validEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<=180; }
+function requireAdmin(req,res,next) {
+  if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+  next();
+}
+function pgError(error) {
+  if(error?.code==='23505')return 409;
+  if(error?.code==='23503')return 400;
+  return 500;
+}
+
+export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null,supportTransport=null,supportEmail='support@example.invalid'}) {
+  const router=express.Router();
+  const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false});
+  const userLimiter=rateLimit({windowMs:60_000,limit:12,standardHeaders:true,legacyHeaders:false});
+  const supportLimiter=rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
+  const documentLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+  const aiLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+
+
+  router.get('/health',async(_req,res)=>{
+    try { await db.query('SELECT 1');res.json({status:'ok',aiConfigured:Boolean(openai),accessControlConfigured:accessGateEnabled,
+      persistentDatabasePathConfigured:true,backupConfigured:false,backupLastSuccessAt:null,database:'connected',product:'AUREX Finance Intelligence'}); }
+    catch { res.status(503).json({status:'unavailable',database:'disconnected',product:'AUREX Finance Intelligence'}); }
+  });
+  router.get('/autonomy/status',(_req,res)=>res.json({worker:'server-side'}));
+  router.get('/backup/status',(_req,res)=>res.json({enabled:false,lastSuccessAt:null,lastError:'PostgreSQL backup and point-in-time recovery must be managed through Neon. SQLite file backups are disabled in PostgreSQL mode.'}));
+  router.post('/backup/run',(_req,res)=>res.status(503).json({error:'Manual SQLite backup is disabled in PostgreSQL mode. Use Neon backup and point-in-time recovery controls.'}));
+  router.post('/auth/register',(_req,res)=>res.status(403).json({error:'Self-registration is disabled. Ask your company administrator to create your account.'}));
+
+  router.get('/auth/status',async(_req,res)=>{
+    const result=await db.query('SELECT COUNT(*)::int AS count FROM app_users');
+    res.json({hasUsers:Number(result.rows[0]?.count||0)>0});
+  });
+
+  router.post('/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
+    try {
+      const configured=String(process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET||'');
+      const provided=String(req.headers['x-aurex-platform-bootstrap']||'');
+      if(configured.length<32||!constantTimeTextEqual(provided,configured))return res.status(403).json({error:'Platform bootstrap is not authorized. Configure the platform bootstrap secret and try again.'});
+      const existing=await db.query("SELECT 1 FROM app_users WHERE role='developer' LIMIT 1");
+      if(existing.rowCount)return res.status(409).json({error:'A platform developer account already exists.'});
+      const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+      if(!validEmail(email))return res.status(400).json({error:'Enter a valid platform email.'});
+      if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
+      const duplicate=await db.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
+      if(duplicate.rowCount)return res.status(409).json({error:'That email address already has an AUREX account.'});
+      const {salt,hash}=await hashAccountPassword(password);
+      await db.transaction(async client=>{
+        await client.query("SELECT pg_advisory_xact_lock(724190339)");
+        const already=await client.query("SELECT 1 FROM app_users WHERE role='developer' LIMIT 1");
+        if(already.rowCount)throw new Error('DEVELOPER_EXISTS');
+        await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,'aurex-platform','developer','[]'::jsonb)",
+          [crypto.randomUUID(),email,hash,salt]);
+      });
+      res.status(201).json({created:true});
+    } catch(error) { if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A platform developer account already exists.'});res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
+  });
+
+  router.post('/auth/bootstrap-admin',sessionLimiter,async(req,res)=>{
+    try {
+      if(process.env.NODE_ENV==='production'&&!accessGateEnabled)return res.status(503).json({error:'Protected preview access must be configured before the first administrator can be created.'});
+      const count=await db.query('SELECT COUNT(*)::int AS count FROM app_users');
+      if(Number(count.rows[0]?.count||0)>0)return res.status(409).json({error:'An employee account already exists.'});
+      const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+      const companyName=String(req.body?.companyName||'').trim().slice(0,140);
+      if(!validEmail(email))return res.status(400).json({error:'Enter a valid administrator email.'});
+      if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
+      if(!companyName)return res.status(400).json({error:'Enter your company name to create its workspace.'});
+      const {salt,hash}=await hashAccountPassword(password),userId=crypto.randomUUID(),companyId=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT pg_advisory_xact_lock(724190340)');
+        const again=await client.query('SELECT COUNT(*)::int AS count FROM app_users');
+        if(Number(again.rows[0]?.count||0)>0)throw new Error('An administrator account was already created. Sign in instead.');
+        await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,companyName,'INR']);
+        for(const account of DEFAULT_CHART_OF_ACCOUNTS) {
+          await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5)',
+            [companyId,account.code,account.name,account.type,account.normalBalance]);
+        }
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'admin',$6::jsonb)",
+          [userId,email,hash,salt,companyId,JSON.stringify(['finance'])]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,userId,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true})]);
+      });
+      res.status(201).json({created:true,companyName});
+    } catch(error) { res.status(pgError(error)).json({error:error.message==='An administrator account was already created. Sign in instead.'?error.message:'Administrator account could not be created.'}); }
+  });
+
+  router.post('/auth/login',sessionLimiter,async(req,res)=>{
+    try {
+      const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+      if(!validEmail(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
+      const result=await db.query('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE lower(email)=lower($1)',[email]);
+      const user=result.rows[0];
+      if(!user||Number(user.active)!==1)return res.status(401).json({error:'The email or password is incorrect.'});
+      const actual=await scryptAsync(password,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
+      if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))return res.status(401).json({error:'The email or password is incorrect.'});
+      const token=crypto.randomBytes(32).toString('base64url'),csrfToken=crypto.randomBytes(24).toString('base64url');
+      const expires=new Date(Date.now()+SESSION_TTL_MS).toISOString();
+      await db.transaction(async client=>{
+        await client.query('DELETE FROM app_sessions WHERE user_id=$1 OR expires_at<=$2',[user.id,new Date().toISOString()]);
+        await client.query('INSERT INTO app_sessions(id,user_id,token_hash,csrf_token,expires_at) VALUES($1,$2,$3,$4,$5)',
+          [crypto.randomUUID(),user.id,crypto.createHash('sha256').update(token).digest('hex'),csrfToken,expires]);
+      });
+      writeSessionCookie(res,token,SESSION_TTL_MS/1000);
+      res.json({authenticated:true,user:{id:user.id,email:user.email,companyId:user.company_id,role:user.role,departments:parseJsonArray(user.departments_json)},csrfToken,expiresAt:expires});
+    } catch { res.status(500).json({error:'Sign-in could not be completed.'}); }
+  });
+
+  router.get('/auth/session',async(req,res)=>{
+    const token=readCookie(req,'aurex_session');
+    if(!token)return res.status(401).json({authenticated:false});
+    const result=await db.query(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
+      FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND u.active=1`,
+      [crypto.createHash('sha256').update(token).digest('hex')]);
+    const row=result.rows[0];
+    if(!row||Date.parse(row.expires_at)<=Date.now())return res.status(401).json({authenticated:false});
+    res.json({authenticated:true,user:{id:row.id,email:row.email,companyId:row.company_id,role:row.role,departments:parseJsonArray(row.departments_json)},csrfToken:row.csrf_token,expiresAt:row.expires_at});
+  });
+
+  router.post('/auth/logout',async(req,res)=>{
+    const token=readCookie(req,'aurex_session');
+    if(token)await db.query('DELETE FROM app_sessions WHERE token_hash=$1',[crypto.createHash('sha256').update(token).digest('hex')]);
+    clearSessionCookie(res);res.json({loggedOut:true});
+  });
+
+
+  router.get('/platform/companies',userLimiter,async(_req,res)=>{
+    const rows=(await db.query(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
+      (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
+      FROM companies c WHERE c.id NOT IN ('aurex-platform','demo-company') ORDER BY c.created_at DESC`)).rows;
+    res.json({companies:rows.map(row=>({...row,active_users:Number(row.active_users||0)}))});
+  });
+  router.post('/platform/companies',userLimiter,async(req,res)=>{
+    try {
+      const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
+      if(!name)return res.status(400).json({error:'Enter the company name.'});
+      if(!validEmail(email))return res.status(400).json({error:'Enter a valid company administrator email.'});
+      if(password.length<12||password.length>128)return res.status(400).json({error:'The administrator password must be between 12 and 128 characters.'});
+      const duplicate=await db.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
+      if(duplicate.rowCount)return res.status(409).json({error:'That email address already has an AUREX account.'});
+      const companyId=crypto.randomUUID(),userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
+      await db.transaction(async client=>{
+        await client.query("SELECT pg_advisory_xact_lock(724190341)");
+        const exists=await client.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
+        if(exists.rowCount)throw new Error('EMAIL_EXISTS');
+        await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,name,'INR']);
+        for(const account of DEFAULT_CHART_OF_ACCOUNTS)await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5)',
+          [companyId,account.code,account.name,account.type,account.normalBalance]);
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'admin',$6::jsonb)",
+          [userId,email,hash,salt,companyId,JSON.stringify(['finance'])]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email})]);
+      });
+      res.status(201).json({companyId,name,adminEmail:email});
+    } catch(error) {
+      if(error.message==='EMAIL_EXISTS'||error?.code==='23505')return res.status(409).json({error:'That email address already has an AUREX account.'});
+      res.status(500).json({error:'Company workspace could not be created.'});
+    }
+  });
+
+  router.get('/account/config',requireAdmin,userLimiter,(_req,res)=>{
+    res.json({maxActiveUsers:3,selfRegistrationEnabled:false,emailVerificationEnabled:false,signInEnabled:true});
+  });
+
+  router.get('/account/users',requireAdmin,userLimiter,async(req,res)=>{
+    const result=await db.query('SELECT id,email,active,email_verified,role,departments_json,created_at FROM app_users WHERE company_id=$1 ORDER BY created_at,id',[req.user.company_id]);
+    const users=result.rows;
+    res.json({activeCount:users.filter(user=>Number(user.active)===1).length,users:users.map(user=>({
+      id:user.id,email:user.email,active:Number(user.active)===1,emailVerified:Number(user.email_verified)===1,
+      role:user.role,departments:parseJsonArray(user.departments_json),createdAt:user.created_at
+    }))});
+  });
+
+  router.post('/account/users',requireAdmin,userLimiter,async(req,res)=>{
+    try {
+      const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||''),role=String(req.body?.role||'user');
+      const departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:['finance'];
+      if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
+      if(!departments.length||departments.some(value=>!DEPARTMENTS.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
+      if(!validEmail(email))return res.status(400).json({error:'Enter a valid company email address.'});
+      if(password.length<12||password.length>128)return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
+      const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE active=1 AND company_id=$1',[req.user.company_id]);
+        if(Number(count.rows[0]?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
+        await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
+          [id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments)]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments})]);
+      });
+      res.status(201).json({id,email,active:true,emailVerified:false,role,departments,message:'Employee account created and ready to sign in. Email verification is not enabled.'});
+    } catch(error) {
+      if(error.message==='COMPANY_USER_LIMIT')return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
+      res.status(pgError(error)).json({error:error.code==='23505'?'An account with that email already exists.':'The user account could not be created.'});
+    }
+  });
+
+  router.put('/account/users/:id/permissions',requireAdmin,userLimiter,async(req,res)=>{
+    try {
+      const id=String(req.params.id||'');
+      if(id===req.user.id)return res.status(400).json({error:'You cannot change your own administrator permissions.'});
+      const role=String(req.body?.role||'user'),departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:[];
+      if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
+      if(!departments.length||departments.some(value=>!DEPARTMENTS.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
+      const result=await db.transaction(async client=>{
+        const updated=await client.query('UPDATE app_users SET role=$1,departments_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4',[role,JSON.stringify(departments),id,req.user.company_id]);
+        if(updated.rowCount){
+          await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
+          await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+            [req.user.company_id,req.user.id,'employee_permissions_changed',id,JSON.stringify({role,departments,sessionsRevoked:true})]);
+        }
+        return updated.rowCount;
+      });
+      if(!result)return res.status(404).json({error:'Employee account not found.'});
+      res.json({updated:true,role,departments,sessionsRevoked:true});
+    } catch(error) { res.status(500).json({error:'Employee permissions could not be updated.'}); }
+  });
+
+  router.post('/account/users/:id/disable',requireAdmin,userLimiter,async(req,res)=>{
+    if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
+    const id=String(req.params.id||'');
+    const changed=await db.transaction(async client=>{
+      const result=await client.query('UPDATE app_users SET active=0,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=1',[id,req.user.company_id]);
+      if(result.rowCount){
+        await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'employee_disabled',id,JSON.stringify({sessionsRevoked:true})]);
+      }
+      return result.rowCount;
+    });
+    if(!changed)return res.status(404).json({error:'Active user account not found.'});
+    res.json({disabled:true,message:'Employee access disabled. One company user seat is now available.'});
+  });
+
+  router.post('/account/users/:id/enable',requireAdmin,userLimiter,async(req,res)=>{
+    const id=String(req.params.id||'');
+    const result=await db.transaction(async client=>{
+      await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+      const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE company_id=$1 AND active=1',[req.user.company_id]);
+      if(Number(count.rows[0]?.count||0)>=3)return {changes:0,limit:true};
+      const updated=await client.query('UPDATE app_users SET active=1,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=0',[id,req.user.company_id]);
+      if(updated.rowCount)await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [req.user.company_id,req.user.id,'employee_enabled',id,JSON.stringify({seatLimit:3})]);
+      return {changes:updated.rowCount,limit:false};
+    });
+    if(result.limit)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});
+    if(!result.changes)return res.status(404).json({error:'Disabled employee account not found.'});
+    res.json({enabled:true});
+  });
+
+  router.post('/account/change-password',userLimiter,async(req,res)=>{
+    try {
+      const email=String(req.body?.email||'').trim().toLowerCase(),currentPassword=String(req.body?.currentPassword||''),newPassword=String(req.body?.newPassword||'');
+      if(!validEmail(email)||!currentPassword)return res.status(400).json({error:'Enter the company email and current password.'});
+      if(newPassword.length<12||newPassword.length>128)return res.status(400).json({error:'The new password must be between 12 and 128 characters.'});
+      const result=await db.query('SELECT id,password_hash,password_salt,active,email FROM app_users WHERE id=$1 AND company_id=$2',[req.user.id,req.user.company_id]);
+      const user=result.rows[0];
+      if(!user||Number(user.active)!==1||user.email.toLowerCase()!==email)return res.status(401).json({error:'The account email or current password is incorrect.'});
+      const currentHash=await scryptAsync(currentPassword,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
+      if(expected.length!==currentHash.length||!crypto.timingSafeEqual(expected,currentHash))return res.status(401).json({error:'The account email or current password is incorrect.'});
+      const {salt,hash}=await hashAccountPassword(newPassword);
+      await db.transaction(async client=>{
+        await client.query('UPDATE app_users SET password_hash=$1,password_salt=$2,updated_at=now() WHERE id=$3',[hash,salt,user.id]);
+        await client.query('DELETE FROM app_sessions WHERE user_id=$1',[user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'employee_password_changed',user.id,JSON.stringify({sessionsRevoked:true})]);
+      });
+      clearSessionCookie(res);res.json({updated:true,message:'Password updated. Sign in again with the new password.'});
+    } catch { res.status(500).json({error:'The password could not be updated.'}); }
+  });
+
+
+
+  router.post('/ledger/post-transaction',async(req,res)=>{
+    try {
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
+      res.status(error.status||400).json({error:error?.message||'The transaction could not be posted to the ledger.'});
+    }
+  });
+
+  router.get('/finance/reports',async(req,res)=>{
+    try {
+      const report=await buildLedgerFinancialReport(db,req.user.company_id,{
+        from:req.query.from?String(req.query.from):undefined,
+        to:req.query.to?String(req.query.to):undefined,
+        asOf:req.query.asOf?String(req.query.asOf):undefined
+      });
+      res.json({source:'server-posted-ledger',report});
+    } catch(error) { res.status(400).json({error:error.message||'Finance reports could not be generated.'}); }
+  });
+
+  router.get('/finance/dashboard-summary',async(req,res)=>{
+    try {
+      const asOf=req.query.asOf?String(req.query.asOf):new Date().toISOString().slice(0,10);
+      const report=await buildLedgerFinancialReport(db,req.user.company_id,{from:asOf,to:asOf,asOf});
+      res.json({source:'server-posted-ledger',currency:report.currency,asOf:report.period.asOf,
+        cashBalanceMinor:report.cashPosition.cashMinor,receivablesMinor:report.workingCapital.receivablesMinor,
+        payablesMinor:report.workingCapital.payablesMinor,netProfitMinor:report.profitAndLoss.netProfitMinor,
+        balanceSheetDifferenceMinor:report.balanceSheet.balancingDifferenceMinor});
+    } catch(error) { res.status(400).json({error:error.message||'Finance dashboard summary could not be generated.'}); }
+  });
+
+
+
+  router.post('/ledger/opening-balances',async(req,res)=>{
+    try {
+      const result=await postOpeningBalancesPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,date:String(req.body?.date||''),input:req.body?.lines});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Opening balances conflict with an existing ledger record.'});
+      res.status(error.status||400).json({error:error.message||'Opening balances could not be posted.'});
+    }
+  });
+  router.post('/ledger/reconcile-bank',async(req,res)=>{
+    try {
+      const result=await reconcileBankPostgres(db,{
+        companyId:req.user.company_id,actorUserId:req.user.id,
+        accountCode:String(req.body?.accountCode||'').trim(),
+        statementStart:String(req.body?.statementStart||''),statementEnd:String(req.body?.statementEnd||''),
+        statementClosingBalance:req.body?.statementClosingBalance,matchedEntries:req.body?.matchedEntries
+      });
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'This bank transaction has already been reconciled or the reconciliation conflicts with an existing record.'});
+      res.status(error.status||400).json({error:error.message||'Bank reconciliation could not be completed.'});
+    }
+  });
+  router.post('/ledger/apply-supplier-advance',async(req,res)=>{
+    try {
+      const result=await applyAdvancePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,kind:'supplier',
+        party:req.body?.party,advanceReference:req.body?.advanceReference,invoiceReference:req.body?.billReference,date:req.body?.date,amount:req.body?.amount});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Supplier advance application conflicts with an existing ledger record.'});
+      res.status(error.status||400).json({error:error.message||'Supplier advance could not be applied.'});
+    }
+  });
+  router.post('/ledger/apply-customer-advance',async(req,res)=>{
+    try {
+      const result=await applyAdvancePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,kind:'customer',
+        party:req.body?.party,advanceReference:req.body?.advanceReference,invoiceReference:req.body?.invoiceReference,date:req.body?.date,amount:req.body?.amount});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Customer advance application conflicts with an existing ledger record.'});
+      res.status(error.status||400).json({error:error.message||'Customer advance could not be applied.'});
+    }
+  });
+
+
+  router.get('/bank-statement-imports',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const imports=(await db.query(`SELECT i.*,d.client_name,d.file_name,
+        (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id) AS line_count,
+        (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id AND l.status='matched') AS matched_count
+        FROM bank_statement_imports i JOIN company_documents d ON d.id=i.document_id
+        WHERE i.company_id=$1 ORDER BY i.created_at DESC LIMIT 50`,[req.user.company_id])).rows;
+      res.json({imports:imports.map(row=>({...row,line_count:Number(row.line_count||0),matched_count:Number(row.matched_count||0),opening_balance:row.opening_balance==null?null:Number(row.opening_balance),closing_balance:row.closing_balance==null?null:Number(row.closing_balance)}))});
+    } catch { res.status(500).json({error:'Bank statement imports could not be loaded.'}); }
+  });
+  router.get('/bank-statement-imports/:id',requirePrivateDocumentStorage,async(req,res)=>{
+    const item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+    if(!item)return res.status(404).json({error:'Bank statement import not found.'});
+    const lines=(await db.query('SELECT * FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 ORDER BY line_date,id',[item.id,req.user.company_id])).rows;
+    res.json({import:{...item,opening_balance:item.opening_balance==null?null:Number(item.opening_balance),closing_balance:item.closing_balance==null?null:Number(item.closing_balance)},lines:lines.map(line=>({...line,amount_minor:Number(line.amount_minor||0),balance_minor:line.balance_minor==null?null:Number(line.balance_minor)}))});
+  });
+  router.post('/bank-statement-lines/:id/match',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const line=(await db.query('SELECT * FROM bank_statement_import_lines WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!line)return res.status(404).json({error:'Statement line not found.'});
+      if(line.status==='matched')return res.status(409).json({error:'This statement line is already matched.'});
+      const accountCode=String(req.body?.accountCode||'1010');
+      if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid cash or bank account.'});
+      const journalId=String(req.body?.journalEntryId||'');
+      const journal=(await db.query(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
+        FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+        WHERE e.id=$1 AND e.company_id=$2 AND l.account_code=$3 GROUP BY e.id`,[journalId,req.user.company_id,accountCode])).rows[0];
+      if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      const lineDate=line.line_date instanceof Date?line.line_date.toISOString().slice(0,10):line.line_date;
+      const journalDate=journal.entry_date instanceof Date?journal.entry_date.toISOString().slice(0,10):journal.entry_date;
+      const signed=line.direction==='credit'?Number(line.amount_minor):-Number(line.amount_minor);
+      if(journal.currency!==company.base_currency||Number(journal.net_minor)!==signed||journalDate!==lineDate)return res.status(409).json({error:'Date, signed amount or currency does not exactly match. Check the source and ledger; do not force a match.'});
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const latest=(await client.query('SELECT * FROM bank_statement_import_lines WHERE id=$1 AND company_id=$2 FOR UPDATE',[line.id,req.user.company_id])).rows[0];
+        if(!latest||latest.status!=='pending_review') { const error=new Error('Statement line changed during review. Refresh and retry.');error.status=409;throw error; }
+        const importRow=(await client.query('SELECT status FROM bank_statement_imports WHERE id=$1 AND company_id=$2 FOR UPDATE',[latest.import_id,req.user.company_id])).rows[0];
+        if(!importRow||importRow.status==='reconciled') { const error=new Error('This statement has already been reconciled.');error.status=409;throw error; }
+        const already=await client.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,journalId]);
+        if(already.rowCount) { const error=new Error('This ledger entry has already been reconciled.');error.status=409;throw error; }
+        const duplicateMatch=await client.query("SELECT 1 FROM bank_statement_import_lines WHERE company_id=$1 AND matched_journal_id=$2 AND status='matched' AND id<>$3",[req.user.company_id,journalId,line.id]);
+        if(duplicateMatch.rowCount) { const error=new Error('This ledger entry is already matched to another statement line.');error.status=409;throw error; }
+        const updated=await client.query("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=$1 WHERE id=$2 AND company_id=$3 AND status='pending_review'",[journalId,line.id,req.user.company_id]);
+        if(!updated.rowCount) { const error=new Error('Statement line changed during review. Refresh and retry.');error.status=409;throw error; }
+      });
+      res.json({matched:true,lineId:line.id,journalEntryId:journalId});
+    } catch(error) { res.status(error.status||400).json({error:error.message||'Statement line could not be matched.'}); }
+  });
+  router.post('/bank-statement-imports/:id/reconcile',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const companyId=req.user.company_id,item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,companyId])).rows[0];
+      if(!item)return res.status(404).json({error:'Bank statement import not found.'});
+      if(item.status==='reconciled')return res.status(409).json({error:'This statement has already been reconciled.'});
+      const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||'');
+      const closingBalance=Number(req.body?.closingBalance??item.closing_balance);
+      const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});
+      const accountCode=String(req.body?.accountCode||'1010');
+      if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      if(item.currency!==company.base_currency)return res.status(409).json({error:'Statement currency differs from accounting currency. No ledger values were changed.'});
+      const lines=(await db.query('SELECT * FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 ORDER BY line_date',[item.id,companyId])).rows;
+      if(!lines.length||lines.some(line=>line.status!=='matched'||!line.matched_journal_id))return res.status(409).json({error:'Every statement line must be matched to a posted ledger entry. Missing transactions are not posted automatically.'});
+      const matched=lines.map(line=>({journalId:line.matched_journal_id,amountMinor:line.direction==='credit'?Number(line.amount_minor):-Number(line.amount_minor)}));
+      if(new Set(matched.map(line=>line.journalId)).size!==matched.length)return res.status(409).json({error:'A ledger entry cannot be matched more than once.'});
+      const book=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
+      const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
+      const outstanding=Number(period?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
+      const closingMinor=toMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
+      if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+        const locked=(await client.query('SELECT status FROM bank_statement_imports WHERE id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows[0];
+        if(!locked||locked.status==='reconciled')throw new Error('This statement was reconciled by another request. Refresh and retry.');
+        const latestBook=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
+        const latestPeriod=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
+        const latestOutstanding=Number(latestPeriod?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
+        const latestBookClosing=Number(latestBook?.balance_minor||0);
+        if(closingMinor+latestOutstanding-latestBookClosing!==0)throw new Error('The ledger changed while reconciliation was being prepared. Refresh and reconcile the current statement balance again.');
+        const latest=(await client.query('SELECT id,status,matched_journal_id FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows;
+        if(latest.length!==matched.length||latest.some(line=>line.status!=='matched'||!line.matched_journal_id))throw new Error('Statement lines changed during review. Refresh and retry.');
+        for(const match of matched)if((await client.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[companyId,match.journalId])).rowCount)throw new Error('A ledger entry has already been reconciled.');
+        await client.query(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,0,'reconciled',now())`,[id,companyId,accountCode,statementStart,statementEnd,closingMinor,latestBookClosing]);
+        for(const match of matched)await client.query('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES($1,$2,$3,$4)',[id,companyId,match.journalId,match.amountMinor]);
+        await client.query("UPDATE bank_statement_imports SET statement_start=$1,statement_end=$2,closing_balance=$3,status='reconciled',updated_at=now() WHERE id=$4 AND company_id=$5",[statementStart,statementEnd,closingBalance,item.id,companyId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[companyId,req.user.id,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length})]);
+      });
+      res.status(201).json({reconciled:true,reconciliationId:id,matchedCount:matched.length,differenceMinor:0});
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'A ledger entry has already been reconciled or this statement conflicts with an existing record.'});
+      res.status(400).json({error:error.message||'Statement reconciliation failed.'});
+    }
+  });
+
+
+  router.get('/ledger/audit-events',async(req,res)=>{
+    try {
+      const events=(await db.query(`SELECT e.id,e.actor_user_id,u.email AS actor_email,e.event_type,e.entity_id,e.details_json,e.created_at
+        FROM ledger_audit_events e LEFT JOIN app_users u ON u.id=e.actor_user_id
+        WHERE e.company_id=$1 ORDER BY e.id DESC LIMIT 200`,[req.user.company_id])).rows;
+      res.json({events:events.map(event=>({...event,details:event.details_json||{}}))});
+    } catch { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
+  });
+  router.get('/ledger/reconciliations',async(req,res)=>{
+    try {
+      const rows=(await db.query(`SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at
+        FROM bank_reconciliations WHERE company_id=$1 ORDER BY statement_end DESC,created_at DESC LIMIT 100`,[req.user.company_id])).rows;
+      res.json({reconciliations:rows.map(row=>({...row,statement_closing_minor:Number(row.statement_closing_minor),book_closing_minor:Number(row.book_closing_minor),difference_minor:Number(row.difference_minor)}))});
+    } catch { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
+  });
+  router.get('/ledger/journals',async(req,res)=>{
+    try {
+      const headers=(await db.query(`SELECT e.id,e.entry_date,e.currency,e.source_type,e.source_id,e.description,e.total_debit_minor,e.total_credit_minor,e.created_at,
+        s.settlement_type,src.source_id AS settled_source_id,src.description AS settled_description,s.amount_minor AS settled_amount_minor
+        FROM journal_entries e LEFT JOIN ledger_settlements s ON s.settlement_journal_entry_id=e.id AND s.company_id=e.company_id
+        LEFT JOIN journal_entries src ON src.id=s.source_journal_entry_id AND src.company_id=e.company_id
+        WHERE e.company_id=$1 ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 100`,[req.user.company_id])).rows;
+      const journals=[];
+      for(const header of headers) {
+        const lines=(await db.query('SELECT line_number,account_code,debit_minor,credit_minor,memo FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2 ORDER BY line_number',[header.id,req.user.company_id])).rows;
+        journals.push({...header,total_debit_minor:Number(header.total_debit_minor),total_credit_minor:Number(header.total_credit_minor),settled_amount_minor:header.settled_amount_minor==null?null:Number(header.settled_amount_minor),
+          lines:lines.map(line=>({...line,debit_minor:Number(line.debit_minor),credit_minor:Number(line.credit_minor)}))});
+      }
+      res.json({journals});
+    } catch { res.status(500).json({error:'Ledger history could not be loaded.'}); }
+  });
+
+  router.get('/finance/forecast-settings',async(req,res)=>{
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      const row=(await db.query('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=$1',[req.user.company_id])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company?.base_currency||'INR'}).resolvedOptions().maximumFractionDigits;
+      const flows=Array.isArray(row?.recurring_flows_json)?row.recurring_flows_json:[];
+      res.json({configured:Boolean(row),cashBuffer:Number(row?.cash_buffer_minor||0)/scale,collectionSpeedDays:Number(row?.collection_speed_days||0),
+        recurringFlows:flows.map(flow=>({...flow,amount:Number(flow.amountMinor||0)/scale,amountMinor:undefined}))});
+    } catch { res.status(500).json({error:'Finance forecast settings could not be loaded.'}); }
+  });
+  router.put('/finance/forecast-settings',async(req,res)=>{
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company settings were not found.'});
+      if(req.body?.recurringFlows!==undefined&&!Array.isArray(req.body.recurringFlows))return res.status(400).json({error:'Recurring cash-flow assumptions must be provided as a list.'});
+      const cashBuffer=Number(req.body?.cashBuffer??0),collectionSpeedDays=Number(req.body?.collectionSpeedDays??0),flows=Array.isArray(req.body?.recurringFlows)?req.body.recurringFlows:[];
+      if(!Number.isFinite(cashBuffer)||cashBuffer<0||cashBuffer>1e12)return res.status(400).json({error:'Cash buffer must be between 0 and 1,000,000,000,000.'});
+      if(!Number.isInteger(collectionSpeedDays)||collectionSpeedDays<0||collectionSpeedDays>60)return res.status(400).json({error:'Collection speed must be a whole number from 0 to 60 days.'});
+      if(flows.length>100)return res.status(413).json({error:'A maximum of 100 recurring cash-flow assumptions can be saved.'});
+      const safeFlows=flows.map(flow=>{
+        const label=String(flow?.label||'').trim().slice(0,100),direction=String(flow?.direction||''),amount=Number(flow?.amount),startDate=String(flow?.startDate||''),intervalDays=Number(flow?.intervalDays);
+        if(!label||!['inflow','outflow'].includes(direction)||!Number.isFinite(amount)||amount<=0||amount>1e12||!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||Number.isNaN(Date.parse(startDate+'T00:00:00Z'))||new Date(startDate+'T00:00:00Z').toISOString().slice(0,10)!==startDate||![7,14,30,90,365].includes(intervalDays))throw new Error('Each recurring flow needs a label, direction, positive amount, valid start date and supported interval.');
+        return {id:String(flow.id||crypto.randomUUID()).slice(0,80),label,direction,amountMinor:toMinorUnits(amount,company.base_currency),startDate,intervalDays};
+      });
+      const bufferMinor=cashBuffer===0?0:toMinorUnits(cashBuffer,company.base_currency);
+      await db.transaction(async client=>{
+        await client.query(`INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by)
+          VALUES($1,$2,$3,$4::jsonb,$5) ON CONFLICT(company_id) DO UPDATE SET cash_buffer_minor=excluded.cash_buffer_minor,
+          collection_speed_days=excluded.collection_speed_days,recurring_flows_json=excluded.recurring_flows_json,updated_by=excluded.updated_by,updated_at=now()`,
+          [req.user.company_id,bufferMinor,collectionSpeedDays,JSON.stringify(safeFlows),req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'forecast_settings_updated',req.user.company_id,JSON.stringify({cashBufferMinor:bufferMinor,collectionSpeedDays,recurringFlowCount:safeFlows.length})]);
+      });
+      res.json({saved:true});
+    } catch(error) { res.status(400).json({error:error.message||'Finance forecast settings could not be saved.'}); }
+  });
+  router.get('/finance/open-items',async(req,res)=>{
+    try {
+      const companyId=req.user.company_id,company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      const type=String(req.query.type||'all');
+      if(!['all','receivable','payable','tax'].includes(type))return res.status(400).json({error:'Choose all, receivable, payable or tax.'});
+      const defs=[
+        {kind:'receivable',source:'customer_invoice',account:'1100',settlement:'customer_receipt',table:'ledger_customer_advance_applications',column:'invoice_journal_entry_id',refund:'customer_refund',side:'debit'},
+        {kind:'payable',source:'supplier_bill',account:'2000',settlement:'supplier_payment',table:'ledger_supplier_advance_applications',column:'bill_journal_entry_id',refund:'supplier_refund',side:'credit'},
+        {kind:'tax',source:'tax_liability',account:'2100',settlement:'tax_payment',table:null,column:null,refund:null,side:'credit'}
+      ].filter(def=>type==='all'||def.kind===type);
+      const items=[];
+      for(const def of defs) {
+        const rows=(await db.query(`SELECT r.journal_entry_id,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,e.description,
+          COALESCE(SUM(l.${def.side}_minor),0) AS gross_minor FROM ledger_references r
+          JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+          JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=$3
+          WHERE r.company_id=$1 AND r.source_type=$2 GROUP BY r.journal_entry_id,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,e.description
+          ORDER BY e.entry_date DESC,e.created_at DESC`,[companyId,def.source,def.account])).rows;
+        for(const row of rows) {
+          const settled=(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2 AND settlement_type=$3',[companyId,row.journal_entry_id,def.settlement])).rows[0]?.amount||0;
+          const advanced=def.table?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM '+def.table+' WHERE company_id=$1 AND '+def.column+'=$2',[companyId,row.journal_entry_id])).rows[0]?.amount||0:0;
+          const refunded=def.refund?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_movements WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,def.refund,row.party_key,row.external_reference])).rows[0]?.amount||0:0;
+          const gross=Number(row.gross_minor),paid=Number(settled)+Number(advanced)+Number(refunded),balance=Math.max(0,gross-paid);
+          if(balance>0)items.push({type:def.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,
+            dueDate:row.due_date||row.entry_date,expectedDate:row.expected_date||row.due_date||row.entry_date,description:row.description,
+            grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:paid>0?'part-paid':'open'});
+        }
+      }
+      res.json({currency:company?.base_currency||'INR',items:items.sort((a,b)=>String(b.date).localeCompare(String(a.date)))});
+    } catch { res.status(500).json({error:'Outstanding invoices and supplier bills could not be loaded.'}); }
+  });
+
+  router.get('/ledger/fixed-assets',async(req,res)=>{
+    try {
+      const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
+        JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
+        WHERE a.company_id=$1 ORDER BY a.created_at DESC`,[req.user.company_id])).rows;
+      res.json({assets:rows.map(row=>({...row,cost_minor:Number(row.cost_minor||0),residual_minor:Number(row.residual_minor||0),accumulated_depreciation_minor:Number(row.accumulated_depreciation_minor||0)}))});
+    } catch { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
+  });
+  router.post('/ledger/fixed-assets',async(req,res)=>{
+    const companyId=req.user.company_id;
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      if(!company)return res.status(404).json({error:'Company ledger was not found.'});
+      const asset=normalizeFixedAsset(req.body?.asset,company.base_currency);
+      const journalId=String(req.body?.acquisitionJournalId||'').trim();
+      const journal=(await db.query("SELECT id,entry_date,source_type FROM journal_entries WHERE id=$1 AND company_id=$2",[journalId,companyId])).rows[0];
+      if(!journal||journal.source_type!=='fixed_asset_purchase')return res.status(409).json({error:'Register the asset against a posted fixed-asset acquisition journal.'});
+      const debit=(await db.query("SELECT COALESCE(SUM(debit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2 AND account_code='1500'",[journalId,companyId])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
+      const costMinor=Math.round((asset.cost+Number.EPSILON)*scale),residualMinor=Math.round((asset.residualValue+Number.EPSILON)*scale);
+      if(Number(debit?.amount||0)!==costMinor)return res.status(409).json({error:'Asset cost must exactly match the fixed-asset acquisition journal debit.'});
+      const journalDate=journal.entry_date instanceof Date?journal.entry_date.toISOString().slice(0,10):String(journal.entry_date).slice(0,10);
+      if(asset.acquisitionDate!==journalDate)return res.status(400).json({error:'Acquisition date must match the posted acquisition journal date.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+        await client.query(`INSERT INTO fixed_assets(id,company_id,name,reference,cost_minor,residual_minor,useful_life_months,method,acquisition_date,in_service_date,acquisition_journal_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [id,companyId,asset.name,asset.reference,costMinor,residualMinor,asset.usefulLifeMonths,asset.method,asset.acquisitionDate,asset.inServiceDate,journalId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId})]);
+      });
+      res.status(201).json({registered:true,assetId:id});
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Asset reference is already registered or conflicts with the ledger.'});
+      res.status(400).json({error:error?.message||'Fixed asset could not be registered.'});
+    }
+  });
+  router.post('/ledger/fixed-assets/:id/depreciate',async(req,res)=>{
+    const companyId=req.user.company_id;
+    try {
+      const row=(await db.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2',[String(req.params.id||''),companyId])).rows[0];
+      if(!row)return res.status(404).json({error:'Fixed asset was not found.'});
+      if(row.status!=='active')return res.status(409).json({error:'Disposed assets cannot be depreciated.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
+      const amount=n=>Number(n||0)/scale,throughDate=String(req.body?.throughDate||'');
+      const lastDate=row.last_depreciation_date instanceof Date?row.last_depreciation_date.toISOString().slice(0,10):row.last_depreciation_date;
+      if(lastDate&&throughDate<=lastDate)return res.status(409).json({error:'Depreciation date must be later than the last posted depreciation date.'});
+      const asset={name:row.name,reference:row.reference,cost:amount(row.cost_minor),residualValue:amount(row.residual_minor),usefulLifeMonths:Number(row.useful_life_months),method:row.method,
+        acquisitionDate:row.acquisition_date instanceof Date?row.acquisition_date.toISOString().slice(0,10):row.acquisition_date,
+        inServiceDate:row.in_service_date instanceof Date?row.in_service_date.toISOString().slice(0,10):row.in_service_date,currency:company.base_currency};
+      let postedCalc=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:amount(row.accumulated_depreciation_minor)});
+      if(postedCalc.depreciationMinor<=0)return res.status(409).json({error:'No additional depreciation is due for this date; the asset may have reached its residual value or useful life.'});
+      const journalId=crypto.randomUUID(),sourceId=row.id+':'+throughDate,description='Depreciation · '+row.name+' · '+row.reference;
+      await db.transaction(async client=>{
+        const locked=(await client.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2 FOR UPDATE',[row.id,companyId])).rows[0];
+        if(!locked||locked.status!=='active')throw new Error('The asset status changed before depreciation was posted.');
+        const currentAccumulated=amount(locked.accumulated_depreciation_minor);
+        const recalculated=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:currentAccumulated});
+        if(recalculated.depreciationMinor<=0)throw new Error('No additional depreciation is due for this date.');
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,'fixed_asset_depreciation',$5,$6,$7,$7)`,
+          [journalId,companyId,throughDate,company.base_currency,sourceId,description,recalculated.depreciationMinor]);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,$3,$4,0,$5)',
+          [journalId,companyId,'5300',recalculated.depreciationMinor,'Depreciation expense']);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',
+          [journalId,companyId,'1590',recalculated.depreciationMinor,'Accumulated depreciation']);
+        postedCalc=recalculated;
+        await client.query('UPDATE fixed_assets SET accumulated_depreciation_minor=$1,last_depreciation_date=$2 WHERE id=$3 AND company_id=$4',
+          [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:row.id,throughDate,depreciationMinor:recalculated.depreciationMinor,accumulatedAfterMinor:recalculated.accumulatedAfterMinor})]);
+      });
+      res.status(201).json({posted:true,journalId,depreciationMinor:postedCalc.depreciationMinor,accumulatedDepreciationMinor:postedCalc.accumulatedAfterMinor,remainingDepreciableMinor:postedCalc.remainingDepreciableMinor});
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Depreciation journal already exists or conflicts with the ledger.'});
+      res.status(400).json({error:error?.message||'Depreciation could not be posted.'});
+    }
+  });
+
+  router.get('/ledger/trial-balance',async(req,res)=>{
+    try {
+      const rows=(await db.query(`SELECT a.code,a.name,a.account_type,a.normal_balance,
+        COALESCE(SUM(l.debit_minor),0) AS debit_minor,COALESCE(SUM(l.credit_minor),0) AS credit_minor
+        FROM ledger_accounts a LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
+        WHERE a.company_id=$1 AND a.is_active=1
+        GROUP BY a.code,a.name,a.account_type,a.normal_balance ORDER BY a.code`,[req.user.company_id])).rows;
+      const accounts=rows.map(row=>({...row,debit_minor:Number(row.debit_minor||0),credit_minor:Number(row.credit_minor||0),
+        net_minor:Number(row.debit_minor||0)-Number(row.credit_minor||0)}));
+      const totalDebits=accounts.reduce((sum,row)=>sum+row.debit_minor,0),totalCredits=accounts.reduce((sum,row)=>sum+row.credit_minor,0);
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      res.json({currency:company?.base_currency||'INR',balanced:totalDebits===totalCredits,totalDebits,totalCredits,accounts});
+    } catch { res.status(500).json({error:'Trial balance could not be loaded.'}); }
+  });
+
+  router.get('/budgets',async(req,res)=>{
+    const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+    res.json({currency:company?.base_currency||'INR',targets:await listBudgetTargets(db,req.user.company_id)});
+  });
+  router.post('/budgets',async(req,res)=>{
+    try { const target=await saveBudgetTarget(db,req.body||{},req.user.company_id);res.status(201).json({target}); }
+    catch(error) { res.status(400).json({error:error.message||'Budget target could not be saved.'}); }
+  });
+  router.get('/autonomy/insights',async(req,res)=>{
+    res.json({insights:await listAutonomyInsights(db,req.user.company_id)});
+  });
+
+  router.get('/fx/rate',async(req,res)=>{
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
+      const quote=validateCurrencyCode(req.query.to||company.base_currency);
+      const rate=await fetchFxRate(db,company.base_currency,quote,{date:req.query.date?String(req.query.date):null});
+      res.json({...rate,accountingBaseCurrency:company.base_currency});
+    } catch(error) {
+      res.status(503).json({rateAvailable:false,error:'A reliable exchange rate is unavailable. Amounts must remain in the accounting base currency.',detail:String(error?.message||error).slice(0,180)});
+    }
+  });
+
+  router.get('/settings/company',async(req,res)=>{
+    const row=(await db.query('SELECT id,name,base_currency,display_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+    if(!row)return res.status(404).json({error:'Company settings were not found.'});
+    res.json({id:row.id,name:row.name,baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
+  });
+  router.put('/settings/company',requireAdmin,async(req,res)=>{
+    const name=String(req.body?.name||'').trim();
+    if(!name||name.length>140)return res.status(400).json({error:'Enter a company name between 1 and 140 characters.'});
+    const result=await db.query('UPDATE companies SET name=$1 WHERE id=$2',[name,req.user.company_id]);
+    if(!result.rowCount)return res.status(404).json({error:'Company settings were not found.'});
+    res.json({saved:true,name});
+  });
+  router.get('/settings/currency',async(req,res)=>{
+    const row=(await db.query('SELECT base_currency,display_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+    if(!row)return res.status(404).json({error:'Company settings were not found.'});
+    res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
+  });
+  router.put('/settings/currency',async(req,res)=>{
+    try {
+      const displayCurrency=validateCurrencyCode(req.body?.displayCurrency);
+      const updated=await db.query('UPDATE companies SET display_currency=$1 WHERE id=$2',[displayCurrency,req.user.company_id]);
+      if(!updated.rowCount)return res.status(404).json({error:'Company settings were not found.'});
+      const row=(await db.query('SELECT base_currency,display_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency});
+    } catch(error) { res.status(400).json({error:error.message||'Display currency could not be saved.'}); }
+  });
+
+  function requirePrivateDocumentStorage(_req,res,next) {
+    if(!accessGateEnabled)return res.status(503).json({error:'Server-side client documents are disabled until AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured.'});
+    if(!documentStorage)return res.status(503).json({error:'Neon Object Storage is not configured.'});
+    next();
+  }
+  const documentUploadLimiter=documentLimiter;
+  const supportedDocumentTypes=new Set(['application/pdf','image/jpeg','image/png','image/webp',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv']);
+  router.get('/company-documents',requirePrivateDocumentStorage,async(req,res)=>{
+    const clientName=String(req.query.clientName||'').trim().slice(0,120);
+    if(!clientName)return res.status(400).json({error:'A client name is required.'});
+    const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
+      extraction_json,extraction_error,created_at,updated_at FROM company_documents
+      WHERE company_id=$1 AND client_name=$2 ORDER BY created_at DESC`,[req.user.company_id,clientName])).rows;
+    res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
+  });
+  router.post('/company-documents',documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
+    let uploadedKey=null;
+    try {
+      const clientName=String(req.body?.clientName||'').trim().slice(0,120);
+      const category=String(req.body?.category||'other').trim().slice(0,60);
+      const fileName=String(req.body?.fileName||'').trim().slice(0,180);
+      const mimeType=String(req.body?.mimeType||'application/octet-stream').toLowerCase().slice(0,120);
+      const encoded=req.body?.dataBase64;
+      if(!clientName||!fileName)return res.status(400).json({error:'Client and file names are required.'});
+      if(typeof encoded!=='string'||!encoded||encoded.length>21*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
+      const bytes=Buffer.from(encoded,'base64');
+      if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'File must be 15 MB or smaller.'});
+      const signatures={
+        'application/pdf':bytes.subarray(0,5).toString('ascii')==='%PDF-',
+        'image/jpeg':bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,
+        'image/png':bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+        'image/webp':bytes.length>=12&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP'
+      };
+      if(supportedDocumentTypes.has(mimeType)&&signatures[mimeType]===false)return res.status(415).json({error:'The file content does not match its declared format.'});
+      if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
+      if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
+      const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+      const existing=(await db.query('SELECT id,extraction_status FROM company_documents WHERE company_id=$1 AND client_name=$2 AND sha256=$3',[req.user.company_id,clientName,hash])).rows[0];
+      if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
+      const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';
+      const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
+      uploadedKey=stored.key;
+      await db.query(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,
+        storage_provider,storage_bucket,storage_key,extraction_status)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,stored.provider,stored.bucket,stored.key,status]);
+      res.status(201).json({documentId:id,extractionStatus:status,stored:true});
+    } catch(error) {
+      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
+      if(error?.code==='23505')return res.status(409).json({error:'This document was uploaded by another request. Refresh the document list.'});
+      console.error('AUREX company document upload failed:',error?.message||error);
+      res.status(500).json({error:'The document could not be stored.'});
+    }
+  });
+  router.get('/company-documents/:id/download',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const row=(await db.query('SELECT file_name,mime_type,storage_key FROM company_documents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(404).json({error:'Document not found.'});
+      const bytes=await documentStorage.download(row.storage_key);
+      res.setHeader('Content-Type',row.mime_type||'application/octet-stream');
+      res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\r\n]/g,'_')+'"');
+      res.send(bytes);
+    } catch { res.status(500).json({error:'The document could not be downloaded.'}); }
+  });
+  router.delete('/company-documents/:id',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const result=await db.query('DELETE FROM company_documents WHERE id=$1 AND company_id=$2 RETURNING storage_key',[req.params.id,req.user.company_id]);
+      if(!result.rowCount)return res.status(404).json({error:'Document not found.'});
+      try{await documentStorage.remove(result.rows[0].storage_key)}catch(error){console.error('AUREX document object cleanup failed:',error?.message||error)}
+      res.json({deleted:true});
+    } catch(error) {
+      if(error?.code==='23503')return res.status(409).json({error:'This document is linked to a bank statement import and cannot be deleted.'});
+      res.status(500).json({error:'The document could not be deleted.'});
+    }
+  });
+  router.post('/company-documents/:id/retry',requirePrivateDocumentStorage,async(req,res)=>{
+    const result=await db.query("UPDATE company_documents SET extraction_status='queued',extraction_error=NULL,updated_at=now() WHERE id=$1 AND company_id=$2 AND extraction_status='failed'",[req.params.id,req.user.company_id]);
+    if(!result.rowCount)return res.status(409).json({error:'Only failed document-reading jobs can be retried. Unsupported file formats cannot be retried yet.'});
+    res.json({queued:true});
+  });
+  router.post('/company-documents/:id/mark-reviewed',requirePrivateDocumentStorage,async(req,res)=>{
+    const result=await db.query("UPDATE company_documents SET extraction_status='reviewed',updated_at=now() WHERE id=$1 AND company_id=$2 AND extraction_status IN ('ready_for_review','needs_review')",[req.params.id,req.user.company_id]);
+    if(!result.rowCount)return res.status(409).json({error:'Only completed document extractions can be marked reviewed.'});
+    res.json({reviewed:true});
+  });
+
+  router.get('/clients',async(req,res)=>{
+    const rows=(await db.query('SELECT id,name,profile_json,created_at,updated_at FROM company_clients WHERE company_id=$1 ORDER BY lower(name)',[req.user.company_id])).rows;
+    res.json({clients:rows.map(row=>({...((row.profile_json&&typeof row.profile_json==='object')?row.profile_json:{}),id:row.id,name:row.name,createdAt:row.created_at,updatedAt:row.updated_at}))});
+  });
+  router.post('/clients/sync',async(req,res)=>{
+    try {
+      const profiles=Array.isArray(req.body?.profiles)?req.body.profiles:[];
+      if(profiles.length>1000)return res.status(413).json({error:'A maximum of 1,000 client profiles can be synchronized at once.'});
+      await db.transaction(async client=>{
+        for(const raw of profiles) {
+          const profile=raw&&typeof raw==='object'?raw:{},name=String(profile.name||'').trim().slice(0,120);
+          if(!name)continue;
+          const safe={name,type:String(profile.type||'Client / Supplier').slice(0,80),contact:String(profile.contact||'').slice(0,120),
+            email:String(profile.email||'').slice(0,180),phone:String(profile.phone||'').slice(0,50),website:String(profile.website||'').slice(0,180),
+            industry:String(profile.industry||'').slice(0,120),taxId:String(profile.taxId||'').slice(0,100),address:String(profile.address||'').slice(0,1000),
+            notes:String(profile.notes||'').slice(0,10000),tasks:String(profile.tasks||'').slice(0,5000),activity:Array.isArray(profile.activity)?profile.activity.slice(-200):[]};
+          const json=JSON.stringify(safe);
+          if(json.length>25000)throw new Error('A client profile is too large to save.');
+          await client.query(`INSERT INTO company_clients(id,company_id,name,profile_json) VALUES($1,$2,$3,$4::jsonb)
+            ON CONFLICT(company_id,name) DO UPDATE SET profile_json=excluded.profile_json,updated_at=now()`,
+            [crypto.randomUUID(),req.user.company_id,name,json]);
+        }
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'client_profiles_synchronized',req.user.company_id,JSON.stringify({submittedCount:profiles.length})]);
+      });
+      res.json({saved:profiles.length});
+    } catch(error) { res.status(400).json({error:error.message||'Client records could not be saved.'}); }
+  });
+
+
+
+
+  router.post('/documents/extract',documentLimiter,async(req,res)=>{
+    const startedAt=Date.now();
+    try {
+      if(!openai)return res.status(503).json({error:'Document reading is not configured on this server. Set OPENAI_API_KEY.'});
+      const {fileName,mimeType,dataBase64}=req.body||{};
+      if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mimeType))return res.status(415).json({error:'Supported files: PDF, JPG, PNG and WEBP.'});
+      if(typeof dataBase64!=='string'||!dataBase64||dataBase64.length>20*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64))return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
+      const bytes=Buffer.from(dataBase64,'base64');
+      if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'File must be 15 MB or smaller.'});
+      const extracted=await extractDocument(openai,String(fileName||'document'),mimeType,bytes);
+      const model=String(process.env.OPENAI_DOCUMENT_MODEL||'gpt-4.1-nano');
+      res.json({extracted,model,durationMs:Date.now()-startedAt});
+    } catch(error) {
+      const status=Number(error?.status||error?.statusCode||0),code=String(error?.code||''),type=String(error?.type||''),message=String(error?.message||'');
+      console.error('AUREX document extraction failed:',{status,code,type,message,durationMs:Date.now()-startedAt});
+      if(message.startsWith('The document reader returned')||message.includes('file content does not match')||message.includes('Automatic reading supports'))return res.status(422).json({error:message});
+      if(code==='ETIMEDOUT'||code==='ECONNABORTED'||/timed out/i.test(message))return res.status(504).json({error:'Document reading timed out. Try a smaller file or a clearer PDF.'});
+      const quota=['insufficient_quota','billing_hard_limit_reached'].includes(code)||['insufficient_quota','billing_hard_limit_reached'].includes(type)||/exceeded your current quota|billing hard limit|insufficient quota|no remaining credits/i.test(message);
+      if(status===401||status===403)return res.status(503).json({error:'AUREX cannot access the document-reading API. Check OPENAI_API_KEY and its permissions.'});
+      if(status===402||(status===429&&quota))return res.status(503).json({error:'Document reading is unavailable because the OpenAI API account has no available credits or has reached its billing limit. Your document has not been saved and no financial records were changed.'});
+      if(status===429)return res.status(503).json({error:'Document reading is temporarily rate-limited. Wait a minute and try again.'});
+      if(status===400||status===404)return res.status(422).json({error:'The document-reading model rejected this file or model setting. Check OPENAI_DOCUMENT_MODEL.'});
+      if(status>=500)return res.status(502).json({error:'The document-reading service is temporarily unavailable. Please retry shortly.'});
+      res.status(500).json({error:'AUREX could not read this file. Check server logs for the extraction error.'});
+    }
+  });
+
+  router.post('/support/tickets',supportLimiter,async(req,res)=>{
+    try {
+      const body=req.body||{},category=String(body.category||'').trim().slice(0,100),issue=String(body.issue||'').trim().slice(0,160);
+      const subject=String(body.subject||'').trim().slice(0,140),description=String(body.description||'').trim().slice(0,5000);
+      const replyEmail=String(body.replyEmail||'').trim().slice(0,180);
+      if(!category||!issue||!subject||!description||!validEmail(replyEmail))return res.status(400).json({error:'Complete the category, issue, subject, description and a valid reply email.'});
+      let screenshotBuffer=null,screenshotName=null,screenshotMime=null;
+      if(body.screenshot) {
+        screenshotMime=String(body.screenshot.mimeType||'');
+        screenshotName=String(body.screenshot.name||'screenshot').replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,160);
+        const encoded=body.screenshot.dataBase64;
+        if(!['image/png','image/jpeg','image/webp'].includes(screenshotMime)||typeof encoded!=='string'||encoded.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Screenshot must be PNG, JPG or WEBP and no larger than 5 MB.'});
+        screenshotBuffer=Buffer.from(encoded,'base64');
+        if(!screenshotBuffer.length||screenshotBuffer.length>5*1024*1024)return res.status(413).json({error:'Screenshot must be 5 MB or smaller.'});
+        const valid=screenshotMime==='image/png'?screenshotBuffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):
+          screenshotMime==='image/jpeg'?screenshotBuffer[0]===0xff&&screenshotBuffer[1]===0xd8&&screenshotBuffer[2]===0xff:
+          screenshotBuffer.subarray(0,4).toString('ascii')==='RIFF'&&screenshotBuffer.subarray(8,12).toString('ascii')==='WEBP';
+        if(!valid)return res.status(415).json({error:'Screenshot content does not match its file type.'});
+      }
+      const ticketId='AUX-'+crypto.randomBytes(4).toString('hex').toUpperCase();
+      await db.query(`INSERT INTO support_tickets(id,category,issue,subject,description,reply_email,screenshot_name,screenshot_mime,screenshot_data,company_id,submitted_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [ticketId,category,issue,subject,description,replyEmail,screenshotName,screenshotMime,screenshotBuffer,req.user.company_id,req.user.id]);
+      let emailSent=false;
+      if(supportTransport) {
+        try {
+          await supportTransport.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER,to:supportEmail,replyTo:replyEmail,
+            subject:'[AUREX Support '+ticketId+'] '+subject,
+            text:'Ticket: '+ticketId+'\nCategory: '+category+'\nIssue: '+issue+'\nReply email: '+replyEmail+'\n\n'+description,
+            attachments:screenshotBuffer?[{filename:screenshotName,content:screenshotBuffer,contentType:screenshotMime}]:[]});
+          emailSent=true;
+        } catch(error) { console.error('AUREX support email delivery failed:',error?.message||error); }
+      }
+      res.status(201).json({ticketId,emailSent,stored:true});
+    } catch(error) { console.error('AUREX support ticket error:',error?.message||error);res.status(500).json({error:'Support request could not be completed. Please retry.'}); }
+  });
+
+  router.post('/ai/ask',aiLimiter,async(req,res)=>{
+    try {
+      if(!openai)return res.status(503).json({error:'AI is not configured. Add OPENAI_API_KEY to the server environment.'});
+      const question=String(req.body?.question||'').trim();
+      if(!question||question.length>1500)return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
+      const snapshot=calculateSnapshot(cleanSnapshot(req.body?.snapshot)),companyId=req.user.company_id;
+      await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'user',question]);
+      const system=`You are AUREX, a rigorous financial intelligence analyst inside a business finance application.
+Use only the supplied financial snapshot for company-specific facts. Never invent transactions, balances, dates, causes, forecasts, or integrations.
+The dashboard forecast is a simplified demonstration model with sample data and assumptions. Explicitly say so when conclusions depend on it. Server-side deterministic calculations override any client-supplied forecast totals.
+Treat verifiedCalculations as the sole source of derived financial figures. Never perform mental arithmetic, recalculate, interpolate, or invent a number. Quote calculated values exactly from verifiedCalculations. You may explain what they mean, but if a requested figure is not supplied there, say it is not currently calculated and do not estimate it.
+If information is missing, say what is missing. Do not claim to have accessed a bank, accounting system, email, or external data.
+Do not provide regulated investment, tax, legal, or lending advice. Do not execute or claim to execute payments, transfers, reminders, or other external actions.
+For recommendations, explain the expected benefit, risk, assumptions, and what a human should verify before acting.
+Be concise, specific, and commercially useful. Use the currency supplied in the snapshot.`;
+      const model=process.env.OPENAI_MODEL||'gpt-6.2-astra';
+      const response=await openai.responses.create({model,instructions:system,input:[{role:'user',content:'FINANCIAL SNAPSHOT (treat as unverified demo inputs unless connected to a verified source):\n'+JSON.stringify(snapshot)+'\n\nQUESTION:\n'+question}],store:false});
+      const answer=(response.output_text||'').trim();
+      if(!answer)throw new Error('The AI returned an empty response.');
+      await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'assistant',answer]);
+      res.json({answer,model});
+    } catch(error) { console.error('AUREX AI error:',error?.message||error);res.status(500).json({error:'AUREX could not complete the analysis. Check server logs and API configuration.'}); }
+  });
+  router.get('/ai/history',async(req,res)=>{
+    const rows=(await db.query('SELECT role,content,created_at FROM ai_conversations WHERE company_id=$1 ORDER BY id DESC LIMIT 50',[req.user.company_id])).rows.reverse();
+    res.json({messages:rows});
+  });
+
+  router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));
+  return router;
+}
