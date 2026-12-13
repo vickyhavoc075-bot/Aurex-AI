@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_app_sessions_user ON app_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_app_sessions_expiry ON app_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS company_finance_preferences (
+ company_id TEXT PRIMARY KEY, cash_buffer_minor INTEGER NOT NULL DEFAULT 0,
+ collection_speed_days INTEGER NOT NULL DEFAULT 0, recurring_flows_json TEXT NOT NULL DEFAULT '[]',
+ updated_by TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(company_id) REFERENCES companies(id)
+);
 CREATE TABLE IF NOT EXISTS company_clients (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1160,6 +1166,35 @@ app.get('/api/finance/reports', (req,res) => {
   }
 });
 
+app.get('/api/finance/forecast-settings',(req,res)=>{
+ try{
+  const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id);
+  const row=db.prepare('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=?').get(req.user.company_id);
+  const exponent=new Intl.NumberFormat('en',{style:'currency',currency:company?.base_currency||'INR'}).resolvedOptions().maximumFractionDigits,scale=10**exponent;
+  let flows=[];try{flows=JSON.parse(row?.recurring_flows_json||'[]')}catch{}
+  res.json({cashBuffer:Number(row?.cash_buffer_minor||0)/scale,collectionSpeedDays:Number(row?.collection_speed_days||0),recurringFlows:flows.map(flow=>({...flow,amount:Number(flow.amountMinor||0)/scale,amountMinor:undefined}))});
+ }catch(error){res.status(500).json({error:'Finance forecast settings could not be loaded.'})}
+});
+app.put('/api/finance/forecast-settings',(req,res)=>{
+ try{
+  const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id);
+  if(!company)return res.status(404).json({error:'Company settings were not found.'});
+  const cashBuffer=Number(req.body?.cashBuffer||0),collectionSpeedDays=Number(req.body?.collectionSpeedDays||0),flows=Array.isArray(req.body?.recurringFlows)?req.body.recurringFlows:[];
+  if(!Number.isFinite(cashBuffer)||cashBuffer<0||cashBuffer>1e12)return res.status(400).json({error:'Cash buffer must be between 0 and 1,000,000,000,000.'});
+  if(!Number.isInteger(collectionSpeedDays)||collectionSpeedDays<0||collectionSpeedDays>60)return res.status(400).json({error:'Collection speed must be a whole number from 0 to 60 days.'});
+  if(flows.length>100)return res.status(413).json({error:'A maximum of 100 recurring cash-flow assumptions can be saved.'});
+  const safeFlows=flows.map(flow=>{
+   const label=String(flow?.label||'').trim().slice(0,100),direction=String(flow?.direction||''),amount=Number(flow?.amount),startDate=String(flow?.startDate||''),intervalDays=Number(flow?.intervalDays);
+   if(!label||!['inflow','outflow'].includes(direction)||!Number.isFinite(amount)||amount<=0||amount>1e12||!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate)||Number.isNaN(Date.parse(startDate+'T00:00:00Z'))||![7,14,30,90,365].includes(intervalDays))throw new Error('Each recurring flow needs a label, direction, positive amount, valid start date and supported interval.');
+   return {id:String(flow.id||crypto.randomUUID()).slice(0,80),label,direction,amountMinor:toMinorUnits(amount,company.base_currency),startDate,intervalDays};
+  });
+  const bufferMinor=cashBuffer===0?0:toMinorUnits(cashBuffer,company.base_currency);
+  db.prepare(`INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by)
+   VALUES(?,?,?,?,?) ON CONFLICT(company_id) DO UPDATE SET cash_buffer_minor=excluded.cash_buffer_minor,collection_speed_days=excluded.collection_speed_days,recurring_flows_json=excluded.recurring_flows_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`)
+   .run(req.user.company_id,bufferMinor,collectionSpeedDays,JSON.stringify(safeFlows),req.user.id);
+  res.json({saved:true});
+ }catch(error){res.status(400).json({error:error.message||'Finance forecast settings could not be saved.'})}
+});
 app.get('/api/finance/open-items',(req,res)=>{
  try{
   const companyId=req.user.company_id,company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
