@@ -27,7 +27,7 @@ test('PostgreSQL budget target uses parameterized async queries', async () => {
     metric: 'revenue_target', label: 'Monthly revenue', targetAmount: 1250,
     periodStart: '2026-12-01', periodEnd: '2026-12-31'
   }, 'co-1');
-  assert.equal(result.target_minor, '125000');
+  assert.equal(result.target_minor, 125000);
   assert.equal(calls.length, 3);
   assert.match(calls[1].sql, /\$1/);
   assert.match(calls[1].sql, /ON CONFLICT/);
