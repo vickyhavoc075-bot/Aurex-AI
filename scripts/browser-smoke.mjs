@@ -117,14 +117,19 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     await page.locator('#demo-login-email').fill(account.email);
     await page.locator('#demo-login-password').fill(account.password);
     if (contextOptions.isMobile) {
-      // Fire the actual Login button click handlers (department entry + form submit).
-      // This bypasses only the known Playwright coordinate issue on the fixed desktop viewport;
+      // Trigger the real submit button in the DOM. WebKit's requestSubmit() path
+      // intermittently fails to dispatch the form event in iPhone emulation.
       // Finance tab interactions below still use real mobile touch taps.
-      await page.locator('#demo-login-form').evaluate(form => form.requestSubmit());
+      await page.locator('#demo-continue').evaluate(button => button.click());
     } else {
       await page.locator('#demo-continue').click();
     }
-    await page.waitForSelector('body:not(.demo-locked)', { timeout: 15000 });
+    try {
+      await page.waitForFunction(() => !document.body.classList.contains('demo-locked'), null, { timeout: 15000 });
+    } catch {
+      const diagnostic = await page.evaluate(() => ({loginError:document.getElementById('demo-login-error')?.textContent||'',bodyClass:document.body.className,pageErrors:window.__aurexAuditErrors||[]}));
+      throw new Error(`${label}: Login did not complete: ${JSON.stringify(diagnostic)}`);
+    }
     await page.waitForSelector('#department-overlay.open', { timeout: 10000 });
     const loginTransition = await page.evaluate(() => ({
       bodyClass: document.body.className,
