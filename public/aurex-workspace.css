@@ -1281,3 +1281,11 @@ main,
     -webkit-tap-highlight-color:transparent;
   }
 }
+
+
+/* Desktop-layout-on-phone fix: keep the Finance tab rail above the animated header.
+   The fixed 1280px viewport intentionally prevents phone-width media queries from
+   activating, so this stacking order must apply at every viewport width. */
+.app-header{z-index:10!important}
+#finance-workspace-tabs{position:sticky!important;top:0!important;z-index:30!important;isolation:isolate}
+#finance-workspace-tabs button{position:relative;z-index:1;pointer-events:auto!important;touch-action:manipulation}
