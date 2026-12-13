@@ -55,9 +55,9 @@ try {
     const objectPath=path.resolve(bundleDir,relative);
     if(!objectPath.startsWith(bundleDir+path.sep))throw new Error('Invalid document object path in export manifest.');
     const objectInfo=manifest.objects?.[row.id];
-    if(!objectInfo)throw new Error('Document object manifest is missing for '+row.id+'.');
+    if(!objectInfo||objectInfo.companyId!==row.company_id)throw new Error('Document object manifest is missing or has a tenant mismatch for '+row.id+'.');
     const bytes=await fs.readFile(objectPath);
-    if(bytes.length!==objectInfo.sizeBytes||sha256(bytes)!==objectInfo.sha256)throw new Error('Document object checksum mismatch for '+row.id+'.');
+    if(bytes.length!==objectInfo.sizeBytes||Number(row.size_bytes)!==bytes.length||sha256(bytes)!==objectInfo.sha256||(row.sha256&&row.sha256!==objectInfo.sha256))throw new Error('Document object checksum or size mismatch for '+row.id+'.');
     const stored=await storage.upload({companyId:row.company_id,documentId:row.id,fileName:row.file_name,mimeType:row.mime_type,bytes});
     uploadedObjects.push(stored);
     row.storage_provider=stored.provider;row.storage_bucket=stored.bucket;row.storage_key=stored.key;
