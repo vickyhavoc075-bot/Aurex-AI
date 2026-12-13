@@ -53,7 +53,7 @@ async function auditVisibleButtonHitTargets(page, label) {
   assert.deepEqual(blocked, [], `${label}: visible button hit targets are covered`);
 }
 
-async function runDevice({ label, engine, contextOptions }) {
+async function runDevice({ label, engine, contextOptions, accessType = 'developer' }) {
   const browser = await engine.launch({ headless: true });
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
@@ -63,7 +63,7 @@ async function runDevice({ label, engine, contextOptions }) {
   try {
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.locator('#demo-login-form').waitFor({ state: 'visible' });
-    await page.locator('#demo-access-type').selectOption('developer');
+    await page.locator('#demo-access-type').selectOption(accessType);
     await page.locator('#demo-continue').click();
     await page.waitForTimeout(150);
     const loginTransition = await page.evaluate(() => ({
@@ -79,20 +79,30 @@ async function runDevice({ label, engine, contextOptions }) {
       pageErrors: window.__aurexAuditErrors || [],
       employeeEntry: sessionStorage.getItem('aurex-demo-employee-entry')
     }));
-    assert.ok(loginTransition.overlayClass.includes('open'),
-      `${label}: Login did not open the department selector: ${JSON.stringify(loginTransition)}`);
+    assert.ok(loginTransition.overlayDisplay !== 'none' && loginTransition.overlayVisibility !== 'hidden' && loginTransition.overlayRect.width > 0 && loginTransition.overlayRect.height > 0,
+      `${label}: Login did not show the department selector: ${JSON.stringify(loginTransition)}`);
     await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
     await auditVisibleButtonHitTargets(page, label + ' department selector');
 
     await page.locator('#select-finance').click();
     await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
 
-    const tabKeys = ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'intelligence', 'activity'];
+    const tabKeys = accessType === 'user' ? ['overview', 'invoices', 'documents'] : ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'intelligence', 'activity'];
+    if (accessType === 'user') {
+      for (const restricted of ['banking', 'working-capital', 'intelligence', 'activity']) {
+        assert.equal(await page.locator('#finance-tab-' + restricted).isVisible(), false, `${label}: restricted User tab ${restricted} is visible`);
+      }
+    }
     for (const key of tabKeys) {
       const tab = page.locator(`#finance-tab-${key}`);
       await tab.click({ timeout: 10000 });
       assert.equal(await tab.getAttribute('aria-selected'), 'true', `${label}: Finance tab ${key} did not activate`);
       assert.equal(await page.locator(`#finance-panel-${key}`).isVisible(), true, `${label}: Finance panel ${key} did not appear`);
+      if (key === 'documents') {
+        assert.equal(await page.locator('#document-reader').isVisible(), true, `${label}: Documents workspace is not visible`);
+        const uploadControls = page.locator('#document-reader button:visible, #document-reader input:visible');
+        assert.ok(await uploadControls.count() > 0, `${label}: Documents workspace has no visible upload controls`);
+      }
       await auditVisibleButtonHitTargets(page, label + ' Finance ' + key);
       if (key === 'banking') {
         const rows = page.locator('#ledger-opening-lines .ledger-opening-row');
@@ -109,11 +119,14 @@ async function runDevice({ label, engine, contextOptions }) {
       clientWidth: element.clientWidth,
       overflowX: getComputedStyle(element).overflowX
     }));
-    if (contextOptions.isMobile) {
-      assert.ok(
-        railMetrics.scrollWidth <= railMetrics.clientWidth || ['auto', 'scroll'].includes(railMetrics.overflowX),
-        `${label}: Finance tab rail is not horizontally reachable`
-      );
+    if (contextOptions.isMobile && accessType !== 'user') {
+      assert.ok(railMetrics.scrollWidth > railMetrics.clientWidth, `${label}: Finance tab rail does not expose horizontal overflow for all seven tabs`);
+      const maxScroll = await rail.evaluate(element => element.scrollWidth - element.clientWidth);
+      await rail.evaluate((element, value) => { element.scrollLeft = value; }, maxScroll);
+      assert.ok(await rail.evaluate(element => element.scrollLeft > 0), `${label}: Finance tab rail cannot scroll horizontally`);
+      await rail.evaluate(element => { element.scrollLeft = 0; });
+      const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(pageWidth <= contextOptions.viewport.width + 1, `${label}: horizontal tab rail expands the whole page`);
     }
 
     await page.locator('.account-trigger').click();
@@ -141,17 +154,26 @@ try {
   await runDevice({
     label: 'Laptop / desktop Chromium',
     engine: chromium,
-    contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 }
+    contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 },
+    accessType: 'developer'
   });
   await runDevice({
     label: 'iPhone Safari (WebKit emulation)',
     engine: webkit,
-    contextOptions: { ...devices['iPhone 13'] }
+    contextOptions: { ...devices['iPhone 13'] },
+    accessType: 'user'
   });
   await runDevice({
-    label: 'Android Chrome (Pixel emulation)',
+    label: 'Android Chrome (Pixel emulation) — User access',
     engine: chromium,
-    contextOptions: { ...devices['Pixel 7'] }
+    contextOptions: { ...devices['Pixel 7'] },
+    accessType: 'user'
+  });
+  await runDevice({
+    label: 'Android Chrome (Pixel emulation) — Admin tab rail',
+    engine: chromium,
+    contextOptions: { ...devices['Pixel 7'] },
+    accessType: 'admin'
   });
 } finally {
   server.kill('SIGTERM');
