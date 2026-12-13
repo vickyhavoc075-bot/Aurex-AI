@@ -1554,11 +1554,9 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     gate.hidden=true;
     document.body.classList.remove('demo-locked');
     try{
-      var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
-      if(sessionResponse.ok){
-        var session=await sessionResponse.json();
-        if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}
-      }
+      // Always refresh the reserved demo account through the prototype login route.
+      // This reapplies the nine-department demo access instead of reusing a stale
+      // Finance-only session created before the department selector was restored.
       var response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'demo@aurex.ai',password:'AurexDemo@2026'})});
       var result=await response.json();
       if(!response.ok)throw new Error(result.error||'Could not open the AUREX prototype.');
