@@ -108,7 +108,6 @@
     if(employee&&!canFinance&&financeTargets.includes(target)){return;}
     if(employee&&target==='settings'&&!canFinance&&!['admin','developer'].includes(employee.role)){return;}
     if(employee&&target==='users'&&!['admin','developer'].includes(employee.role)){return;}
-    if(target==='intelligence'&&document.body.dataset.demoRole==='user')target='finance';
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
