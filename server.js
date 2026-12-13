@@ -306,8 +306,8 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false
 }));
 
-// Temporary prototype mode: no server-side sign-in. The UI provides a demo employee entry screen.
-// Do not use this public preview with real or confidential company data.
+// Employee authentication, CSRF protection and server-side department/tenant authorization are enforced below.
+// Keep the separate hosted HTTP Basic Access gate enabled as an additional preview perimeter control.
 app.use((req,res,next) => {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Pragma','no-cache');
