@@ -391,7 +391,6 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
     return requirePersistentTenantData(req,res,next);
   });
 }
-if (isPostgresMode) app.use('/api', createPostgresRouter({db,accessGateEnabled,documentStorage}));
 
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
