@@ -236,20 +236,20 @@ body.demo-locked main{display:none}
 
 <section class="card" id="account-users-panel" hidden>
  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · FINANCE ACCESS</div><h2>User management</h2></div><button class="btn ghost" id="account-users-back" type="button">Back to dashboard</button></div>
- <p class="sub">Up to 3 active user accounts for the Finance workspace. Only an administrator using the protected preview can provision accounts. Self-registration and email verification are currently disabled.</p>
+ <p class="sub">Up to 3 active employee accounts for this company. Administrators assign each employee a role and the departments they are permitted to access.</p>
  <div class="company-stat-grid" id="account-user-summary"><div class="company-stat"><span>Active users</span><b id="account-user-count">— / 3</b></div><div class="company-stat"><span>Self-registration</span><b>Disabled</b></div><div class="company-stat"><span>Email verification</span><b>Not enabled</b></div></div>
  <h2 style="margin-top:18px">Add a user</h2>
  <form id="account-add-user-form">
-  <div class="settings-grid"><label>Company email address<input id="account-new-email" type="email" maxlength="180" autocomplete="off" placeholder="name@yourcompany.com" required></label><label>Create temporary account password<input id="account-new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label></div>
+  <div class="settings-grid"><label>Company email address<input id="account-new-email" type="email" maxlength="180" autocomplete="off" placeholder="name@yourcompany.com" required></label><label>Create temporary account password<input id="account-new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label><label>Employee role<select id="account-new-role"><option value="user">Department User</option><option value="admin">Company Admin</option></select></label><label>Authorized departments<select id="account-new-departments" multiple size="5"><option value="finance" selected>Finance</option><option value="sales">Sales & Revenue</option><option value="inventory">Inventory</option><option value="workforce">Workforce / HR</option><option value="procurement">Procurement</option><option value="customer_success">Customer</option><option value="operations">Operations</option><option value="risk">Risk & Compliance</option><option value="strategy">Projects & Strategy</option></select></label></div>
   <div class="company-action-row"><button class="btn" id="account-add-user-submit" type="submit">Add user</button><span class="sub" id="account-add-user-status" role="status" aria-live="polite"></span></div>
  </form>
  <h2 style="margin-top:22px">Finance users</h2><div id="account-user-list" class="company-empty">Loading user accounts…</div>
- <p class="sub">Provisioned passwords are securely hashed in the server database. User sign-in is not active yet; this screen does not grant separate authenticated sessions or isolate company data.</p>
+ <p class="sub">Passwords are securely hashed. Employees receive their own authenticated sessions, and department permissions are enforced by the server.</p>
 </section>
 
 <section class="card" id="account-password-panel" hidden>
  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · ACCOUNT SECURITY</div><h2>Change password</h2></div><button class="btn ghost" id="account-password-back" type="button">Back to dashboard</button></div>
- <p class="sub">Update the password for an existing provisioned company email account. This does not enable sign-in; secure employee sessions will be activated in a later release.</p>
+ <p class="sub">Update your own employee account password. You will be signed out after the change and must sign in again.</p>
  <form id="account-change-password-form">
   <div class="settings-grid"><label>Company email address<input id="account-change-email" type="email" maxlength="180" autocomplete="username" required></label><label>Current password<input id="account-current-password" type="password" autocomplete="current-password" required></label><label>New password<input id="account-next-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><label>Confirm new password<input id="account-confirm-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label></div>
   <div class="company-action-row"><button class="btn" type="submit">Update password</button><span class="sub" id="account-change-password-status" role="status" aria-live="polite"></span></div>
@@ -1513,7 +1513,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='admin'||role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
@@ -1802,7 +1802,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    if(!data.users.length){host.textContent='No users have been provisioned yet.';return}
    data.users.forEach(user=>{
     const row=document.createElement('div');row.className='company-activity-row';
-    const info=document.createElement('span');info.textContent=user.email+' · '+(user.active?'Active':'Disabled')+' · '+(user.emailVerified?'Email verified':'Email not verified');
+    const info=document.createElement('span');info.textContent=user.email+' · '+(user.role||'user')+' · '+(user.departments||[]).join(', ')+' · '+(user.active?'Active':'Disabled');
     row.append(info);
     if(user.active){
      const disable=document.createElement('button');disable.type='button';disable.className='btn ghost';disable.textContent='Disable access';
@@ -1816,13 +1816,13 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     }
     host.append(row);
    });
-  }catch(err){host.textContent=err.message+' Make sure the preview access gate is configured in Render.';count.textContent='Unavailable'}
+  }catch(err){host.textContent=err.message;count.textContent='Unavailable'}
  }
  $('account-add-user-form').addEventListener('submit',async e=>{
   e.preventDefault();const status=$('account-add-user-status'),button=$('account-add-user-submit');
-  const email=$('account-new-email').value.trim(),password=$('account-new-password').value;
+  const email=$('account-new-email').value.trim(),password=$('account-new-password').value,role=$('account-new-role').value,departments=Array.from($('account-new-departments').selectedOptions).map(option=>option.value);
   button.disabled=true;status.textContent='Creating account…';
-  try{const data=await api('/api/account/users',{method:'POST',body:JSON.stringify({email,password})});status.textContent=data.message||'User account created.';$('account-add-user-form').reset();await loadUsers()}
+  try{const data=await api('/api/account/users',{method:'POST',body:JSON.stringify({email,password,role,departments})});status.textContent=data.message||'User account created.';$('account-add-user-form').reset();await loadUsers()}
   catch(err){status.textContent=err.message}
   finally{button.disabled=false}
  });
