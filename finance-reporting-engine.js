@@ -15,8 +15,8 @@ function accountBalances(db, companyId, asOf, fromDate=null) {
       COALESCE(SUM(l.debit_minor),0) AS debit_minor,
       COALESCE(SUM(l.credit_minor),0) AS credit_minor
     FROM ledger_accounts a
-    LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
-    LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id AND ${dateFilter}
+    LEFT JOIN journal_entries e ON e.company_id=a.company_id AND ${dateFilter}
+    LEFT JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=a.code
     WHERE a.company_id=? AND a.is_active=1
     GROUP BY a.code,a.name,a.account_type,a.normal_balance
     ORDER BY a.code`).all(...(fromDate?[fromDate,asOf,companyId]:[asOf,companyId]));
