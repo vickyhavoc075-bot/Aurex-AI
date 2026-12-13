@@ -1509,6 +1509,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   function applyUser(value){
     user=value;window.aurexEmployee=value;
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
+    var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
@@ -1518,7 +1519,6 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
       tile.hidden=!allowed;tile.disabled=!allowed;
     });
-    var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
     document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"]').forEach(function(item){item.hidden=!financeAllowed&&role!=='admin'&&role!=='developer'});
   }
   async function enterWorkspace(value){
