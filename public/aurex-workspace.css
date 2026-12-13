@@ -1316,3 +1316,7 @@ main,
   visibility:hidden!important;
   pointer-events:none!important;
 }
+
+/* Header orbit artwork is decorative and must never intercept Finance tab taps. */
+.app-header::before,
+.app-header::after{pointer-events:none!important}
