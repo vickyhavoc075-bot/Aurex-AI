@@ -4,7 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, webkit, devices } from 'playwright';
 
 const port = 4173;
-const baseUrl = `http://localhost:${port}`;
+const smokeHost = process.env.AUREX_BROWSER_SMOKE_HOST || '127.0.0.1';
+const baseUrl = `http://${smokeHost}:${port}`;
 const serverLogs=[];
 const server = spawn(process.execPath, ['server.js'], {
   env: {
