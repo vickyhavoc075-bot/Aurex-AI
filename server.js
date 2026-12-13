@@ -224,6 +224,8 @@ function requirePersistentTenantData(_req,res,next){
   if(!process.env.DB_PATH)return res.status(503).json({error:'Persistent database storage is not configured.'});
   next();
 }
+const previewAuthLimiter = rateLimit({windowMs:15*60_000,limit:20,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false});
+app.use((req,res,next)=>accessGateEnabled?previewAuthLimiter(req,res,next):next());
 function constantTimeTextEqual(actual, expected) {
   const a = Buffer.from(String(actual));
   const b = Buffer.from(String(expected));
