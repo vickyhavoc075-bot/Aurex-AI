@@ -1521,8 +1521,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   async function enterWorkspace(value){
     applyUser(value);
     document.body.classList.remove('demo-locked');gate.hidden=true;
-    var department=document.getElementById('department-overlay');
-    if(department){department.classList.add('open');department.querySelector('[data-department]:not([hidden])')?.focus();}
+    if(typeof window.aurexOpenAuthorizedDepartments==='function')window.aurexOpenAuthorizedDepartments();
+    else{var department=document.getElementById('department-overlay');if(department)department.classList.add('open');}
     try{sessionStorage.setItem('aurex-demo-employee-entry','1');sessionStorage.setItem('aurex-demo-user-email',value.email)}catch(e){}
   }
   async function initialise(){
