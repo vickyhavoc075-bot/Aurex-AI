@@ -669,3 +669,11 @@ test('Finance navigation waits for the workspace to initialise before selecting 
   assert.match(workspace, /window\.addEventListener\('aurex:finance-ready',openFinance,\{once:true\}\)/);
   assert.match(layout, /window\.dispatchEvent\(new Event\('aurex:finance-ready'\)\)/);
 });
+
+
+test('company Finance workspace state restores from and syncs to the server', () => {
+  assert.match(html, /fetch\('\/api\/finance\/workspace-state',\{cache:'no-store'\}\)/);
+  assert.match(html, /X-AUREX-CSRF/);
+  assert.match(html, /await window\.aurexLoadCompanyFinanceState\(\)/);
+  assert.match(html, /function queueFinanceStateSync\(\)/);
+});
