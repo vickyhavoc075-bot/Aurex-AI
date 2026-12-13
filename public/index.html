@@ -135,22 +135,9 @@ body.demo-locked main{display:none}
 </script>
 <link rel="stylesheet" href="/aurex-workspace.css">
 </head>
-<body class="demo-locked">
+<body>
 
-<div id="demo-login">
-  <section class="demo-login-card" aria-labelledby="demo-login-title">
-    <div class="demo-kicker">Business operating intelligence</div>
-    <div class="demo-brand">AUREX</div>
-    <p>The Intelligence That Runs Business</p>
-    <h1 id="demo-login-title">User login</h1>
-    <p id="demo-login-description">AUREX Finance prototype</p>
-    <form id="demo-login-form" novalidate>
-      <button class="btn" id="demo-continue" type="submit">Login</button>
-      <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
-    </form>
-    <p class="demo-temporary">Prototype access · No account or password required</p>
-  </section>
-</div>
+<div id="demo-login" hidden aria-hidden="true"></div>
 
 <canvas id="globe" aria-hidden="true"></canvas>
 <aside class="app-sidebar" aria-label="AUREX primary navigation">
@@ -1563,23 +1550,30 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     try{sessionStorage.setItem('aurex-demo-employee-entry','1');sessionStorage.setItem('aurex-demo-user-email',value.email)}catch(e){}
   }
   async function initialise(){
-    title.textContent='AUREX prototype';
-    description.textContent='Open the Finance workspace.';
     if(companyWrap)companyWrap.hidden=true;
-    button.textContent='Login';
-    gate.hidden=false;
-    document.body.classList.add('demo-locked');
-  }
-  form.addEventListener('submit',async function(event){
-    event.preventDefault();error.hidden=true;button.disabled=true;
+    gate.hidden=true;
+    document.body.classList.remove('demo-locked');
     try{
+      var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
+      if(sessionResponse.ok){
+        var session=await sessionResponse.json();
+        if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}
+      }
       var response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'demo@aurex.ai',password:'AurexDemo@2026'})});
       var result=await response.json();
-      if(!response.ok)throw new Error(result.error||'Could not open the prototype.');
+      if(!response.ok)throw new Error(result.error||'Could not open the AUREX prototype.');
       await enterWorkspace(result.user,result.csrfToken);
-    }catch(e){showError(e.message||'Could not open the prototype.');}
-    finally{button.disabled=false;}
-  });
+    }catch(e){
+      console.error('AUREX automatic prototype entry failed:',e);
+      document.body.classList.remove('demo-locked');
+      gate.hidden=true;
+      var notice=document.createElement('div');
+      notice.textContent='AUREX could not start. Please refresh the page.';
+      notice.setAttribute('role','alert');
+      notice.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;padding:12px 18px;border:1px solid #b42318;border-radius:10px;background:#fff;color:#7f1d1d;font:14px system-ui;box-shadow:0 8px 24px #0002';
+      document.body.appendChild(notice);
+    }
+  }
   initialise();
 })();
 </script>
