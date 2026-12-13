@@ -975,11 +975,13 @@ $('cfg-theme').addEventListener('change',function(){
 $('cfg-save').addEventListener('click',async function(){
  var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',displayCurrency:$('cfg-currency').value,theme:$('cfg-theme').value};
  try{
+  const companyResponse=await fetch('/api/settings/company',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:c.company})}),companyData=await companyResponse.json();
+  if(!companyResponse.ok)throw new Error(companyData.error||'Company name could not be saved.');
   const response=await fetch('/api/settings/currency',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayCurrency:c.displayCurrency})}),data=await response.json();
   if(!response.ok)throw new Error(data.error||'Display currency could not be saved.');
-  c.displayCurrency=data.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);
+  c.company=companyData.name;c.displayCurrency=data.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);
   window.aurexFxState.base=data.baseCurrency;window.aurexFxState.quote=data.displayCurrency;
-  await window.aurexRefreshFx();$('cfg-status').textContent='Display currency saved. Accounting entries remain in '+data.baseCurrency+'.';
+  await window.aurexRefreshFx();$('cfg-status').textContent='Company settings saved. Accounting entries remain in '+data.baseCurrency+'.';
  }catch(e){$('cfg-status').textContent=e.message}
 });
 
@@ -1510,7 +1512,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed;if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
