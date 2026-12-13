@@ -53,7 +53,7 @@ function pgError(error) {
   return 500;
 }
 
-export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null}) {
+export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null,supportTransport=null,supportEmail='support@example.invalid'}) {
   const router=express.Router();
   const sessionLimiter=(req,res,next)=>next();
   const userLimiter=(req,res,next)=>next();
@@ -846,6 +846,44 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { res.status(400).json({error:error.message||'Client records could not be saved.'}); }
   });
 
+
+
+  router.post('/support/tickets',async(req,res)=>{
+    try {
+      const body=req.body||{},category=String(body.category||'').trim().slice(0,100),issue=String(body.issue||'').trim().slice(0,160);
+      const subject=String(body.subject||'').trim().slice(0,140),description=String(body.description||'').trim().slice(0,5000);
+      const replyEmail=String(body.replyEmail||'').trim().slice(0,180);
+      if(!category||!issue||!subject||!description||!validEmail(replyEmail))return res.status(400).json({error:'Complete the category, issue, subject, description and a valid reply email.'});
+      let screenshotBuffer=null,screenshotName=null,screenshotMime=null;
+      if(body.screenshot) {
+        screenshotMime=String(body.screenshot.mimeType||'');
+        screenshotName=String(body.screenshot.name||'screenshot').replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,160);
+        const encoded=body.screenshot.dataBase64;
+        if(!['image/png','image/jpeg','image/webp'].includes(screenshotMime)||typeof encoded!=='string'||encoded.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Screenshot must be PNG, JPG or WEBP and no larger than 5 MB.'});
+        screenshotBuffer=Buffer.from(encoded,'base64');
+        if(!screenshotBuffer.length||screenshotBuffer.length>5*1024*1024)return res.status(413).json({error:'Screenshot must be 5 MB or smaller.'});
+        const valid=screenshotMime==='image/png'?screenshotBuffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):
+          screenshotMime==='image/jpeg'?screenshotBuffer[0]===0xff&&screenshotBuffer[1]===0xd8&&screenshotBuffer[2]===0xff:
+          screenshotBuffer.subarray(0,4).toString('ascii')==='RIFF'&&screenshotBuffer.subarray(8,12).toString('ascii')==='WEBP';
+        if(!valid)return res.status(415).json({error:'Screenshot content does not match its file type.'});
+      }
+      const ticketId='AUX-'+crypto.randomBytes(4).toString('hex').toUpperCase();
+      await db.query(`INSERT INTO support_tickets(id,category,issue,subject,description,reply_email,screenshot_name,screenshot_mime,screenshot_data,company_id,submitted_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [ticketId,category,issue,subject,description,replyEmail,screenshotName,screenshotMime,screenshotBuffer,req.user.company_id,req.user.id]);
+      let emailSent=false;
+      if(supportTransport) {
+        try {
+          await supportTransport.sendMail({from:process.env.SMTP_FROM||process.env.SMTP_USER,to:supportEmail,replyTo:replyEmail,
+            subject:'[AUREX Support '+ticketId+'] '+subject,
+            text:'Ticket: '+ticketId+'\nCategory: '+category+'\nIssue: '+issue+'\nReply email: '+replyEmail+'\n\n'+description,
+            attachments:screenshotBuffer?[{filename:screenshotName,content:screenshotBuffer,contentType:screenshotMime}]:[]});
+          emailSent=true;
+        } catch(error) { console.error('AUREX support email delivery failed:',error?.message||error); }
+      }
+      res.status(201).json({ticketId,emailSent,stored:true});
+    } catch(error) { console.error('AUREX support ticket error:',error?.message||error);res.status(500).json({error:'Support request could not be completed. Please retry.'}); }
+  });
 
   router.post('/ai/ask',async(req,res)=>{
     try {
