@@ -429,18 +429,18 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
   if(!user||user.active!==1)return res.status(401).json({error:'The email or password is incorrect.'});
   const actual=await scryptAsync(password,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
   if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))return res.status(401).json({error:'The email or password is incorrect.'});
-  const token=crypto.randomBytes(32).toString('base64url'),expires=new Date(Date.now()+SESSION_TTL_MS).toISOString();
-  db.prepare('DELETE FROM app_sessions WHERE user_id=? OR expires_at<=CURRENT_TIMESTAMP').run(user.id);
-  db.prepare('INSERT INTO app_sessions(id,user_id,token_hash,csrf_token,expires_at) VALUES(?,?,?,?,?)').run(crypto.randomUUID(),user.id,crypto.createHash('sha256').update(token).digest('hex'),crypto.randomBytes(24).toString('base64url'),expires);
+  const token=crypto.randomBytes(32).toString('base64url'),csrfToken=crypto.randomBytes(24).toString('base64url'),expires=new Date(Date.now()+SESSION_TTL_MS).toISOString();
+  db.prepare('DELETE FROM app_sessions WHERE user_id=? OR expires_at<=?').run(user.id,new Date().toISOString());
+  db.prepare('INSERT INTO app_sessions(id,user_id,token_hash,csrf_token,expires_at) VALUES(?,?,?,?,?)').run(crypto.randomUUID(),user.id,crypto.createHash('sha256').update(token).digest('hex'),csrfToken,expires);
   writeSessionCookie(res,token,SESSION_TTL_MS/1000);
-  res.json({authenticated:true,user:{id:user.id,email:user.email,companyId:user.company_id,role:user.role,departments:JSON.parse(user.departments_json||'[]')},expiresAt:expires});
+  res.json({authenticated:true,user:{id:user.id,email:user.email,companyId:user.company_id,role:user.role,departments:JSON.parse(user.departments_json||'[]')},csrfToken,expiresAt:expires});
  }catch(error){res.status(500).json({error:'Sign-in could not be completed.'})}
 });
 app.get('/api/auth/session',(req,res)=>{
  const token=readCookie(req,'aurex_session');if(!token)return res.status(401).json({authenticated:false});
- const row=db.prepare(`SELECT s.expires_at,u.id,u.email,u.company_id,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(crypto.createHash('sha256').update(token).digest('hex'));
+ const row=db.prepare(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(crypto.createHash('sha256').update(token).digest('hex'));
  if(!row||Date.parse(row.expires_at)<=Date.now())return res.status(401).json({authenticated:false});
- res.json({authenticated:true,user:{id:row.id,email:row.email,companyId:row.company_id,role:row.role,departments:JSON.parse(row.departments_json||'[]')},expiresAt:row.expires_at});
+ res.json({authenticated:true,user:{id:row.id,email:row.email,companyId:row.company_id,role:row.role,departments:JSON.parse(row.departments_json||'[]')},csrfToken:row.csrf_token,expiresAt:row.expires_at});
 });
 app.post('/api/auth/logout',(req,res)=>{
  const token=readCookie(req,'aurex_session');if(token)db.prepare('DELETE FROM app_sessions WHERE token_hash=?').run(crypto.createHash('sha256').update(token).digest('hex'));
