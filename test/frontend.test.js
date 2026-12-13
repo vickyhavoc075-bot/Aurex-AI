@@ -678,3 +678,8 @@ test('company Finance workspace state restores from and syncs to the server', ()
   assert.match(html, /await window\.aurexLoadCompanyFinanceState\(\)/);
   assert.match(html, /function queueFinanceStateSync\(\)/);
 });
+
+
+test('returning to Finance home hides the platform administration panel', () => {
+  assert.match(html, /var panels=\[[^;]*"platform-companies-panel"\]/);
+});
