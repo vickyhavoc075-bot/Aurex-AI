@@ -189,6 +189,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_reconciliation_entry_once ON bank_rec
 `);
 const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
 if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
+const referenceColumns=new Set(db.prepare("PRAGMA table_info(ledger_references)").all().map(column=>column.name));
+if(!referenceColumns.has('due_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN due_date TEXT');
+if(!referenceColumns.has('expected_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN expected_date TEXT');
 const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
 if(!supportColumns.has('company_id'))db.exec('ALTER TABLE support_tickets ADD COLUMN company_id TEXT');
 if(!supportColumns.has('submitted_by'))db.exec('ALTER TABLE support_tickets ADD COLUMN submitted_by TEXT');
@@ -614,6 +617,11 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     if(!['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='completed')return res.status(400).json({error:'Receipts, payments and other completed transactions must be verified and recorded as completed.'});
     const companyId = req.user.company_id;
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+    const isOpenItem=['sales','purchase','tax'].includes(sourceTypeInput);
+    const dueDate=isOpenItem?String(transaction.dueDate||transaction.date||''):null;
+    const expectedDate=isOpenItem?String(transaction.expectedDate||transaction.dueDate||transaction.date||''):null;
+    const validIsoDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+    if(isOpenItem&&(!validIsoDate(dueDate)||!validIsoDate(expectedDate)||dueDate<String(transaction.date||'')||expectedDate<String(transaction.date||'')))return res.status(400).json({error:'Enter valid due and expected payment dates on or after the invoice date.'});
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
     const cashOutTypes = ['supplier_advance','supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
@@ -724,8 +732,8 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
     const post = db.transaction(() => {
       insertEntry.run(journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor);
       if (journal.externalReference && ['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance'].includes(journal.sourceType)) {
-        db.prepare('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id) VALUES(?,?,?,?,?)')
-          .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId);
+        db.prepare('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id,due_date,expected_date) VALUES(?,?,?,?,?,?,?)')
+          .run(companyId,journal.sourceType,journal.counterparty.toLowerCase(),journal.externalReference.toLowerCase(),journalId,dueDate,expectedDate);
       }
       journal.lines.forEach((line,index) => insertLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
       if (['customer_refund','supplier_refund','loan_received','loan_repayment'].includes(journal.sourceType)) {
@@ -1164,7 +1172,7 @@ app.get('/api/finance/open-items',(req,res)=>{
   ].filter(item=>queryType==='all'||item.kind===queryType);
   const items=[];
   for(const definition of definitions){
-   const rows=db.prepare(`SELECT r.journal_entry_id,r.party_key,r.external_reference,e.entry_date,e.description,
+   const rows=db.prepare(`SELECT r.journal_entry_id,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,e.description,
      COALESCE(SUM(l.${definition.side}_minor),0) AS gross_minor
      FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
      JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=?
@@ -1175,7 +1183,7 @@ app.get('/api/finance/open-items',(req,res)=>{
     const advanced=definition.advanceTable?db.prepare(`SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ${definition.advanceTable} WHERE company_id=? AND ${definition.advanceColumn}=?`).get(companyId,row.journal_entry_id).amount:0;
     const refunded=definition.refund?db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_movements WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?').get(companyId,definition.refund,row.party_key,row.external_reference).amount:0;
     const gross=Number(row.gross_minor),paid=Number(settled)+Number(advanced)+Number(refunded),balance=Math.max(0,gross-paid);
-    items.push({type:definition.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,description:row.description,grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:balance===0?'paid':paid>0?'part-paid':'open'});
+    items.push({type:definition.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,dueDate:row.due_date||row.entry_date,expectedDate:row.expected_date||row.due_date||row.entry_date,description:row.description,grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:balance===0?'paid':paid>0?'part-paid':'open'});
    }
   }
   res.json({currency:company?.base_currency||'INR',items:items.sort((a,b)=>b.date.localeCompare(a.date))});
