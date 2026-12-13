@@ -78,6 +78,9 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_support_created ON support_tickets(created_at);
+const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
+if(!supportColumns.has('company_id'))db.exec('ALTER TABLE support_tickets ADD COLUMN company_id TEXT');
+if(!supportColumns.has('submitted_by'))db.exec('ALTER TABLE support_tickets ADD COLUMN submitted_by TEXT');
 CREATE TABLE IF NOT EXISTS ledger_accounts (
  company_id TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
  account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','contra_income','expense')),
@@ -530,8 +533,8 @@ app.post('/api/support/tickets', supportLimiter, async (req,res) => {
       if (!valid) return res.status(415).json({error:'Screenshot content does not match its file type.'});
     }
     const ticketId = 'AUX-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    db.prepare(`INSERT INTO support_tickets(id,category,issue,subject,description,reply_email,screenshot_name,screenshot_mime,screenshot_data)
-      VALUES(?,?,?,?,?,?,?,?,?)`).run(ticketId,category,issue,subject,description,replyEmail,screenshotName,screenshotMime,screenshotBuffer);
+    db.prepare(`INSERT INTO support_tickets(id,category,issue,subject,description,reply_email,screenshot_name,screenshot_mime,screenshot_data,company_id,submitted_by)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(ticketId,category,issue,subject,description,replyEmail,screenshotName,screenshotMime,screenshotBuffer,req.user.company_id,req.user.id);
     let emailSent = false;
     if (supportTransport) {
       const attachments = screenshotBuffer ? [{filename:screenshotName,content:screenshotBuffer,contentType:screenshotMime}] : [];
