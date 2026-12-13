@@ -353,7 +353,7 @@ body.demo-locked main{display:none}
 <label>Repeat every<select id="recurring-interval"><option value="7">7 days</option><option value="14">14 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">365 days</option></select></label>
 </div>
 <div class="company-action-row"><button class="btn" id="recurring-add" type="button">Add recurring flow</button><span class="sub" id="recurring-status" role="status"></span></div>
-<div id="recurring-list" class="company-empty">No recurring cash-flow assumptions added.</div>
+<div id="recurring-list" class="company-empty">No recurring cash-flow assumptions added.</div><div id="forecast-save-status" class="sub" role="status"></div>
 </div><div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px">
 <h2>Annual budgets & company targets</h2><p class="sub">Set the company's own financial goals and limits. AUREX checks these continuously against posted ledger records. Amounts use the company's accounting base currency.</p>
 <form id="budget-target-form"><div class="settings-grid">
@@ -745,11 +745,28 @@ window.__aurexSnapshot=function(){
   };
 };
 
+window.aurexSaveForecastSettings=async function(){
+ const status=$('forecast-save-status');if(status)status.textContent='Saving company forecast settings…';
+ try{
+  const response=await fetch('/api/finance/forecast-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({cashBuffer:Number(S.buffer||0),collectionSpeedDays:Number(S.speed||0),recurringFlows:S.recurringFlows||[]})}),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Forecast settings could not be saved.');
+  if(status)status.textContent='Company forecast assumptions saved.';
+  return true;
+ }catch(error){if(status)status.textContent=error.message;return false}
+};
+window.aurexLoadForecastSettings=async function(){
+ try{
+  const response=await fetch('/api/finance/forecast-settings',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Forecast settings could not be loaded.');
+  if(data.configured){S.buffer=Number(data.cashBuffer||0);S.speed=Number(data.collectionSpeedDays||0);S.recurringFlows=data.recurringFlows||[];}
+  persistDemoState();renderRecurringFlows();render();
+  if(!data.configured)await window.aurexSaveForecastSettings();
+ }catch(error){const status=$('forecast-save-status');if(status)status.textContent=error.message}
+};
 function renderRecurringFlows(){
  var host=$('recurring-list');if(!host)return;
  var rows=S.recurringFlows||[];
  host.innerHTML=rows.length?rows.map(function(x){return '<div class="company-activity-row"><span><b>'+escHTML(x.label)+'</b><br><small class="sub">'+(x.direction==='inflow'?'Inflow':'Outflow')+' · '+money(x.amount)+' · Every '+x.intervalDays+' days · From '+escHTML(x.startDate)+'</small></span><button class="btn ghost" type="button" data-remove-recurring="'+escHTML(x.id)+'">Remove</button></div>'}).join(''):'<div class="company-empty">No recurring cash-flow assumptions added.</div>';
- host.querySelectorAll('[data-remove-recurring]').forEach(function(button){button.addEventListener('click',function(){var id=this.getAttribute('data-remove-recurring');if(!confirm('Remove this recurring forecast assumption? No transaction or bank record will be deleted.'))return;S.recurringFlows=S.recurringFlows.filter(function(x){return x.id!==id});persistDemoState();renderRecurringFlows();render();});});
+ host.querySelectorAll('[data-remove-recurring]').forEach(function(button){button.addEventListener('click',function(){var id=this.getAttribute('data-remove-recurring');if(!confirm('Remove this recurring forecast assumption? No transaction or bank record will be deleted.'))return;S.recurringFlows=S.recurringFlows.filter(function(x){return x.id!==id});persistDemoState();renderRecurringFlows();render();window.aurexSaveForecastSettings?.();});});
 }
 $('recurring-add').addEventListener('click',function(){
  var label=$('recurring-label').value.trim(),direction=$('recurring-direction').value,amount=Number($('recurring-amount').value),startDate=$('recurring-start').value,intervalDays=Number($('recurring-interval').value);
@@ -757,7 +774,7 @@ $('recurring-add').addEventListener('click',function(){
  var dateCheck=new Date(startDate+'T00:00:00');if(!Number.isFinite(dateCheck.getTime())){$('recurring-status').textContent='Choose a valid first occurrence date.';return;}
  S.recurringFlows=S.recurringFlows||[];S.recurringFlows.push({id:'rf-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),label:label,direction:direction,amount:amount,startDate:startDate,intervalDays:intervalDays});
  $('recurring-label').value='';$('recurring-amount').value='';$('recurring-status').textContent='Forecast assumption added. No payment or receipt was executed.';
- persistDemoState();renderRecurringFlows();render();
+ persistDemoState();renderRecurringFlows();render();window.aurexSaveForecastSettings?.();
 });
 var serverOpenItems={receivables:[],payables:[],tax:[],loaded:false};
 window.aurexRefreshOpenItems=async function(){
@@ -916,6 +933,8 @@ function render(){
 window.aurexRenderDashboard=render;
 $('speed').addEventListener('input',function(e){S.speed=+e.target.value;render()});
 $('buf').addEventListener('input',function(e){S.buffer=+e.target.value;render()});
+$('speed').addEventListener('change',()=>window.aurexSaveForecastSettings?.());
+$('buf').addEventListener('change',()=>window.aurexSaveForecastSettings?.());
 $('reset').addEventListener('click',function(){if(!confirm('Reset the local demo forecast, transactions and receivables/payables stored in this browser? This does not delete server-posted ledger entries or uploaded documents.'))return;S=fresh();render()});
 function closeAccountMenu(){var menu=document.querySelector('.account-menu');var panel=document.getElementById('aurex-account-dropdown');var trigger=menu&&menu.querySelector('.account-trigger');if(menu)menu.classList.remove('is-open');if(panel){panel.hidden=true;panel.classList.remove('is-open');}if(trigger)trigger.setAttribute('aria-expanded','false');}
 $('account-support').addEventListener('click',function(){
@@ -1540,7 +1559,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var platformLink=document.getElementById('platform-companies-open');if(platformLink)platformLink.hidden=role!=='developer';var backupSettings=document.getElementById('backup-settings');if(backupSettings)backupSettings.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var platformLink=document.getElementById('platform-companies-open');if(platformLink)platformLink.hidden=role!=='developer';var backupSettings=document.getElementById('backup-settings');if(backupSettings)backupSettings.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();if(financeAllowed&&typeof window.aurexLoadForecastSettings==='function')window.aurexLoadForecastSettings();if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
