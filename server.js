@@ -1172,7 +1172,7 @@ app.get('/api/finance/forecast-settings',(req,res)=>{
   const row=db.prepare('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=?').get(req.user.company_id);
   const exponent=new Intl.NumberFormat('en',{style:'currency',currency:company?.base_currency||'INR'}).resolvedOptions().maximumFractionDigits,scale=10**exponent;
   let flows=[];try{flows=JSON.parse(row?.recurring_flows_json||'[]')}catch{}
-  res.json({cashBuffer:Number(row?.cash_buffer_minor||0)/scale,collectionSpeedDays:Number(row?.collection_speed_days||0),recurringFlows:flows.map(flow=>({...flow,amount:Number(flow.amountMinor||0)/scale,amountMinor:undefined}))});
+  res.json({configured:Boolean(row),cashBuffer:Number(row?.cash_buffer_minor||0)/scale,collectionSpeedDays:Number(row?.collection_speed_days||0),recurringFlows:flows.map(flow=>({...flow,amount:Number(flow.amountMinor||0)/scale,amountMinor:undefined}))});
  }catch(error){res.status(500).json({error:'Finance forecast settings could not be loaded.'})}
 });
 app.put('/api/finance/forecast-settings',(req,res)=>{
