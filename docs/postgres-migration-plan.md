@@ -155,3 +155,13 @@ These scripts have been added but have **not** been run against the live SQLite 
 ### Production-branch object storage provisioning
 
 The private `aurex-documents` bucket is now also provisioned on the requested production Neon branch `br-green-salad-bifr6exa`. Its S3 endpoint is `https://br-green-salad-bifr6exa.storage.c-5.ap-southeast-1.aws.neon.tech` in `ap-southeast-1`, with path-style access. The branch still has zero public database tables and no business data. Render's `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `AUREX_DOCUMENTS_BUCKET` have not been configured.
+
+### Target Neon schema applied
+
+On 2026-12-13, the three versioned migrations were applied to the requested target Neon branch `br-green-salad-bifr6exa` in one atomic transaction. The matching SHA-256 checksums were recorded in `public.aurex_schema_migrations`, so the repository migration runner will recognize these versions as applied:
+
+- `0001_finance_core.sql`: `fba391b452d6e5503a39e98eb247db120344c50eec5e1eb85f9982e7bfea10c4`
+- `0002_autonomy_documents_fx.sql`: `66ada69aa6e8e69c91ef7cc817f406e293ff4d2232bedab22e2213c94351acde`
+- `0003_legacy_flag_compatibility.sql`: `e957d724bf2472e2e9d5feeeea641ef1283d53fe6a27cf8c00e79ff744b743f3`
+
+Target branch verification: 27 public tables total (26 Finance tables plus migration metadata), 34 foreign keys, 65 indexes, 3 recorded migrations, 0 companies, and 0 users. The three legacy flag columns remain `smallint`. No customer/business data was imported and no Render configuration was changed. The target branch now has its schema and private document bucket, but AUREX is not yet switched to it.
