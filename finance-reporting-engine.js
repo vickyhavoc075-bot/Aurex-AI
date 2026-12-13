@@ -55,8 +55,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
 
   const balanceSheet=allAsOf.filter(a=>['asset','contra_asset','liability','equity'].includes(a.account_type)).map(a=>({
     accountCode:a.code,account:a.name,type:a.account_type,balanceMinor:
-      ['asset'].includes(a.account_type)?signedBalance(a):
-      a.account_type==='contra_asset'?-signedBalance(a):-signedBalance(a)
+      ['asset','contra_asset'].includes(a.account_type)?signedBalance(a):-signedBalance(a)
   }));
   const assetsMinor=balanceSheet.filter(a=>a.type==='asset'||a.type==='contra_asset').reduce((n,a)=>n+a.balanceMinor,0);
   const liabilitiesMinor=balanceSheet.filter(a=>a.type==='liability').reduce((n,a)=>n+a.balanceMinor,0);
@@ -181,7 +180,7 @@ async function buildLedgerFinancialReportPostgres(db,companyId,options={}) {
 
   const balanceSheet=allAsOf.filter(a=>['asset','contra_asset','liability','equity'].includes(a.account_type)).map(a=>({
     accountCode:a.code,account:a.name,type:a.account_type,balanceMinor:
-      a.account_type==='asset'?signedBalance(a):-signedBalance(a)
+      ['asset','contra_asset'].includes(a.account_type)?signedBalance(a):-signedBalance(a)
   }));
   const assetsMinor=balanceSheet.filter(a=>a.type==='asset'||a.type==='contra_asset').reduce((n,a)=>n+a.balanceMinor,0);
   const liabilitiesMinor=balanceSheet.filter(a=>a.type==='liability').reduce((n,a)=>n+a.balanceMinor,0);
