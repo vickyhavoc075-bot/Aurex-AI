@@ -807,6 +807,16 @@ function recordTransaction(e){
  var duplicate=(S.transactions||[]).some(function(x){return x.type===type&&reference&&x.reference&&x.reference.toLowerCase()===reference.toLowerCase()&&Math.abs(Number(x.amount)-amount)<0.005&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.transactionDate||'').slice(0,10)===date});
  if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Nothing was recorded or saved.';return}
 var originalSalesInvoice=null;
+if(type==='refund-out'){
+ if(!reference){$('tx-status').textContent='A customer refund must match a paid sales invoice. Enter the exact original invoice reference. Nothing was saved.';return}
+ var refundSources=(S.transactions||[]).filter(function(x){return x.type==='sales'&&String(x.party||'').trim().toLowerCase()===party.toLowerCase()&&String(x.reference||'').trim().toLowerCase()===reference.toLowerCase()});
+ if(refundSources.length>1){$('tx-status').textContent='More than one sales invoice matches this customer and reference. Nothing was saved.';return}
+ if(refundSources.length===1){
+  originalSalesInvoice=refundSources[0];
+  var refundable=Math.max(0,Number(originalSalesInvoice.settledAmount||0)-Number(originalSalesInvoice.refundedAmount||0));
+  if(refundable+0.005<amount){$('tx-status').textContent='A customer refund must not exceed the amount actually received against the original paid sales invoice. Nothing was saved.';return}
+ }
+}
 if(type==='refund-in'&&!$('tx-refund-account').value){$('tx-status').textContent='Choose the original account being refunded. Nothing was saved.';return}
 if(type==='asset-sale'&&(!Number.isFinite(Number($('tx-asset-cost').value))||Number($('tx-asset-cost').value)<=0||Number($('tx-asset-dep').value)<0||Number($('tx-asset-dep').value)>Number($('tx-asset-cost').value))){$('tx-status').textContent='Enter a valid original asset cost and accumulated depreciation. Nothing was saved.';return}
 if(type==='transfer'&&(!$('tx-transfer-from').value||!$('tx-transfer-to').value||$('tx-transfer-from').value===$('tx-transfer-to').value)){$('tx-status').textContent='Choose two different cash or bank accounts. Nothing was saved.';return}
@@ -817,7 +827,7 @@ if(type==='loan-out'&&(!Number.isFinite(interestAmount)||interestAmount<0||inter
 var category=txCategory(type);if(!category){$('tx-status').textContent='This transaction type is not supported safely yet. Nothing was saved or changed.';return}if(['sales','purchase','tax','received','paid','tax-paid','tds-paid','gst-paid','advance','supplier-advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','refund-out','asset-sale','investment','transfer','adjustment'].indexOf(type)<0){$('tx-status').textContent='This transaction type is temporarily unavailable until its accounting treatment is mapped and tested in the ledger. No document or financial figures were saved or changed.';return}if(['sales','purchase','tax'].includes(type)&&status==='completed'){$('tx-status').textContent='An invoice, supplier bill or tax liability creates an outstanding balance; it does not mean payment was made. Record it as Pending, then enter a separate verified receipt or payment.';return}if(status==='part-paid'){$('tx-status').textContent='Partial settlements are not supported yet. Nothing was saved or changed.';return}if(status==='pending'&&['sales','purchase','tax'].indexOf(type)<0){$('tx-status').textContent='Pending status is only supported for sales invoices, supplier bills and tax liabilities. Record a payment or receipt only when it is completed and verified.';return}var categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
  if(['received','paid','tax-paid'].includes(type)&&!serverOpenItems.loaded){$('tx-status').textContent='AUREX could not verify the latest outstanding ledger balance. Refresh the ledger before recording this settlement.';return}
  // Server settlement controls require an exact source reference to prevent over-settlement.
- if(['received','paid','tax-paid','supplier-advance','advance'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
+ if(['received','paid','tax-paid','supplier-advance','advance','refund-out'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
  // Validate settlement targets and local cash BEFORE the server posts the journal.
  if(type==='received'){
   var preReceivableMatches=(serverOpenItems.receivables||[]).filter(function(x){return String(x.party||'').toLowerCase()===party.toLowerCase()&&Number(x.amt||0)+0.005>=amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});
