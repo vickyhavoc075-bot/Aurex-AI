@@ -30,7 +30,7 @@ test('PostgreSQL opening balances are posted once and atomically', async () => {
   assert.equal(result.totalDebitMinor,10000);
   assert.equal(result.totalCreditMinor,10000);
   assert.equal(tx.filter(call=>call.sql.includes('INSERT INTO journal_lines')).length,2);
-  assert.ok(tx.some(call=>call.sql.includes('opening_balances_posted')));
+  assert.ok(tx.some(call=>call.sql.includes('INSERT INTO ledger_audit_events')&&call.values[2]==='opening_balances_posted'));
 });
 
 test('PostgreSQL bank reconciliation persists only an exactly balanced statement', async () => {
