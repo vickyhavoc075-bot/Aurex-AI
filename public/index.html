@@ -1568,7 +1568,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var button=document.getElementById('demo-continue'),title=document.getElementById('demo-login-title');
   var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
   var companyWrap=document.getElementById('demo-login-company-wrap');
-  if(!gate||!form||!button)return;
+  if(!gate)return;
   var nativeFetch=window.fetch.bind(window);
   window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts).then(function(response){if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload()}return response})};
   var user=null;
