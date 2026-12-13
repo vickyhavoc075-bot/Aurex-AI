@@ -4,8 +4,8 @@ import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
 
 test('PostgreSQL finance report uses tenant-scoped parameterized reads and normalizes bigint values', async () => {
   const calls = [];
-  const db = {
-    async query(sql, values=[]) {
+  let transactionCount=0;
+  const query=async(sql, values=[]) => {
       calls.push({ sql, values });
       if (sql.includes('SELECT base_currency FROM companies')) return { rows: [{ base_currency: 'INR' }] };
       if (sql.includes('FROM ledger_accounts a')) return { rows: [
@@ -22,8 +22,8 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
         { id: 'j1', entry_date: '2026-12-01', source_type: 'customer_receipt', source_id: 'r1', description: 'Receipt', net_minor: '100000' }
       ] };
       throw new Error('Unexpected query: ' + sql);
-    }
   };
+  const db={query,async transaction(work){transactionCount++;return work({query});}};
   const report = await buildLedgerFinancialReport(db, 'co-1', {
     from: '2026-12-01', to: '2026-12-31', asOf: '2026-12-31'
   });
@@ -35,7 +35,9 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
   assert.equal(report.balanceSheet.accounts.find(account=>account.accountCode==='1590').balanceMinor, -5000);
   assert.equal(report.workingCapital.receivablesMinor, 35000);
   assert.equal(report.cashFlowStatement.netOperatingMinor, 100000);
-  assert.ok(calls.every(call => call.values.length > 0));
+  assert.equal(transactionCount,1);
+  assert.ok(calls.some(call=>call.sql==='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'));
+  assert.ok(calls.filter(call=>call.sql!=='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ').every(call => call.values.length > 0));
   assert.ok(calls.some(call => call.sql.includes('a.is_active=1')));
   assert.ok(calls.every(call => !call.sql.includes('=?')));
 });
