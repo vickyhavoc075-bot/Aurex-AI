@@ -171,6 +171,41 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     clearSessionCookie(res);res.json({loggedOut:true});
   });
 
+
+  router.get('/platform/companies',async(_req,res)=>{
+    const rows=(await db.query(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
+      (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
+      FROM companies c WHERE c.id<>'aurex-platform' ORDER BY c.created_at DESC`)).rows;
+    res.json({companies:rows.map(row=>({...row,active_users:Number(row.active_users||0)}))});
+  });
+  router.post('/platform/companies',async(req,res)=>{
+    try {
+      const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
+      if(!name)return res.status(400).json({error:'Enter the company name.'});
+      if(!validEmail(email))return res.status(400).json({error:'Enter a valid company administrator email.'});
+      if(password.length<12||password.length>128)return res.status(400).json({error:'The administrator password must be between 12 and 128 characters.'});
+      const duplicate=await db.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
+      if(duplicate.rowCount)return res.status(409).json({error:'That email address already has an AUREX account.'});
+      const companyId=crypto.randomUUID(),userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
+      await db.transaction(async client=>{
+        await client.query("SELECT pg_advisory_xact_lock(724190341)");
+        const exists=await client.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
+        if(exists.rowCount)throw new Error('EMAIL_EXISTS');
+        await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,name,'INR']);
+        for(const account of DEFAULT_CHART_OF_ACCOUNTS)await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5)',
+          [companyId,account.code,account.name,account.type,account.normalBalance]);
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'admin',$6::jsonb)",
+          [userId,email,hash,salt,companyId,JSON.stringify(['finance'])]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email})]);
+      });
+      res.status(201).json({companyId,name,adminEmail:email});
+    } catch(error) {
+      if(error.message==='EMAIL_EXISTS'||error?.code==='23505')return res.status(409).json({error:'That email address already has an AUREX account.'});
+      res.status(500).json({error:'Company workspace could not be created.'});
+    }
+  });
+
   router.get('/account/config',requireAdmin,(_req,res)=>{
     res.json({maxActiveUsers:3,selfRegistrationEnabled:false,emailVerificationEnabled:false,signInEnabled:true});
   });
