@@ -206,6 +206,8 @@ const pgDate = value => value instanceof Date ? value.toISOString().slice(0,10) 
 async function pgRows(db, sql, values=[]) { return (await db.query(sql, values)).rows; }
 async function pgOne(db, sql, values=[]) { return (await db.query(sql, values)).rows[0] || null; }
 
+const normalizePostgresBudget = row => row ? {...row,target_minor:Number(row.target_minor||0)} : row;
+
 async function saveBudgetTargetPostgres(db,input,companyId) {
   const metric=String(input?.metric||''),label=String(input?.label||'').trim().slice(0,100);
   const periodStart=String(input?.periodStart||''),periodEnd=String(input?.periodEnd||''),amount=Number(input?.targetAmount);
@@ -221,12 +223,12 @@ async function saveBudgetTargetPostgres(db,input,companyId) {
     VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(company_id,metric,period_start,period_end) DO UPDATE SET
     label=excluded.label,target_minor=excluded.target_minor,updated_at=now()`,
     [id,companyId,metric,label,targetMinor,periodStart,periodEnd]);
-  return pgOne(db,'SELECT * FROM company_budgets WHERE company_id=$1 AND metric=$2 AND period_start=$3 AND period_end=$4',
-    [companyId,metric,periodStart,periodEnd]);
+  return normalizePostgresBudget(await pgOne(db,'SELECT * FROM company_budgets WHERE company_id=$1 AND metric=$2 AND period_start=$3 AND period_end=$4',
+    [companyId,metric,periodStart,periodEnd]));
 }
 
 async function listBudgetTargetsPostgres(db,companyId) {
-  return pgRows(db,'SELECT * FROM company_budgets WHERE company_id=$1 ORDER BY period_start,metric',[companyId]);
+  return (await pgRows(db,'SELECT * FROM company_budgets WHERE company_id=$1 ORDER BY period_start,metric',[companyId])).map(normalizePostgresBudget);
 }
 
 async function actualForPostgres(db,companyId,metric,start,end) {
