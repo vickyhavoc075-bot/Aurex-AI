@@ -521,6 +521,13 @@ app.post('/api/account/users/:id/disable', accountManagementRequired, userManage
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'Employee access disabled. One company user seat is now available.'});
 });
+app.post('/api/account/users/:id/enable',accountManagementRequired,userManagementLimiter,(req,res)=>{
+ const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=1').get(req.user.company_id).count;
+ if(activeCount>=3)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});
+ const result=db.prepare('UPDATE app_users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=0').run(String(req.params.id||''),req.user.company_id);
+ if(!result.changes)return res.status(404).json({error:'Disabled employee account not found.'});
+ res.json({enabled:true});
+});
 app.post('/api/account/change-password', userManagementLimiter, async (req,res) => {
   try {
     const email=String(req.body?.email||'').trim().toLowerCase();
