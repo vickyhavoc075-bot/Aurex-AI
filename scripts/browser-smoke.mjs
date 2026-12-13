@@ -67,7 +67,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
   try {
-    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.locator('#demo-login-form').waitFor({ state: 'visible' });
     await page.locator('#demo-access-type').selectOption(accessType);
     if (contextOptions.isMobile) {
