@@ -397,6 +397,7 @@ app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:fals
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
+if (isPostgresMode) app.use('/api', createPostgresRouter({db,accessGateEnabled,documentStorage,openai}));
 const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
 const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,storage:documentStorage,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
 process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop();documentStorage?.close();databaseBackup.stop();if(isPostgresMode)db.close().catch(()=>{})});
