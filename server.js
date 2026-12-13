@@ -1265,7 +1265,7 @@ app.get('/api/settings/company',(req,res)=>{
  if(!row)return res.status(404).json({error:'Company settings were not found.'});
  res.json({id:row.id,name:row.name,baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
 });
-app.put('/api/settings/company',(req,res)=>{
+app.put('/api/settings/company',accountManagementRequired,(req,res)=>{
  const name=String(req.body?.name||'').trim();
  if(!name||name.length>140)return res.status(400).json({error:'Enter a company name between 1 and 140 characters.'});
  const result=db.prepare('UPDATE companies SET name=? WHERE id=?').run(name,req.user.company_id);
