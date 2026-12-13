@@ -347,7 +347,8 @@ function requireEmployeeSession(req,res,next){
  }
  if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
  if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+ if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+ if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
  db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
  next();
 }
