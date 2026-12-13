@@ -1516,10 +1516,10 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
-      var allowed=role==='admin'||role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
+      var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
       tile.hidden=!allowed;tile.disabled=!allowed;
     });
-    var financeAllowed=role==='admin'||role==='developer'||(value.departments||[]).includes('finance');
+    var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
     document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"]').forEach(function(item){item.hidden=!financeAllowed&&role!=='admin'&&role!=='developer'});
   }
   async function enterWorkspace(value){
