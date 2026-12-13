@@ -526,6 +526,18 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     res.status(500).json({error:'The user account could not be created.'});
   }
 });
+app.put('/api/account/users/:id/permissions',accountManagementRequired,userManagementLimiter,(req,res)=>{
+ const id=String(req.params.id||'');
+ if(id===req.user.id)return res.status(400).json({error:'You cannot change your own administrator permissions.'});
+ const role=String(req.body?.role||'user'),departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:[];
+ const allowed=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+ if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
+ if(!departments.length||departments.some(value=>!allowed.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
+ const result=db.prepare('UPDATE app_users SET role=?,departments_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=?').run(role,JSON.stringify(departments),id,req.user.company_id);
+ if(!result.changes)return res.status(404).json({error:'Employee account not found.'});
+ db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(id);
+ res.json({updated:true,role,departments,sessionsRevoked:true});
+});
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
   if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
   const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
