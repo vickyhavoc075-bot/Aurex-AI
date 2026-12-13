@@ -6,6 +6,7 @@ import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../au
 import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 import { postTransactionPostgres } from '../ledger-postgres.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
+import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres } from '../ledger-operations-postgres.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance']);
@@ -304,6 +305,51 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
     } catch(error) { res.status(400).json({error:error.message||'Finance dashboard summary could not be generated.'}); }
   });
 
+
+
+  router.post('/ledger/opening-balances',async(req,res)=>{
+    try {
+      const result=await postOpeningBalancesPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,date:String(req.body?.date||''),input:req.body?.lines});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Opening balances conflict with an existing ledger record.'});
+      res.status(error.status||400).json({error:error.message||'Opening balances could not be posted.'});
+    }
+  });
+  router.post('/ledger/reconcile-bank',async(req,res)=>{
+    try {
+      const result=await reconcileBankPostgres(db,{
+        companyId:req.user.company_id,actorUserId:req.user.id,
+        accountCode:String(req.body?.accountCode||'').trim(),
+        statementStart:String(req.body?.statementStart||''),statementEnd:String(req.body?.statementEnd||''),
+        statementClosingBalance:req.body?.statementClosingBalance,matchedEntries:req.body?.matchedEntries
+      });
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'This bank transaction has already been reconciled or the reconciliation conflicts with an existing record.'});
+      res.status(error.status||400).json({error:error.message||'Bank reconciliation could not be completed.'});
+    }
+  });
+  router.post('/ledger/apply-supplier-advance',async(req,res)=>{
+    try {
+      const result=await applyAdvancePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,kind:'supplier',
+        party:req.body?.party,advanceReference:req.body?.advanceReference,invoiceReference:req.body?.billReference,date:req.body?.date,amount:req.body?.amount});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Supplier advance application conflicts with an existing ledger record.'});
+      res.status(error.status||400).json({error:error.message||'Supplier advance could not be applied.'});
+    }
+  });
+  router.post('/ledger/apply-customer-advance',async(req,res)=>{
+    try {
+      const result=await applyAdvancePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,kind:'customer',
+        party:req.body?.party,advanceReference:req.body?.advanceReference,invoiceReference:req.body?.invoiceReference,date:req.body?.date,amount:req.body?.amount});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Customer advance application conflicts with an existing ledger record.'});
+      res.status(error.status||400).json({error:error.message||'Customer advance could not be applied.'});
+    }
+  });
 
   router.get('/ledger/fixed-assets',async(req,res)=>{
     try {
