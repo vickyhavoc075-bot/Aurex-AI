@@ -73,7 +73,7 @@ async function runDevice({ label, engine, contextOptions }) {
       overlayClass: document.getElementById('department-overlay')?.className || '',
       employeeEntry: sessionStorage.getItem('aurex-demo-employee-entry')
     }));
-    assert.ok(loginTransition.overlayClass.split(/\\s+/).includes('open'),
+    assert.ok(loginTransition.overlayClass.includes('open'),
       `${label}: Login did not open the department selector: ${JSON.stringify(loginTransition)}`);
     await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
     await auditVisibleButtonHitTargets(page, label + ' department selector');
