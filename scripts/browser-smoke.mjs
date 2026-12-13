@@ -221,6 +221,12 @@ try {
     accessType: 'admin'
   });
   await runDevice({
+    label: 'Laptop / desktop Chromium — Developer access',
+    engine: chromium,
+    contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 },
+    accessType: 'developer'
+  });
+  await runDevice({
     label: 'Android Chrome (Pixel emulation) — Admin tab rail',
     engine: chromium,
     contextOptions: { ...devices['Pixel 7'] },
