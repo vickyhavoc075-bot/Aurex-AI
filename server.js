@@ -556,7 +556,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     const password=String(req.body?.password||'');
     const role=String(req.body?.role||'user');
     const departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:['finance'];
-    const allowedDepartments=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+    const allowedDepartments=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
     if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
     if(!departments.length||departments.some(value=>!allowedDepartments.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
@@ -579,7 +579,7 @@ app.put('/api/account/users/:id/permissions',accountManagementRequired,userManag
  const id=String(req.params.id||'');
  if(id===req.user.id)return res.status(400).json({error:'You cannot change your own administrator permissions.'});
  const role=String(req.body?.role||'user'),departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:[];
- const allowed=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+ const allowed=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
  if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
  if(!departments.length||departments.some(value=>!allowed.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
  const update=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET role=?,departments_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=?').run(role,JSON.stringify(departments),id,req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(id);db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_permissions_changed',id,JSON.stringify({role,departments,sessionsRevoked:true}));}return result;});
