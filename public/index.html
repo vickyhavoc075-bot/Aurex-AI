@@ -1724,7 +1724,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    (rh.reconciliations||[]).forEach(function(r){const item=node('p',r.statement_start+' to '+r.statement_end+' · '+r.account_code+' · '+money(r.statement_closing_minor,tb.currency)+' · '+r.status);history.append(item)});
    const auditHost=$('ledger-audit-history');auditHost.replaceChildren();
    if(!(audit.events||[]).length)auditHost.append(node('p','No audit events recorded yet.','company-empty'));
-   else{const table=node('table'),head=node('thead'),hr=node('tr');['Recorded at','Event','Entity','Details'].forEach(function(label){hr.append(node('th',label))});head.append(hr);table.append(head);const body=node('tbody');(audit.events||[]).forEach(function(event){const row=node('tr');row.append(node('td',event.created_at),node('td',event.event_type),node('td',event.entity_id),node('td',JSON.stringify(event.details||{})));body.append(row)});table.append(body);auditHost.append(table)}
+   else{const table=node('table'),head=node('thead'),hr=node('tr');['Recorded at','Employee','Event','Entity','Details'].forEach(function(label){hr.append(node('th',label))});head.append(hr);table.append(head);const body=node('tbody');(audit.events||[]).forEach(function(event){const row=node('tr');row.append(node('td',event.created_at),node('td',event.actor_email||'System / legacy'),node('td',event.event_type),node('td',event.entity_id),node('td',JSON.stringify(event.details||{})));body.append(row)});table.append(body);auditHost.append(table)}
    const currency=tb.currency||'INR';
    status.textContent=tb.balanced?'Ledger is balanced. Showing server-posted entries.':'Ledger is out of balance. Do not rely on these figures until reviewed.';
    summary.replaceChildren();
