@@ -165,7 +165,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           }
           const existing=await client.query('SELECT id FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[demoEmail]);
           if(existing.rowCount){
-            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=1,email_verified=TRUE,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\",\"sales\",\"inventory\",\"workforce\",\"procurement\",\"customer_success\",\"operations\",\"risk\",\"strategy\"]'::jsonb WHERE id=$3",
+            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=1,email_verified=1,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\",\"sales\",\"inventory\",\"workforce\",\"procurement\",\"customer_success\",\"operations\",\"risk\",\"strategy\"]'::jsonb WHERE id=$3",
               [hash,salt,existing.rows[0].id]);
           }else{
             await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,1,'aurex-demo-company','admin','[\"finance\",\"sales\",\"inventory\",\"workforce\",\"procurement\",\"customer_success\",\"operations\",\"risk\",\"strategy\"]'::jsonb)",
