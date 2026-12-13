@@ -151,3 +151,7 @@ Added two operator-run scripts:
 - Existing sessions are deliberately not imported; users must sign in again after cutover.
 
 These scripts have been added but have **not** been run against the live SQLite database or the target Neon branch. The actual source database path, company IDs and data classification must be reviewed before export; do not import until a separate verified backup and cutover plan are approved.
+
+### Production-branch object storage provisioning
+
+The private `aurex-documents` bucket is now also provisioned on the requested production Neon branch `br-green-salad-bifr6exa`. Its S3 endpoint is `https://br-green-salad-bifr6exa.storage.c-5.ap-southeast-1.aws.neon.tech` in `ap-southeast-1`, with path-style access. The branch still has zero public database tables and no business data. Render's `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `AUREX_DOCUMENTS_BUCKET` have not been configured.
