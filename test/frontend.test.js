@@ -635,3 +635,8 @@ test('mobile browsers use dynamic viewport sizing and the Finance tabs remain to
   assert.match(css, /touch-action:pan-x pan-y!important/);
   assert.match(css, /-webkit-overflow-scrolling:touch!important/);
 });
+
+test('ledger controls initialise with a local element lookup helper', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /\(function\(\)\{\s*const \$=id=>document\.getElementById\(id\);\s*const status=document\.getElementById\('ledger-status'\)/);
+});
