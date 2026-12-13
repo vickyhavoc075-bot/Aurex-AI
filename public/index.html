@@ -138,14 +138,6 @@ body.demo-locked main{display:none}
 <body class="demo-locked">
 
 <div id="demo-login">
-  <label class="demo-access-picker" for="demo-access-type">
-    <span>ACCESS TYPE</span>
-    <select id="demo-access-type" aria-label="Select access type">
-      <option value="developer">Developer</option>
-      <option value="admin">Admin</option>
-      <option value="user" selected>User</option>
-    </select>
-  </label>
   <section class="demo-login-card" aria-labelledby="demo-login-title">
     <div class="demo-kicker">Business operating intelligence</div>
     <div class="demo-brand">AUREX</div>
@@ -154,15 +146,15 @@ body.demo-locked main{display:none}
     <p id="demo-login-description">Sign in to your assigned department workspace with your employee account.</p>
     <form id="demo-login-form" novalidate>
       <label class="demo-login-field" for="demo-login-email">Work email
-        <input id="demo-login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" value="demo@aurex.com" required maxlength="180">
+        <input id="demo-login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" value="" required maxlength="180">
       </label>
       <label class="demo-login-field" for="demo-login-password">Password
-        <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" value="AurexDemo2026!" required maxlength="128">
+        <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" value="" required maxlength="128">
       </label>
       <button class="btn" id="demo-continue" type="submit">Login</button>
       <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
     </form>
-    <p class="demo-temporary">Demo login · Enter any valid email address and any password to continue. No account is checked in this prototype.</p>
+    <p class="demo-temporary">Employee access is verified by AUREX. Your assigned department permissions determine which workspaces you can open.</p>
   </section>
 </div>
 
@@ -1505,55 +1497,72 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 
 <script>
 (function(){
-  var gate=document.getElementById('demo-login');
-  var form=document.getElementById('demo-login-form');
-  var button=document.getElementById('demo-continue');
-  var picker=document.getElementById('demo-access-type');
-  var title=document.getElementById('demo-login-title');
-  var description=document.getElementById('demo-login-description');
-  var error=document.getElementById('demo-login-error');
-  if(!gate||!form||!button||!picker)return;
-  var profiles={
-    developer:{title:'Developer login',description:'AUREX platform team demo access across the department workspaces.'},
-    admin:{title:'Department Admin login',description:'Department Admin demo access. Choose your department on the next screen.'},
-    user:{title:'Department User login',description:'Employee demo access. Choose your department on the next screen.'}
-  };
-  function applyAccessType(value){
-    var role=profiles[value]?value:'user';
-    var profile=profiles[role];
-    picker.value=role;
-    title.textContent=profile.title;
-    description.textContent=profile.description;
-    button.textContent="Login";
+  var gate=document.getElementById('demo-login'),form=document.getElementById('demo-login-form');
+  var button=document.getElementById('demo-continue'),title=document.getElementById('demo-login-title');
+  var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
+  if(!gate||!form||!button)return;
+  var user=null;
+  function showError(message){if(error){error.textContent=message;error.hidden=false}}
+  function applyUser(value){
+    user=value;window.aurexEmployee=value;
+    var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
     document.body.dataset.demoRole=role;
-    var accountName=document.querySelector('.account-label b');
-    var accountRole=document.querySelector('.account-label small');
-    if(accountName)accountName.textContent=role.charAt(0).toUpperCase()+role.slice(1)+' preview';
-    if(accountRole)accountRole.textContent='Prototype access';
-    if(error){error.hidden=true;error.textContent=''}
-    try{sessionStorage.setItem('aurex-demo-access-type',role)}catch(e){}
+    var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
+    if(name)name.textContent=value.email;
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);
+    document.querySelectorAll('[data-department]').forEach(function(tile){
+      var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
+      var allowed=role==='admin'||role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
+      tile.hidden=!allowed;tile.disabled=!allowed;
+    });
+    var financeAllowed=role==='admin'||role==='developer'||(value.departments||[]).includes('finance');
+    document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"]').forEach(function(item){item.hidden=!financeAllowed&&role!=='admin'&&role!=='developer'});
   }
-  picker.addEventListener('change',function(){applyAccessType(picker.value)});
-  form.addEventListener('submit',function(event){
-    event.preventDefault();
-    var email=document.getElementById('demo-login-email');
-    var password=document.getElementById('demo-login-password');
-    if(!email.value.trim())email.value='demo@aurex.com';
-    if(!email.checkValidity()){email.value='demo@aurex.com'}
-    if(!password.value.trim())password.value='AurexDemo2026!';
-    applyAccessType(picker.value);
-    try{sessionStorage.setItem('aurex-demo-user-email',email.value.trim()||'demo@aurex.com');sessionStorage.setItem('aurex-demo-employee-entry','1')}catch(e){}
-    document.body.classList.remove('demo-locked');
-    gate.hidden=true;
+  async function enterWorkspace(value){
+    applyUser(value);
+    document.body.classList.remove('demo-locked');gate.hidden=true;
+    var department=document.getElementById('department-overlay');
+    if(department){department.classList.add('open');department.querySelector('[data-department]:not([hidden])')?.focus();}
+    try{sessionStorage.setItem('aurex-demo-employee-entry','1');sessionStorage.setItem('aurex-demo-user-email',value.email)}catch(e){}
+  }
+  async function initialise(){
+    try{
+      var statusResponse=await fetch('/api/auth/status',{cache:'no-store'});
+      var status=await statusResponse.json();
+      if(!status.hasUsers){
+        title.textContent='Create administrator account';
+        description.textContent='Set up the first AUREX administrator. Use a strong password of at least 12 characters.';
+        button.textContent='Create administrator';
+      }else{
+        title.textContent='Employee sign in';
+        description.textContent='Sign in with the work email and password issued by your administrator.';
+        button.textContent='Sign in';
+      }
+      var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
+      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user);return;}}
+      gate.hidden=false;document.body.classList.add('demo-locked');
+    }catch(e){gate.hidden=false;document.body.classList.add('demo-locked');showError('AUREX could not reach the sign-in service. Refresh and try again.');}
+  }
+  form.addEventListener('submit',async function(event){
+    event.preventDefault();error.hidden=true;button.disabled=true;
+    var email=document.getElementById('demo-login-email').value.trim();
+    var password=document.getElementById('demo-login-password').value;
+    try{
+      var statusResponse=await fetch('/api/auth/status',{cache:'no-store'}),status=await statusResponse.json();
+      var endpoint=status.hasUsers?'/api/auth/login':'/api/auth/bootstrap-admin';
+      var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+      var result=await response.json();
+      if(!response.ok)throw new Error(result.error||'Sign in failed.');
+      if(!status.hasUsers){
+        title.textContent='Employee sign in';description.textContent='Administrator created. Sign in with your new credentials.';button.textContent='Sign in';
+        document.getElementById('demo-login-password').value='';
+        return;
+      }
+      await enterWorkspace(result.user);
+    }catch(e){showError(e.message||'Sign in failed.');}
+    finally{button.disabled=false;}
   });
-  try{
-    var saved=sessionStorage.getItem('aurex-demo-access-type')||'user';
-    applyAccessType(saved);
-    if(sessionStorage.getItem('aurex-demo-employee-entry')==='1'){
-      document.body.classList.remove('demo-locked');
-      gate.hidden=true;
-    }
-  }catch(e){applyAccessType('user')}
+  initialise();
 })();
 </script>
 
