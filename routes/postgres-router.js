@@ -6,6 +6,7 @@ import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
 import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
 import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 import { postTransactionPostgres } from '../ledger-postgres.js';
+import { extractDocument } from '../document-worker.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
 import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres } from '../ledger-operations-postgres.js';
 
@@ -847,6 +848,25 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
 
+
+
+  router.post('/documents/extract',async(req,res)=>{
+    const startedAt=Date.now();
+    try {
+      if(!openai)return res.status(503).json({error:'Document reading is not configured on this server. Set OPENAI_API_KEY.'});
+      const {fileName,mimeType,dataBase64}=req.body||{};
+      if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mimeType))return res.status(415).json({error:'Supported files: PDF, JPG, PNG and WEBP.'});
+      if(typeof dataBase64!=='string'||!dataBase64||dataBase64.length>20*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64))return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
+      const bytes=Buffer.from(dataBase64,'base64');
+      if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'File must be 15 MB or smaller.'});
+      const extracted=await extractDocument(openai,String(fileName||'document'),mimeType,bytes);
+      const model=String(process.env.OPENAI_DOCUMENT_MODEL||'gpt-4.1-nano');
+      res.json({extracted,model,durationMs:Date.now()-startedAt});
+    } catch(error) {
+      console.error('AUREX document extraction failed:',error?.message||error);
+      res.status(422).json({error:error?.message||'AUREX could not read this file.'});
+    }
+  });
 
   router.post('/support/tickets',async(req,res)=>{
     try {
