@@ -333,7 +333,7 @@ function requireEmployeeSession(req,res,next){
   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
  }
  if(req.path.startsWith('/account/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai)\//.test(req.path)&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+ if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai|documents)\//.test(req.path)&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
  db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
  next();
 }
@@ -368,7 +368,7 @@ if (supportMailerReady) {
 }
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'vickyhavoc075@gmail.com';
 
-// Finance workspace account provisioning. Protected by the preview-wide Basic Access gate.
+// Employee account provisioning. Administrator access is enforced by the employee session.
 const selfRegistrationEnabled=false;
 const emailVerificationEnabled=false; // Email verification requires a separately verified SMTP workflow.
 const userManagementLimiter = rateLimit({windowMs:60_000,limit:12,standardHeaders:true,legacyHeaders:false});
@@ -433,7 +433,7 @@ app.post('/api/auth/logout',(req,res)=>{
 app.get('/api/account/config', accountManagementRequired, (_req,res) => {
  res.json({maxActiveUsers:3,selfRegistrationEnabled,emailVerificationEnabled,signInEnabled:true});
 });
-app.get('/api/account/users', accountManagementRequired, userManagementLimiter, (_req,res) => {
+app.get('/api/account/users', accountManagementRequired, userManagementLimiter, (req,res) => {
   const users=db.prepare('SELECT id,email,active,email_verified,role,departments_json,created_at FROM app_users WHERE company_id=? ORDER BY created_at,id').all(req.user.company_id);
   res.json({activeCount:users.filter(u=>u.active===1).length,users:users.map(u=>({id:u.id,email:u.email,active:u.active===1,emailVerified:u.email_verified===1,role:u.role,departments:JSON.parse(u.departments_json||'[]'),createdAt:u.created_at}))});
 });
@@ -461,7 +461,8 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
   }
 });
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
-  const disable=db.transaction(()=>{if(String(req.params.id||'')===req.user.id)throw new Error('You cannot disable your own administrator account.');const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
+  if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
+  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
   const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'User access disabled. One Finance user seat is now available.'});
@@ -547,7 +548,7 @@ const ledgerPostLimiter = rateLimit({windowMs:60_000,limit:40,standardHeaders:tr
 app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
   try {
     const transaction = req.body?.transaction;
-    const companyId = req.user.company_id; // Demo tenant until authenticated company identity is implemented.
+    const companyId = req.user.company_id;
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
@@ -1287,7 +1288,7 @@ app.post('/api/ai/ask', aiLimiter, async (req,res) => {
     const question = String(req.body?.question || '').trim();
     if (!question || question.length > 1500) return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
     const snapshot = calculateSnapshot(cleanSnapshot(req.body?.snapshot));
-    const companyId = req.user.company_id; // Replace with authenticated tenant identity before production.
+    const companyId = req.user.company_id;
     db.prepare('INSERT INTO ai_conversations(company_id,role,content) VALUES(?,?,?)').run(companyId,'user',question);
 
     const system = `You are AUREX, a rigorous financial intelligence analyst inside a business finance application.
