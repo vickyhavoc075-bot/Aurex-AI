@@ -1517,7 +1517,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var companyWrap=document.getElementById('demo-login-company-wrap');
   if(!gate||!form||!button)return;
   var nativeFetch=window.fetch.bind(window);
-  window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts)};
+  window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts).then(function(response){if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload()}return response})};
   var user=null;
   function showError(message){if(error){error.textContent=message;error.hidden=false}}
   function applyUser(value){
