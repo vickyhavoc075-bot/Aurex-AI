@@ -3,7 +3,6 @@ import { buildTransactionJournal } from './ledger-engine.js';
 
 const OUTPUT_GST_CODES=['2100','2110','2120','2130','2140'];
 const INPUT_GST_CODES=['1400','1410','1420','1430','1440'];
-const CASH_CODES=['1000','1010','1020'];
 
 export class LedgerPostingError extends Error {
   constructor(message,status=400) { super(message); this.name='LedgerPostingError'; this.status=status; }
@@ -28,9 +27,10 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const party=journal.counterparty.toLowerCase(),reference=journal.externalReference.toLowerCase();
   const cashOutTypes=['supplier_advance','supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
   const needsSourceBalance=cashOutTypes.includes(journal.sourceType)||journal.sourceType==='cash_transfer'||(journal.sourceType==='cash_balance_adjustment'&&transaction.adjustmentDirection==='decrease');
+  let sourceAccount=null,cashRequiredMinor=0;
   if(needsSourceBalance) {
-    const sourceAccount=journal.sourceType==='cash_transfer'?String(transaction.fromAccountCode||''):String(transaction.cashAccountCode||'1000');
-    const cashRequiredMinor=journal.lines.filter(line=>line.accountCode===sourceAccount).reduce((sum,line)=>sum+line.creditMinor,0);
+    sourceAccount=journal.sourceType==='cash_transfer'?String(transaction.fromAccountCode||''):String(transaction.cashAccountCode||'1000');
+    cashRequiredMinor=journal.lines.filter(line=>line.accountCode===sourceAccount).reduce((sum,line)=>sum+line.creditMinor,0);
     const available=await one(db,'SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,sourceAccount]);
     if(num(available?.balance_minor)<cashRequiredMinor)reject('The selected cash or bank account does not have sufficient posted ledger balance for the net cash payment. Record and reconcile its opening balance or incoming funds first.');
   }
@@ -73,8 +73,8 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     const refundGross=journal.totalDebitMinor;
     if(refundGross>originalGross-num(prior?.amount_minor))reject('The refund exceeds the remaining original invoice or bill value.');
     if(refundGross>num(cash?.amount_minor)-num(prior?.amount_minor))reject('The refund exceeds the cash actually received from the customer or the net cash actually paid to the supplier.');
-    const refundTaxLines=journal.lines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.slice(1).includes(line.accountCode)&&line.debitMinor>0:INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0);
-    const originalTaxLines=originalLines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.slice(1).includes(line.account_code)&&num(line.credit_minor)>0:INPUT_GST_CODES.includes(line.account_code)&&num(line.debit_minor)>0);
+    const refundTaxLines=journal.lines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.includes(line.accountCode)&&line.debitMinor>0:INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0);
+    const originalTaxLines=originalLines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.includes(line.account_code)&&num(line.credit_minor)>0:INPUT_GST_CODES.includes(line.account_code)&&num(line.debit_minor)>0);
     const originalTaxCodes=new Set(originalTaxLines.map(line=>line.account_code));
     if(refundTaxLines.some(line=>!originalTaxCodes.has(line.accountCode)))reject('The refund GST treatment does not match the original invoice or bill tax accounts.');
     const originalTaxMinor=originalTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?num(line.credit_minor):num(line.debit_minor)),0);
@@ -121,6 +121,35 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const journalId=crypto.randomUUID();
   await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    if(needsSourceBalance) {
+      const available=await one(client,'SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,sourceAccount]);
+      if(num(available?.balance_minor)<cashRequiredMinor)reject('The selected cash or bank account no longer has sufficient posted ledger balance for this payment.');
+    }
+    if(journal.sourceType==='gst_payment') {
+      const outputLine=journal.lines.find(line=>OUTPUT_GST_CODES.slice(1).includes(line.accountCode)&&line.debitMinor>0);
+      const inputLine=journal.lines.find(line=>INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0);
+      const outputAvailable=outputLine?await one(client,'SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,outputLine.accountCode]):null;
+      if(!outputLine||num(outputAvailable?.balance_minor)<outputLine.debitMinor)reject('The GST liability balance changed before posting. Refresh and retry.');
+      if(inputLine) {
+        const inputAvailable=await one(client,'SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,inputLine.accountCode]);
+        if(num(inputAvailable?.balance_minor)<inputLine.creditMinor)reject('The GST input credit balance changed before posting. Refresh and retry.');
+      }
+    }
+    if(journal.sourceType==='tds_payment') {
+      const required=journal.lines.filter(line=>line.accountCode==='2150').reduce((sum,line)=>sum+line.debitMinor,0);
+      const available=await one(client,'SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,'2150']);
+      if(num(available?.balance_minor)<required)reject('The TDS liability balance changed before posting. Refresh and retry.');
+    }
+    if(journal.sourceType==='tax_payment') {
+      const required=journal.lines.filter(line=>line.accountCode==='2100').reduce((sum,line)=>sum+line.debitMinor,0);
+      const available=await one(client,'SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,'2100']);
+      if(num(available?.balance_minor)<required)reject('The tax liability balance changed before posting. Refresh and retry.');
+    }
+    if(journal.sourceType==='loan_repayment') {
+      const principal=journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0);
+      const movement=await one(client,'SELECT COALESCE(SUM(CASE WHEN source_type=$1 THEN amount_minor ELSE -amount_minor END),0) AS principal_minor FROM ledger_movements WHERE company_id=$2 AND party_key=$3 AND source_type IN ($4,$5)',['loan_received',companyId,party,'loan_received','loan_repayment']);
+      if(principal>num(movement?.principal_minor))reject('The loan principal balance changed before posting. Refresh and retry.');
+    }
     const duplicate=await one(client,'SELECT id FROM journal_entries WHERE company_id=$1 AND source_type=$2 AND source_id=$3',[companyId,journal.sourceType,journal.sourceId]);
     if(duplicate)reject('This transaction has already been posted to the ledger.',409);
     if(journal.externalReference&&['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance'].includes(journal.sourceType)) {
@@ -149,7 +178,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
           ?journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
           :journal.totalDebitMinor;
       const taxMinor=journal.sourceType==='customer_refund'
-        ?journal.lines.filter(line=>OUTPUT_GST_CODES.slice(1).includes(line.accountCode)&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
+        ?journal.lines.filter(line=>OUTPUT_GST_CODES.includes(line.accountCode)&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
         :journal.sourceType==='supplier_refund'
           ?journal.lines.filter(line=>INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0).reduce((n,line)=>n+line.creditMinor,0)
           :0;
