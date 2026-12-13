@@ -16,3 +16,16 @@ jobs:
       - name: Audit dependencies
         run: npm audit --audit-level=moderate
       - run: npm test
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Test laptop, iPhone Safari and Android Chrome layouts
+        run: node test/browser-smoke.mjs
