@@ -210,6 +210,13 @@ ensureFxSchema(db);
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
 
+// Redirect plaintext production requests before issuing HTTP Basic credentials.
+// Render terminates TLS at its trusted edge proxy; req.secure reflects X-Forwarded-Proto.
+app.use((req,res,next) => {
+  if (process.env.NODE_ENV === 'production' && !req.secure) return res.redirect(308, 'https://' + req.get('host') + req.originalUrl);
+  next();
+});
+
 // Development and automated tests may run without the shared gate. Production must fail closed.
 const {accessUsername,accessPassword,accessGateEnabled}=readPreviewAccessConfig();
 function requirePersistentTenantData(_req,res,next){
@@ -264,7 +271,6 @@ app.use(helmet({
 // Temporary prototype mode: no server-side sign-in. The UI provides a demo employee entry screen.
 // Do not use this public preview with real or confidential company data.
 app.use((req,res,next) => {
-  if (process.env.NODE_ENV === 'production' && !req.secure) return res.redirect(308, 'https://' + req.get('host') + req.originalUrl);
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Pragma','no-cache');
   res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
