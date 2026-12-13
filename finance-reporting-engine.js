@@ -1,0 +1,93 @@
+const CASH_ACCOUNTS = new Set(['1000','1010','1020']);
+
+function validDate(value, label) {
+  const date=String(value||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date) {
+    throw new Error(label+' must be a valid YYYY-MM-DD date.');
+  }
+  return date;
+}
+
+function accountBalances(db, companyId, asOf, fromDate=null) {
+  const params=fromDate?[companyId,fromDate,asOf]:[companyId,asOf];
+  const dateFilter=fromDate?'e.entry_date BETWEEN ? AND ?':'e.entry_date <= ?';
+  return db.prepare(`SELECT a.code,a.name,a.account_type,a.normal_balance,
+      COALESCE(SUM(l.debit_minor),0) AS debit_minor,
+      COALESCE(SUM(l.credit_minor),0) AS credit_minor
+    FROM ledger_accounts a
+    LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
+    LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id AND ${dateFilter}
+    WHERE a.company_id=? AND a.is_active=1
+    GROUP BY a.code,a.name,a.account_type,a.normal_balance
+    ORDER BY a.code`).all(...(fromDate?[fromDate,asOf,companyId]:[asOf,companyId]));
+}
+
+function signedBalance(row) {
+  return Number(row.debit_minor||0)-Number(row.credit_minor||0);
+}
+
+export function buildLedgerFinancialReport(db, companyId, options={}) {
+  const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+  if(!company) throw new Error('Company ledger was not found.');
+  const asOf=validDate(options.asOf||new Date().toISOString().slice(0,10),'Report as-of date');
+  const from=validDate(options.from||asOf,'Report start date');
+  const to=validDate(options.to||asOf,'Report end date');
+  if(from>to) throw new Error('Report start date must not be after its end date.');
+
+  const allAsOf=accountBalances(db,companyId,asOf);
+  const period=accountBalances(db,companyId,to,from);
+  const money=minor=>Number(minor||0);
+  const pnl=period.filter(a=>['income','contra_income','expense'].includes(a.account_type)).map(a=>({
+    accountCode:a.code,account:a.name,type:a.account_type,debitsMinor:money(a.debit_minor),creditsMinor:money(a.credit_minor),
+    balanceMinor:a.account_type==='income'?money(a.credit_minor)-money(a.debit_minor):money(a.debit_minor)-money(a.credit_minor)
+  }));
+  const revenueMinor=pnl.filter(a=>a.type==='income').reduce((n,a)=>n+a.balanceMinor,0);
+  const contraRevenueMinor=pnl.filter(a=>a.type==='contra_income').reduce((n,a)=>n+a.balanceMinor,0);
+  const expensesMinor=pnl.filter(a=>a.type==='expense').reduce((n,a)=>n+a.balanceMinor,0);
+  const netRevenueMinor=revenueMinor-contraRevenueMinor;
+  const netProfitMinor=netRevenueMinor-expensesMinor;
+
+  const balanceSheet=allAsOf.filter(a=>['asset','contra_asset','liability','equity'].includes(a.account_type)).map(a=>({
+    accountCode:a.code,account:a.name,type:a.account_type,balanceMinor:
+      ['asset'].includes(a.account_type)?signedBalance(a):
+      a.account_type==='contra_asset'?-signedBalance(a):-signedBalance(a)
+  }));
+  const assetsMinor=balanceSheet.filter(a=>a.type==='asset'||a.type==='contra_asset').reduce((n,a)=>n+a.balanceMinor,0);
+  const liabilitiesMinor=balanceSheet.filter(a=>a.type==='liability').reduce((n,a)=>n+a.balanceMinor,0);
+  const equityMinor=balanceSheet.filter(a=>a.type==='equity').reduce((n,a)=>n+a.balanceMinor,0);
+
+  const cashRows=allAsOf.filter(a=>CASH_ACCOUNTS.has(a.code));
+  const cashMinor=cashRows.reduce((n,a)=>n+signedBalance(a),0);
+  const receivables=db.prepare(`SELECT r.party_key,r.external_reference,e.entry_date,
+      COALESCE((SELECT SUM(l.debit_minor-l.credit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='1100'),0) AS original_minor,
+      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='customer_receipt'),0) AS settled_minor,
+      COALESCE((SELECT SUM(a.amount_minor) FROM ledger_customer_advance_applications a WHERE a.invoice_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
+    FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+    WHERE r.company_id=? AND r.source_type='customer_invoice' AND e.entry_date<=?
+    ORDER BY e.entry_date,r.external_reference`).all(companyId,asOf).map(r=>({...r,outstanding_minor:Math.max(0,r.original_minor-r.settled_minor-r.advance_minor)})).filter(r=>r.outstanding_minor>0);
+  const payables=db.prepare(`SELECT r.party_key,r.external_reference,e.entry_date,
+      COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
+      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
+      COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
+    FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+    WHERE r.company_id=? AND r.source_type='supplier_bill' AND e.entry_date<=?
+    ORDER BY e.entry_date,r.external_reference`).all(companyId,asOf).map(r=>({...r,outstanding_minor:Math.max(0,r.original_minor-r.settled_minor-r.advance_minor)})).filter(r=>r.outstanding_minor>0);
+
+  const cashMovements=db.prepare(`SELECT substr(e.entry_date,1,7) AS month,
+      SUM(l.debit_minor-l.credit_minor) AS net_minor
+    FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+    WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020')
+    GROUP BY substr(e.entry_date,1,7) ORDER BY month`).all(companyId,from,to);
+
+  return {
+    companyId,currency:company.base_currency,period:{from,to,asOf},
+    profitAndLoss:{revenueMinor,contraRevenueMinor,netRevenueMinor,expensesMinor,netProfitMinor,accounts:pnl},
+    balanceSheet:{asOf,assetsMinor,liabilitiesMinor,equityMinor,periodNetProfitMinor:netProfitMinor,
+      balancingDifferenceMinor:assetsMinor-liabilitiesMinor-equityMinor-netProfitMinor,accounts:balanceSheet},
+    cashPosition:{asOf,cashMinor,accounts:cashRows.map(a=>({accountCode:a.code,account:a.name,balanceMinor:signedBalance(a)}))},
+    workingCapital:{asOf,receivablesMinor:receivables.reduce((n,r)=>n+r.outstanding_minor,0),payablesMinor:payables.reduce((n,r)=>n+r.outstanding_minor,0),
+      receivables:receivables.map(r=>({party:r.party_key,reference:r.external_reference,invoiceDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor})),
+      payables:payables.map(r=>({party:r.party_key,reference:r.external_reference,billDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor}))},
+    cashMovements
+  };
+}
