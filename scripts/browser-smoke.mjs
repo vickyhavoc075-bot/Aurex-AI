@@ -41,11 +41,15 @@ async function auditVisibleButtonHitTargets(page, label) {
       const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
       const y = Math.max(0, Math.min(window.innerHeight - 1, rect.top + rect.height / 2));
       const hit = document.elementFromPoint(x, y);
+      const box = element => { if (!element) return null; const r=element.getBoundingClientRect(); return {left:Math.round(r.left),top:Math.round(r.top),right:Math.round(r.right),bottom:Math.round(r.bottom),position:getComputedStyle(element).position,zIndex:getComputedStyle(element).zIndex}; };
       return {
         name: (button.innerText || button.getAttribute('aria-label') || button.id || 'unnamed').trim().slice(0, 70),
         hit: hit === button || button.contains(hit),
         blocker: hit ? { tag: hit.tagName, id: hit.id || '', className: typeof hit.className === 'string' ? hit.className.slice(0,160) : '', pointerEvents: getComputedStyle(hit).pointerEvents, zIndex: getComputedStyle(hit).zIndex } : null,
         buttonRect: { left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), bottom: Math.round(rect.bottom) },
+        headerRect: box(document.querySelector('.app-header')),
+        railRect: box(document.getElementById('finance-workspace-tabs')),
+        workspaceRect: box(document.getElementById('finance-workspace-container')),
         width: Math.round(rect.width),
         height: Math.round(rect.height)
       };
