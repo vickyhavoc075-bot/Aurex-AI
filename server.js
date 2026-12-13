@@ -248,12 +248,19 @@ db.exec("CREATE INDEX IF NOT EXISTS idx_app_users_company ON app_users(company_i
 ensureAutonomySchema(db);
 ensureFxSchema(db);
 } else {
-  const migrationState = await db.query("SELECT 1 FROM public.aurex_schema_migrations WHERE version='0003_legacy_flag_compatibility.sql' LIMIT 1");
+  const migrationState = await db.query("SELECT 1 FROM public.aurex_schema_migrations WHERE version='0004_finance_workspace_state.sql' LIMIT 1");
   if (!migrationState.rowCount) {
     throw new Error('AUREX PostgreSQL migrations are incomplete. Run npm run db:migrate:pg before starting the server.');
   }
   ensureAutonomySchema(db);
   ensureFxSchema(db);
+}
+if (!isPostgresMode) {
+  db.exec(`CREATE TABLE IF NOT EXISTS finance_workspace_state (
+    company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
 }
 const databaseBackup = isPostgresMode ? { stop() {} } : startDatabaseBackup(db,{databasePath:process.env.DB_PATH,backupDirectory:process.env.BACKUP_DIR,onError:error=>console.error('AUREX database backup failed:',error?.message||error)});
 
