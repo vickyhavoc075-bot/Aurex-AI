@@ -355,6 +355,11 @@ body.demo-locked main{display:none}
 <label>Period starts<input id="budget-start" type="date" required></label><label>Period ends<input id="budget-end" type="date" required></label>
 </div><div class="company-action-row"><button class="btn" type="submit">Save company target</button><span id="budget-target-status" class="sub" role="status"></span></div></form>
 <div id="budget-targets-list" class="company-empty">Loading company targets…</div></div></section><section class="kpis" id="kpis"></section>
+<section class="company-stat" id="ledger-live-summary" style="padding:14px;margin:0 0 14px">
+ <div class="company-head"><div><h3 style="margin:0">Posted ledger position</h3><p class="sub">Live totals from server-posted accounting entries. Kept separate from the illustrative cash forecast above.</p></div><button class="btn ghost" id="ledger-summary-refresh" type="button">Refresh</button></div>
+ <p class="sub" id="ledger-summary-status" role="status" aria-live="polite">Loading posted ledger totals…</p>
+ <div class="company-stat-grid" id="ledger-summary-values"></div>
+</section>
 
 <div class="grid">
   <section class="card chart-card">
@@ -1258,6 +1263,23 @@ async function renderReportPreview(){
  tbl.append(body);table.append(tbl);host.append(table);
  if(data.rows.length>8){var note=document.createElement('p');note.className='sub';note.textContent='Showing the first 8 records. The downloaded report contains all '+data.rows.length+' records.';host.append(note)}
 }
+async function loadServerLedgerSummary(){
+ var status=$('ledger-summary-status'),host=$('ledger-summary-values'),button=$('ledger-summary-refresh');
+ if(!status||!host)return;
+ if(button)button.disabled=true;
+ status.textContent='Loading posted ledger totals…';host.replaceChildren();
+ try{
+  var response=await fetch('/api/finance/dashboard-summary',{headers:{Accept:'application/json'}});
+  var payload=await response.json();if(!response.ok)throw new Error(payload.error||'Ledger summary unavailable.');
+  var exponent=new Intl.NumberFormat('en',{style:'currency',currency:payload.currency||'INR'}).resolvedOptions().maximumFractionDigits;
+  var fmt=new Intl.NumberFormat(undefined,{style:'currency',currency:payload.currency||'INR'});
+  [['Cash & bank',payload.cashBalanceMinor],['Receivables',payload.receivablesMinor],['Payables',payload.payablesMinor],['Net profit · today',payload.netProfitMinor],['Balance-sheet difference',payload.balanceSheetDifferenceMinor]].forEach(function(item){
+   var card=document.createElement('div');card.className='company-stat';var label=document.createElement('span');label.textContent=item[0];var value=document.createElement('b');value.textContent=fmt.format(Number(item[1]||0)/(10**exponent));card.append(label,value);host.append(card);
+  });
+  status.textContent='Server ledger · '+payload.asOf+' · '+payload.currency+'. No browser-only forecast records are included.';
+ }catch(error){status.textContent='Posted ledger totals unavailable: '+error.message}
+ finally{if(button)button.disabled=false}
+}
 async function loadServerLedgerReports(){
  var status=$('ledger-report-status'),kpis=$('ledger-report-kpis'),details=$('ledger-report-details'),button=$('ledger-report-refresh');
  if(!status||!kpis||!details)return;
@@ -1285,6 +1307,8 @@ async function loadServerLedgerReports(){
 }
 var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
 if($('ledger-report-refresh'))$('ledger-report-refresh').addEventListener('click',loadServerLedgerReports);
+if($('ledger-summary-refresh'))$('ledger-summary-refresh').addEventListener('click',loadServerLedgerSummary);
+loadServerLedgerSummary();
 if(reportNav&&reportsPanel){
  reportNav.addEventListener('click',function(){
   if(document.body.dataset.demoRole==='user')return;
