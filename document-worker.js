@@ -129,7 +129,7 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},st
     busy=true;
     try {
       if(!openai) throw new Error('Document reading is not configured. Set OPENAI_API_KEY on the server.');
-      const extracted=await extract(openai,job.file_name,job.mime_type,job.file_data);
+      const extracted=await extractDocument(openai,job.file_name,job.mime_type,job.file_data);
       const status=extracted.confidence==='low'||extracted.needs_review.length?'needs_review':'ready_for_review';
       if(extracted.document_type==='bank_statement'&&Array.isArray(extracted.bank_transactions)){
         const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(job.company_id);
