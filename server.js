@@ -1227,7 +1227,7 @@ app.get('/api/finance/open-items',(req,res)=>{
      COALESCE(SUM(l.${definition.side}_minor),0) AS gross_minor
      FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
      JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=?
-     WHERE r.company_id=? AND r.source_type=? GROUP BY r.journal_entry_id,r.party_key,r.external_reference,e.entry_date,e.description
+     WHERE r.company_id=? AND r.source_type=? GROUP BY r.journal_entry_id,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,e.description
      ORDER BY e.entry_date DESC,e.created_at DESC`).all(definition.account,companyId,definition.source);
    for(const row of rows){
     const settled=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=? AND settlement_type=?').get(companyId,row.journal_entry_id,definition.settlement).amount;
