@@ -446,6 +446,7 @@
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
     }
     window.aurexSelectFinanceTab=selectTab;
+    window.dispatchEvent(new Event('aurex:finance-ready'));
     
     nav.addEventListener('keydown',event=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;const buttons=Array.from(nav.querySelectorAll('[role=tab]'));const current=buttons.indexOf(document.activeElement);let next=current;
