@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
-const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+const DEPARTMENTS=new Set(['finance']);
 
 function parseJsonArray(value) {
   if(Array.isArray(value))return value;
@@ -74,10 +74,16 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
       const duplicate=await db.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
       if(duplicate.rowCount)return res.status(409).json({error:'That email address already has an AUREX account.'});
       const {salt,hash}=await hashAccountPassword(password);
-      await db.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,'demo-company','developer','[]'::jsonb)",
-        [crypto.randomUUID(),email,hash,salt]);
+      await db.transaction(async client=>{
+        await client.query("SELECT pg_advisory_xact_lock(724190339)");
+        const already=await client.query("SELECT 1 FROM app_users WHERE role='developer' LIMIT 1");
+        if(already.rowCount)throw new Error('DEVELOPER_EXISTS');
+        await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,'aurex-platform','developer','[]'::jsonb)",
+          [crypto.randomUUID(),email,hash,salt]);
+      });
       res.status(201).json({created:true});
-    } catch(error) { res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
+    } catch(error) { if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A platform developer account already exists.'});res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
   });
 
   router.post('/auth/bootstrap-admin',sessionLimiter,async(req,res)=>{
@@ -92,6 +98,7 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
       if(!companyName)return res.status(400).json({error:'Enter your company name to create its workspace.'});
       const {salt,hash}=await hashAccountPassword(password),userId=crypto.randomUUID(),companyId=crypto.randomUUID();
       await db.transaction(async client=>{
+        await client.query('SELECT pg_advisory_xact_lock(724190340)');
         const again=await client.query('SELECT COUNT(*)::int AS count FROM app_users');
         if(Number(again.rows[0]?.count||0)>0)throw new Error('An administrator account was already created. Sign in instead.');
         await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,companyName,'INR']);
@@ -169,6 +176,7 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
       if(password.length<12||password.length>128)return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
       const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
       await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
         const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE active=1 AND company_id=$1',[req.user.company_id]);
         if(Number(count.rows[0]?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
@@ -223,6 +231,7 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
   router.post('/account/users/:id/enable',requireAdmin,userLimiter,async(req,res)=>{
     const id=String(req.params.id||'');
     const result=await db.transaction(async client=>{
+      await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
       const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE company_id=$1 AND active=1',[req.user.company_id]);
       if(Number(count.rows[0]?.count||0)>=3)return {changes:0,limit:true};
       const updated=await client.query('UPDATE app_users SET active=1,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=0',[id,req.user.company_id]);
