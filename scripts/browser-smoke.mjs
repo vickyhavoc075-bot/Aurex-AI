@@ -165,7 +165,7 @@ try {
     label: 'Laptop / desktop Chromium',
     engine: chromium,
     contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 },
-    accessType: 'developer'
+    accessType: 'admin'
   });
   await runDevice({
     label: 'Android Chrome (Pixel emulation) — User access',
