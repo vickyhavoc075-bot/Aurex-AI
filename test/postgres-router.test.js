@@ -105,6 +105,8 @@ test('PostgreSQL demo account does not block first-company workspace creation', 
   assert.equal(response.status,201,await response.clone().text());
   assert.ok(statements.some(item=>item.sql.startsWith('INSERT INTO companies')));
   assert.ok(statements.some(item=>item.sql.startsWith('INSERT INTO app_users')));
+  const userInsert=statements.find(item=>item.sql.startsWith('INSERT INTO app_users'));
+  assert.match(userInsert.sql,/VALUES\(\$1,\$2,\$3,\$4,1,0,/);
 });
 
 test('PostgreSQL demo mode still permits ordinary employee credentials', async t => {
