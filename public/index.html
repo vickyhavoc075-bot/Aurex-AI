@@ -1196,8 +1196,8 @@ function reportRows(type){
  if(from&&to&&from>to)return{title:data.title+' · Invalid date range',rows:[],filters:{company:company,from:from,to:to},error:'The From date must be on or before the To date.'};
  if(type==='financial-summary'){
   var tx=(S.transactions||[]).filter(function(t){return company==='all'||String(t.party||'').toLowerCase()===company.toLowerCase()}).filter(function(t){var d=String(t.transactionDate||t.date||'').slice(0,10);return(!from&&!to)||(d&&(!from||d>=from)&&(!to||d<=to))});
-  var ar=(S.recv||[]).filter(function(r){var match=company==='all'||String(r.who||'').toLowerCase()===company.toLowerCase(),d=String(r.invoiceDate||r.date||r.createdAt||'').slice(0,10);return match&&(!from&&!to||(d&&(!from||d>=from)&&(!to||d<=to)))});
-  var ap=(S.pay||[]).filter(function(p){var match=company==='all'||String(p.who||'').toLowerCase()===company.toLowerCase(),d=String(p.invoiceDate||p.date||p.createdAt||'').slice(0,10);return match&&(!from&&!to||(d&&(!from||d>=from)&&(!to||d<=to)))});
+  var ar=(serverOpenItems.receivables||[]).filter(function(r){var match=company==='all'||String(r.party||'').toLowerCase()===company.toLowerCase(),d=String(r.date||'').slice(0,10);return match&&(!from&&!to||(d&&(!from||d>=from)&&(!to||d<=to)))});
+  var ap=(serverOpenItems.payables||[]).filter(function(p){var match=company==='all'||String(p.party||'').toLowerCase()===company.toLowerCase(),d=String(p.date||'').slice(0,10);return match&&(!from&&!to||(d&&(!from||d>=from)&&(!to||d<=to)))});
   var arTotal=ar.reduce(function(n,x){return n+Number(x.amt||0)},0),apTotal=ap.reduce(function(n,x){return n+Number(x.amt||0)},0);
   data={title:'Financial position summary'+(company==='all'?'':' · '+company),rows:[
    {metric:'Company scope',value:company==='all'?'All companies':company},
@@ -1213,8 +1213,8 @@ function reportRows(type){
   data={title:'Cash position & forecast assumptions · '+company,rows:[
    {metric:'Available cash balance',value:S.cash,currency:window.aurexFxState.base||'INR',scope:'Current workspace snapshot; not allocated by company or historical date range'},
    {metric:'Minimum cash buffer',value:S.buffer,currency:window.aurexFxState.base||'INR',scope:'Workspace-wide; not allocated by company'},
-   {metric:'Company receivables',value:(S.recv||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'},
-   {metric:'Company payables',value:(S.pay||[]).filter(function(x){return String(x.who||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'}
+   {metric:'Company receivables',value:(serverOpenItems.receivables||[]).filter(function(x){return String(x.party||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'},
+   {metric:'Company payables',value:(serverOpenItems.payables||[]).filter(function(x){return String(x.party||'').toLowerCase()===company.toLowerCase()}).reduce(function(n,x){return n+Number(x.amt||0)},0),currency:window.aurexFxState.base||'INR'}
   ]};
  }
  if(company!=='all'&&type!=='financial-summary'&&type!=='cash-position'&&type!=='recurring'){
