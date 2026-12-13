@@ -150,11 +150,15 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     if (contextOptions.isMobile) {
       const desktopViewport = await page.evaluate(() => ({
         width: window.innerWidth,
+        visualWidth: window.visualViewport?.width || window.innerWidth,
+        visualScale: window.visualViewport?.scale || 1,
         viewportMeta: document.querySelector('meta[name="viewport"]')?.content || '',
         documentWidth: document.documentElement.scrollWidth
       }));
       assert.ok(desktopViewport.width >= 1200, `${label}: mobile browser is not using the 1280px desktop layout viewport: ${JSON.stringify(desktopViewport)}`);
       assert.match(desktopViewport.viewportMeta, /width=1280/, `${label}: desktop viewport configuration is missing`);
+      assert.ok(desktopViewport.visualWidth >= 1200, `${label}: fixed desktop layout is clipped instead of scaled to the phone screen: ${JSON.stringify(desktopViewport)}`);
+      assert.ok(desktopViewport.visualScale < 0.4, `${label}: phone is not showing the scaled desktop layout: ${JSON.stringify(desktopViewport)}`);
       assert.ok(desktopViewport.documentWidth <= desktopViewport.width + 1, `${label}: desktop layout causes page-level horizontal overflow`);
       assert.ok(railMetrics.clientWidth >= 700, `${label}: Finance tab rail is not using desktop sizing`);
     }
