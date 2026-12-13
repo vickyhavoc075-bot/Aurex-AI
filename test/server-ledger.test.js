@@ -23,6 +23,7 @@ process.env.PORT = '0';
 process.env.NODE_ENV = 'test';
 delete process.env.AUREX_ACCESS_USERNAME;
 delete process.env.AUREX_ACCESS_PASSWORD;
+process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET = 'aurex-integration-platform-bootstrap-secret-2026';
 
 const { server, db } = await import('../server.js');
 await new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve));
@@ -65,6 +66,49 @@ async function apiFetch(path, options = {}) {
   };
   return fetch(baseUrl + path, { ...options, headers });
 }
+
+const developerBootstrap = await fetch(baseUrl + '/api/auth/bootstrap-developer', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-AUREX-Platform-Bootstrap': process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET },
+  body: JSON.stringify({ email: 'aurex-platform@example.test', password: 'Aurex-Platform-Password-2026!' })
+});
+assert.equal(developerBootstrap.status, 201, await developerBootstrap.clone().text());
+const developerLogin = await fetch(baseUrl + '/api/auth/login', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email: 'aurex-platform@example.test', password: 'Aurex-Platform-Password-2026!' })
+});
+assert.equal(developerLogin.status, 200, await developerLogin.clone().text());
+const developerSession = await developerLogin.json();
+const developerCookie = String(developerLogin.headers.get('set-cookie') || '').split(';')[0];
+async function developerFetch(path, options = {}) {
+  return fetch(baseUrl + path, {
+    ...options,
+    headers: { ...(options.headers || {}), Cookie: developerCookie, 'X-AUREX-CSRF': developerSession.csrfToken, Origin: baseUrl }
+  });
+}
+const secondCompanyResponse = await developerFetch('/api/platform/companies', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    name: 'AUREX Second Tenant',
+    adminEmail: 'aurex-second-tenant@example.test',
+    adminPassword: 'Aurex-Second-Tenant-Password-2026!'
+  })
+});
+assert.equal(secondCompanyResponse.status, 201, await secondCompanyResponse.clone().text());
+const secondCompany = await secondCompanyResponse.json();
+const secondTenantLogin = await fetch(baseUrl + '/api/auth/login', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email: 'aurex-second-tenant@example.test', password: 'Aurex-Second-Tenant-Password-2026!' })
+});
+assert.equal(secondTenantLogin.status, 200, await secondTenantLogin.clone().text());
+const secondTenantSession = await secondTenantLogin.json();
+const secondTenantCookie = String(secondTenantLogin.headers.get('set-cookie') || '').split(';')[0];
+async function secondTenantFetch(path, options = {}) {
+  return fetch(baseUrl + path, {
+    ...options,
+    headers: { ...(options.headers || {}), Cookie: secondTenantCookie, 'X-AUREX-CSRF': secondTenantSession.csrfToken, Origin: baseUrl }
+  });
+}
 assert.deepEqual(db.prepare("SELECT name,account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='1000'").get(),{name:'Legacy cash account',account_type:'asset'});
 assert.equal(db.prepare("SELECT account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='4050'").get()?.account_type,'contra_income');
 
@@ -84,6 +128,32 @@ async function post(transaction) {
   });
   return { status: response.status, data: await response.json() };
 }
+
+test('Finance ledger data is isolated between independently provisioned company tenants', async () => {
+  const emptyLedger = await secondTenantFetch('/api/ledger/journals');
+  assert.equal(emptyLedger.status, 200);
+  assert.equal((await emptyLedger.json()).journals.length, 0, 'a new company must not inherit another tenant ledger');
+
+  const invoice = await secondTenantFetch('/api/ledger/post-transaction', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transaction: {
+      id: 'tenant-two-invoice', type: 'sales', party: 'Tenant Two Customer',
+      amount: 100, reference: 'TENANT-TWO-001', status: 'pending',
+      date: '2026-12-12', dueDate: '2026-12-20', expectedDate: '2026-12-20', currency: 'INR'
+    } })
+  });
+  assert.equal(invoice.status, 201, await invoice.clone().text());
+  const tenantTwoLedger = await secondTenantFetch('/api/ledger/journals');
+  assert.equal(tenantTwoLedger.status, 200);
+  assert.ok((await tenantTwoLedger.json()).journals.some(row => row.source_id === 'tenant-two-invoice'));
+
+  const tenantOneLedger = await apiFetch('/api/ledger/journals');
+  assert.equal(tenantOneLedger.status, 200);
+  assert.equal((await tenantOneLedger.json()).journals.some(row => row.source_id === 'tenant-two-invoice'), false);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM journal_entries WHERE company_id='demo-company' AND source_id='tenant-two-invoice'").get().n, 0);
+  assert.ok(secondCompany.companyId);
+});
 
 test('server enforces refund, loan, GST, TDS and tax settlement controls end to end', async () => {
   let unbalancedOpening=await apiFetch('/api/ledger/opening-balances',{
