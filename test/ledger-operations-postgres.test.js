@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  postOpeningBalancesPostgres,
+  reconcileBankPostgres,
+  applyAdvancePostgres
+} from '../ledger-operations-postgres.js';
+
+test('PostgreSQL opening balances are posted once and atomically', async () => {
+  const tx=[];
+  const db={
+    async query(sql,values=[]) {
+      if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+      if(sql.includes('FROM ledger_accounts'))return {rows:[{code:values[1],account_type:values[1]==='1000'?'asset':'equity'}]};
+      throw new Error('Unexpected query: '+sql);
+    },
+    async transaction(work) {
+      return work({async query(sql,values=[]) {
+        tx.push({sql,values});
+        if(sql.includes('SELECT 1 FROM journal_entries'))return {rows:[]};
+        return {rows:[],rowCount:1};
+      }});
+    }
+  };
+  const result=await postOpeningBalancesPostgres(db,{
+    companyId:'co-1',actorUserId:'user-1',date:'2026-12-01',
+    input:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:100}]
+  });
+  assert.equal(result.posted,true);
+  assert.equal(result.totalDebitMinor,10000);
+  assert.equal(result.totalCreditMinor,10000);
+  assert.equal(tx.filter(call=>call.sql.includes('INSERT INTO journal_lines')).length,2);
+  assert.ok(tx.some(call=>call.sql.includes('opening_balances_posted')));
+});
+
+test('PostgreSQL bank reconciliation persists only an exactly balanced statement', async () => {
+  const tx=[];
+  const db={
+    async query(sql,values=[]) {
+      if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+      if(sql.includes('FROM journal_entries e JOIN journal_lines'))return {rows:[{
+        id:'j1',entry_date:'2026-12-02',currency:'INR',net_minor:'1000'
+      }]};
+      if(sql.includes('SELECT 1 FROM bank_reconciliation_lines'))return {rows:[]};
+      if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'1000'}]};
+      if(sql.includes('AS net_minor'))return {rows:[{net_minor:'1000'}]};
+      throw new Error('Unexpected query: '+sql);
+    },
+    async transaction(work) {
+      return work({async query(sql,values=[]) {
+        tx.push({sql,values});
+        if(sql.includes('SELECT 1 FROM bank_reconciliation_lines'))return {rows:[]};
+        return {rows:[],rowCount:1};
+      }});
+    }
+  };
+  const result=await reconcileBankPostgres(db,{
+    companyId:'co-1',actorUserId:'user-1',accountCode:'1010',
+    statementStart:'2026-12-01',statementEnd:'2026-12-31',
+    statementClosingBalance:10,matchedEntries:[{journalEntryId:'j1',statementAmount:10}]
+  });
+  assert.equal(result.reconciled,true);
+  assert.equal(result.differenceMinor,0);
+  assert.equal(result.matchedCount,1);
+  assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliations')));
+  assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliation_lines')));
+});
+
+test('PostgreSQL supplier advance application rechecks both balances under lock', async () => {
+  const tx=[];
+  const balanceQuery=(sql)=>{
+    if(sql.includes("SUM(debit_minor)"))return {amount:'10000'};
+    if(sql.includes("SUM(credit_minor)"))return {amount:'15000'};
+    if(sql.includes('ledger_supplier_advance_applications')&&sql.includes('advance_journal_entry_id'))return {amount:'0'};
+    if(sql.includes('ledger_supplier_advance_applications')&&sql.includes('bill_journal_entry_id'))return {amount:'0'};
+    if(sql.includes('ledger_settlements'))return {amount:'0'};
+    return null;
+  };
+  const db={
+    async query(sql,values=[]) {
+      if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+      if(sql.includes('source_type=$2'))return {rows:[{journal_entry_id:sql.includes('supplier_advance')?'advance-j':'bill-j'}]};
+      const b=balanceQuery(sql);if(b)return {rows:[b]};
+      throw new Error('Unexpected query: '+sql);
+    },
+    async transaction(work) {
+      return work({async query(sql,values=[]) {
+        tx.push({sql,values});
+        if(sql.includes('source_type=$2'))return {rows:[{journal_entry_id:sql.includes('supplier_advance')?'advance-j':'bill-j'}]};
+        const b=balanceQuery(sql);if(b)return {rows:[b]};
+        return {rows:[],rowCount:1};
+      }});
+    }
+  };
+  const result=await applyAdvancePostgres(db,{
+    companyId:'co-1',actorUserId:'user-1',kind:'supplier',party:'Supplier A',
+    advanceReference:'ADV-1',invoiceReference:'BILL-1',date:'2026-12-10',amount:50
+  });
+  assert.equal(result.applied,true);
+  assert.equal(result.amountMinor,5000);
+  assert.equal(result.remainingAdvanceMinor,5000);
+  assert.equal(result.remainingBillMinor,10000);
+  assert.ok(tx.some(call=>call.sql.includes('FOR UPDATE')));
+  assert.ok(tx.some(call=>call.sql.includes('INSERT INTO ledger_supplier_advance_applications')));
+});
