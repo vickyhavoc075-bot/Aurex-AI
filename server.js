@@ -476,7 +476,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
 app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
  try{
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your demo email and password.'});
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your demo email and password.'});
   // Prototype-only shortcut: the Login button provisions/resets the reserved demo account automatically.
   if(email==='demo@aurex.ai'&&password==='AurexDemo@2026'){
    const companyId='aurex-demo-company',userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
