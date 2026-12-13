@@ -151,7 +151,16 @@ async function accountBalancesPostgres(db,companyId,asOf,fromDate=null) {
   return result.rows;
 }
 
+async 
 async function buildLedgerFinancialReportPostgres(db,companyId,options={}) {
+  if(typeof db?.transaction!=='function')return buildLedgerFinancialReportPostgresInternal(db,companyId,options);
+  return db.transaction(async client=>{
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    return buildLedgerFinancialReportPostgresInternal({query:(sql,values)=>client.query(sql,values)},companyId,options);
+  });
+}
+
+async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={}) {
   const companyResult=await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId]);
   const company=companyResult.rows[0];
   if(!company) throw new Error('Company ledger was not found.');
