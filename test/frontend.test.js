@@ -658,3 +658,11 @@ test('PDF / Print report selection opens the print window branch',()=>{
   assert.match(html, /<option value="print">PDF \/ Print<\/option>/);
   assert.match(html, /if\(format==='print'\)\{\s*win=window\.open\('','_blank'\)/);
 });
+
+
+test('Finance navigation waits for the workspace to initialise before selecting Overview',async()=>{
+  const workspace=await readFile(new URL('../public/aurex-workspace.js',import.meta.url),'utf8');
+  const layout=await readFile(new URL('../public/aurex-finance-layout.js',import.meta.url),'utf8');
+  assert.match(workspace, /window\.addEventListener\('aurex:finance-ready',openFinance,\{once:true\}\)/);
+  assert.match(layout, /window\.dispatchEvent\(new Event\('aurex:finance-ready'\)\)/);
+});
