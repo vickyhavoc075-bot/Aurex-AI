@@ -1847,6 +1847,20 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     const row=document.createElement('div');row.className='company-activity-row';
     const info=document.createElement('span');info.textContent=user.email+' · '+(user.role||'user')+' · '+(user.departments||[]).join(', ')+' · '+(user.active?'Active':'Disabled');
     row.append(info);
+    const editButton=document.createElement('button');editButton.type='button';editButton.className='btn ghost';editButton.textContent='Edit access';editButton.disabled=user.id===window.aurexEmployee?.id;
+    editButton.addEventListener('click',function(){
+     const existing=row.querySelector('.user-access-editor');if(existing){existing.remove();return}
+     const editor=document.createElement('form');editor.className='user-access-editor';editor.style.cssText='display:grid;gap:8px;min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px';
+     const roleSelect=document.createElement('select');roleSelect.innerHTML='<option value="user">Department User</option><option value="admin">Company Admin</option>';roleSelect.value=user.role||'user';
+     const departmentSelect=document.createElement('select');departmentSelect.multiple=true;departmentSelect.size=5;
+     [['finance','Finance'],['sales','Sales & Revenue'],['inventory','Inventory'],['workforce','Workforce / HR'],['procurement','Procurement'],['customer_success','Customer'],['operations','Operations'],['risk','Risk & Compliance'],['strategy','Projects & Strategy']].forEach(function(item){const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=(user.departments||[]).includes(item[0]);departmentSelect.append(option)});
+     const save=document.createElement('button');save.type='submit';save.className='btn';save.textContent='Save access';
+     const status=document.createElement('small');status.className='sub';
+     editor.append(roleSelect,departmentSelect,save,status);
+     editor.addEventListener('submit',async function(event){event.preventDefault();save.disabled=true;status.textContent='Saving permissions…';try{await api('/api/account/users/'+encodeURIComponent(user.id)+'/permissions',{method:'PUT',body:JSON.stringify({role:roleSelect.value,departments:Array.from(departmentSelect.selectedOptions).map(option=>option.value)})});await loadUsers()}catch(error){status.textContent=error.message;save.disabled=false}});
+     row.append(editor);departmentSelect.focus();
+    });
+    row.append(editButton);
     const accessButton=document.createElement('button');accessButton.type='button';accessButton.className='btn ghost';accessButton.textContent=user.active?'Disable access':'Reactivate';
     accessButton.addEventListener('click',async()=>{
      if(user.active&&!confirm('Disable access for '+user.email+'? This frees one of the 3 active employee seats.'))return;
