@@ -8,7 +8,7 @@ const companyIds=[...new Set(String(process.env.AUREX_MIGRATION_COMPANY_IDS||'')
 if(!companyIds.length)throw new Error('Set AUREX_MIGRATION_COMPANY_IDS to the exact company IDs approved for export.');
 if(companyIds.includes('demo-company')&&process.env.AUREX_MIGRATION_INCLUDE_DEMO!=='1')throw new Error('demo-company is excluded by default. Set AUREX_MIGRATION_INCLUDE_DEMO=1 only after explicitly reviewing and approving its contents.');
 const sourcePath=path.resolve(process.env.SQLITE_SOURCE_PATH||process.env.DB_PATH||'aurex.sqlite');
-const outputDir=path.resolve(process.env.AUREX_MIGRATION_EXPORT_DIR||('./aurex-migration-export-'+new Date().toISOString().replace(/[:.]/g,'-')));
+const outputDir=path.resolve(process.env.AUREX_MIGRATION_EXPORT_DIR||path.join(process.cwd(),'..','aurex-migration-export-'+new Date().toISOString().replace(/[:.]/g,'-')));
 const db=new Database(sourcePath,{readonly:true,fileMustExist:true});
 const sha256=buffer=>crypto.createHash('sha256').update(buffer).digest('hex');
 const tables=[
@@ -22,8 +22,11 @@ const manifest={format:'AUREX_SQLITE_POSTGRES_MIGRATION_V1',exportedAt:new Date(
 try {
   const integrity=db.pragma('integrity_check',{simple:true});
   if(integrity!=='ok')throw new Error('SQLite integrity_check failed: '+integrity);
-  await fs.mkdir(path.join(outputDir,'tables'),{recursive:true});
-  await fs.mkdir(path.join(outputDir,'objects'),{recursive:true});
+  await fs.mkdir(path.join(outputDir,'tables'),{recursive:true,mode:0o700});
+  await fs.mkdir(path.join(outputDir,'objects'),{recursive:true,mode:0o700});
+  await fs.chmod(outputDir,0o700);
+  await fs.chmod(path.join(outputDir,'tables'),0o700);
+  await fs.chmod(path.join(outputDir,'objects'),0o700);
   db.exec('BEGIN');
   try {
     const existing=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row=>row.name));
@@ -44,7 +47,7 @@ try {
           delete copy.file_data;
           const objectPath=bytes.length?'objects/'+copy.id+'.bin':null;
           if(objectPath) {
-            await fs.writeFile(path.join(outputDir,objectPath),bytes,{flag:'wx'});
+            await fs.writeFile(path.join(outputDir,objectPath),bytes,{flag:'wx',mode:0o600});
             manifest.objects[copy.id]={path:objectPath,sizeBytes:bytes.length,sha256:sha256(bytes),companyId:copy.company_id};
           }
           copy.file_data_path=objectPath;
@@ -61,7 +64,7 @@ try {
       }
       const body=Buffer.from(JSON.stringify(rows,null,2));
       const filename=table+'.json';
-      await fs.writeFile(path.join(outputDir,'tables',filename),body,{flag:'wx'});
+      await fs.writeFile(path.join(outputDir,'tables',filename),body,{flag:'wx',mode:0o600});
       manifest.tables[table]={file:'tables/'+filename,rowCount:rows.length,sha256:sha256(body)};
     }
     db.exec('COMMIT');
@@ -70,7 +73,7 @@ try {
     throw error;
   }
   const manifestBytes=Buffer.from(JSON.stringify(manifest,null,2));
-  await fs.writeFile(path.join(outputDir,'manifest.json'),manifestBytes,{flag:'wx'});
+  await fs.writeFile(path.join(outputDir,'manifest.json'),manifestBytes,{flag:'wx',mode:0o600});
   console.log(JSON.stringify({exported:true,outputDir,companyIds,tableCounts:Object.fromEntries(Object.entries(manifest.tables).map(([name,value])=>[name,value.rowCount])),objectCount:Object.keys(manifest.objects).length,manifestSha256:sha256(manifestBytes)},null,2));
 } finally {
   db.close();
