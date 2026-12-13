@@ -78,6 +78,13 @@ async function runDevice({ label, engine, contextOptions }) {
       assert.equal(await tab.getAttribute('aria-selected'), 'true', `${label}: Finance tab ${key} did not activate`);
       assert.equal(await page.locator(`#finance-panel-${key}`).isVisible(), true, `${label}: Finance panel ${key} did not appear`);
       await auditVisibleButtonHitTargets(page, label + ' Finance ' + key);
+      if (key === 'banking') {
+        const rows = page.locator('#ledger-opening-lines .ledger-opening-row');
+        const before = await rows.count();
+        await page.locator('#ledger-opening-add').click();
+        assert.equal(await rows.count(), before + 1, `${label}: Add account line did not add a ledger row`);
+        await page.locator('#ledger-refresh').click();
+      }
     }
 
     const rail = page.locator('#finance-workspace-tabs');
