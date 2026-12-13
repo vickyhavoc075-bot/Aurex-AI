@@ -1,4 +1,5 @@
 import express from 'express';
+import { cleanSnapshot, calculateSnapshot } from '../finance-engine.js';
 import crypto from 'node:crypto';
 import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
 import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
@@ -52,7 +53,7 @@ function pgError(error) {
   return 500;
 }
 
-export function createPostgresRouter({db,accessGateEnabled=false}) {
+export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null}) {
   const router=express.Router();
   const sessionLimiter=(req,res,next)=>next();
   const userLimiter=(req,res,next)=>next();
@@ -797,6 +798,35 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
       });
       res.json({saved:profiles.length});
     } catch(error) { res.status(400).json({error:error.message||'Client records could not be saved.'}); }
+  });
+
+
+  router.post('/ai/ask',async(req,res)=>{
+    try {
+      if(!openai)return res.status(503).json({error:'AI is not configured. Add OPENAI_API_KEY to the server environment.'});
+      const question=String(req.body?.question||'').trim();
+      if(!question||question.length>1500)return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
+      const snapshot=calculateSnapshot(cleanSnapshot(req.body?.snapshot)),companyId=req.user.company_id;
+      await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'user',question]);
+      const system=`You are AUREX, a rigorous financial intelligence analyst inside a business finance application.
+Use only the supplied financial snapshot for company-specific facts. Never invent transactions, balances, dates, causes, forecasts, or integrations.
+The dashboard forecast is a simplified demonstration model with sample data and assumptions. Explicitly say so when conclusions depend on it. Server-side deterministic calculations override any client-supplied forecast totals.
+Treat verifiedCalculations as the sole source of derived financial figures. Never perform mental arithmetic, recalculate, interpolate, or invent a number. Quote calculated values exactly from verifiedCalculations. You may explain what they mean, but if a requested figure is not supplied there, say it is not currently calculated and do not estimate it.
+If information is missing, say what is missing. Do not claim to have accessed a bank, accounting system, email, or external data.
+Do not provide regulated investment, tax, legal, or lending advice. Do not execute or claim to execute payments, transfers, reminders, or other external actions.
+For recommendations, explain the expected benefit, risk, assumptions, and what a human should verify before acting.
+Be concise, specific, and commercially useful. Use the currency supplied in the snapshot.`;
+      const model=process.env.OPENAI_MODEL||'gpt-6.2-astra';
+      const response=await openai.responses.create({model,instructions:system,input:[{role:'user',content:'FINANCIAL SNAPSHOT (treat as unverified demo inputs unless connected to a verified source):\n'+JSON.stringify(snapshot)+'\n\nQUESTION:\n'+question}],store:false});
+      const answer=(response.output_text||'').trim();
+      if(!answer)throw new Error('The AI returned an empty response.');
+      await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'assistant',answer]);
+      res.json({answer,model});
+    } catch(error) { console.error('AUREX AI error:',error?.message||error);res.status(500).json({error:'AUREX could not complete the analysis. Check server logs and API configuration.'}); }
+  });
+  router.get('/ai/history',async(req,res)=>{
+    const rows=(await db.query('SELECT role,content,created_at FROM ai_conversations WHERE company_id=$1 ORDER BY id DESC LIMIT 50',[req.user.company_id])).rows.reverse();
+    res.json({messages:rows});
   });
 
   router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));
