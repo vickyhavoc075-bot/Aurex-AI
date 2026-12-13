@@ -326,7 +326,7 @@ function writeSessionCookie(res,token,maxAge){
  res.setHeader('Set-Cookie',`aurex_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge};${secure}`);
 }
 function clearSessionCookie(res){
- const secure=process.env.NODE_ENV==='production'?' Secure;':'';
+ const secure=(process.env.NODE_ENV==='production'||process.env.RENDER_SERVICE_ID)?' Secure;':'';
  res.setHeader('Set-Cookie',`aurex_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0;${secure}`);
 }
 function requireEmployeeSession(req,res,next){
