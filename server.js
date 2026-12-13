@@ -609,6 +609,9 @@ const ledgerPostLimiter = rateLimit({windowMs:60_000,limit:40,standardHeaders:tr
 app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
   try {
     const transaction = req.body?.transaction;
+    const sourceTypeInput=String(transaction?.type||'');
+    if(['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='pending')return res.status(400).json({error:'Invoices, supplier bills and tax liabilities must be recorded as pending. Record the actual receipt or payment as a separate verified transaction.'});
+    if(!['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='completed')return res.status(400).json({error:'Receipts, payments and other completed transactions must be verified and recorded as completed.'});
     const companyId = req.user.company_id;
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
