@@ -103,12 +103,13 @@
     });
   }
   function navigate(target){
+    if(target==='intelligence'&&document.body.dataset.demoRole==='user')target='finance';
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
     const homeTargets=['today','finance','departments','invoices','documents','banking','working-capital','intelligence','clients','activity','support','users','password'];
     if(homeTargets.includes(target))window.returnToAurexHome?.();
-    const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','intelligence','clients','support','users','password'].includes(target)?'today':target;
+    const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','clients','support','users','password'].includes(target)?'today':target;
     setActive(activeTarget);
     if(target==='departments'){
       lastFocus=document.activeElement;
@@ -117,7 +118,7 @@
       return;
     }
     if(target==='command'){openCommand();return;}
-    if(target==='finance'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
+    if(target==='finance'){window.aurexSelectFinanceTab?.('overview');window.scrollTo({top:0,left:0,behavior:'auto'});return;}
     if(target==='today'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
