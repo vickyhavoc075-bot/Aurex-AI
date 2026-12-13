@@ -60,6 +60,13 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
   const assetsMinor=balanceSheet.filter(a=>a.type==='asset'||a.type==='contra_asset').reduce((n,a)=>n+a.balanceMinor,0);
   const liabilitiesMinor=balanceSheet.filter(a=>a.type==='liability').reduce((n,a)=>n+a.balanceMinor,0);
   const equityMinor=balanceSheet.filter(a=>a.type==='equity').reduce((n,a)=>n+a.balanceMinor,0);
+  const trialBalanceAccounts=allAsOf.map(a=>({
+    accountCode:a.code,account:a.name,type:a.account_type,
+    debitsMinor:money(a.debit_minor),creditsMinor:money(a.credit_minor),
+    balanceMinor:signedBalance(a)
+  }));
+  const trialBalanceDebitMinor=trialBalanceAccounts.reduce((sum,a)=>sum+a.debitsMinor,0);
+  const trialBalanceCreditMinor=trialBalanceAccounts.reduce((sum,a)=>sum+a.creditsMinor,0);
 
   const cashRows=allAsOf.filter(a=>CASH_ACCOUNTS.has(a.code));
   const cashMinor=cashRows.reduce((n,a)=>n+signedBalance(a),0);
@@ -118,6 +125,8 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
     profitAndLoss:{revenueMinor,contraRevenueMinor,netRevenueMinor,expensesMinor,netProfitMinor,accounts:pnl},
     balanceSheet:{asOf,assetsMinor,liabilitiesMinor,equityMinor,periodNetProfitMinor:netProfitMinor,cumulativeUnclosedProfitMinor:cumulativeProfitMinor,
       balancingDifferenceMinor:assetsMinor-liabilitiesMinor-equityMinor-cumulativeProfitMinor,accounts:balanceSheet},
+    trialBalance:{asOf,totalDebitsMinor:trialBalanceDebitMinor,totalCreditsMinor:trialBalanceCreditMinor,
+      balanced:trialBalanceDebitMinor===trialBalanceCreditMinor,accounts:trialBalanceAccounts},
     cashPosition:{asOf,cashMinor,accounts:cashRows.map(a=>({accountCode:a.code,account:a.name,balanceMinor:signedBalance(a)}))},
     workingCapital:{asOf,receivablesMinor:receivables.reduce((n,r)=>n+r.outstanding_minor,0),payablesMinor:payables.reduce((n,r)=>n+r.outstanding_minor,0),
       receivables:receivables.map(r=>({party:r.party_key,reference:r.external_reference,invoiceDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor})),
