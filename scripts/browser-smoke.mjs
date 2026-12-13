@@ -58,7 +58,7 @@ async function runDevice({ label, engine, contextOptions }) {
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   const pageErrors = [];
-  page.on('pageerror', error => pageErrors.push({ message: error.message, stack: error.stack }));
+  page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
   try {
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
@@ -74,6 +74,9 @@ async function runDevice({ label, engine, contextOptions }) {
       overlayDisplay: getComputedStyle(document.getElementById('department-overlay')).display,
       overlayVisibility: getComputedStyle(document.getElementById('department-overlay')).visibility,
       overlayRect: (() => { const r = document.getElementById('department-overlay').getBoundingClientRect(); return { width: r.width, height: r.height }; })(),
+      requiredElements: ['command-overlay','command-search','command-results','department-close'].reduce((out,id)=>{out[id]=!!document.getElementById(id);return out;},{}),
+      workspaceScriptLoaded: [...document.scripts].some(script=>script.src.includes('aurex-workspace.js')),
+      pageErrors: window.__aurexAuditErrors || [],
       employeeEntry: sessionStorage.getItem('aurex-demo-employee-entry')
     }));
     assert.ok(loginTransition.overlayClass.includes('open'),
