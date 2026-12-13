@@ -333,7 +333,7 @@ function requireEmployeeSession(req,res,next){
   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
  }
  if(req.path.startsWith('/account/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx)\//.test(req.path)&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+ if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai)\//.test(req.path)&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
  db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
  next();
 }
@@ -433,8 +433,8 @@ app.get('/api/account/config', accountManagementRequired, (_req,res) => {
  res.json({maxActiveUsers:3,selfRegistrationEnabled,emailVerificationEnabled,signInEnabled:true});
 });
 app.get('/api/account/users', accountManagementRequired, userManagementLimiter, (_req,res) => {
-  const users=db.prepare('SELECT id,email,active,email_verified,created_at FROM app_users ORDER BY created_at,id').all();
-  res.json({activeCount:users.filter(u=>u.active===1).length,users:users.map(u=>({id:u.id,email:u.email,active:u.active===1,emailVerified:u.email_verified===1,createdAt:u.created_at}))});
+  const users=db.prepare('SELECT id,email,active,email_verified,role,departments_json,created_at FROM app_users WHERE company_id=? ORDER BY created_at,id').all(req.user.company_id);
+  res.json({activeCount:users.filter(u=>u.active===1).length,users:users.map(u=>({id:u.id,email:u.email,active:u.active===1,emailVerified:u.email_verified===1,role:u.role,departments:JSON.parse(u.departments_json||'[]'),createdAt:u.created_at}))});
 });
 app.post('/api/account/users', accountManagementRequired, userManagementLimiter, async (req,res) => {
   try {
@@ -448,7 +448,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
     if (db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
-    const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1').get().count;
+    const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id).count;
     if (activeCount>=3) return res.status(409).json({error:'The Finance workspace already has 3 active users. Disable an existing user before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
@@ -460,7 +460,8 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
   }
 });
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
-  const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1').run(String(req.params.id||''));
+  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
+  const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'User access disabled. One Finance user seat is now available.'});
 });
@@ -471,14 +472,16 @@ app.post('/api/account/change-password', accountManagementRequired, userManageme
     const newPassword=String(req.body?.newPassword||'');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !currentPassword) return res.status(400).json({error:'Enter the company email and current password.'});
     if (newPassword.length<12 || newPassword.length>128) return res.status(400).json({error:'The new password must be between 12 and 128 characters.'});
-    const user=db.prepare('SELECT id,password_hash,password_salt,active FROM app_users WHERE email=?').get(email);
-    if (!user || user.active!==1) return res.status(401).json({error:'The account email or current password is incorrect.'});
+    const user=db.prepare('SELECT id,password_hash,password_salt,active,email FROM app_users WHERE id=? AND company_id=?').get(req.user.id,req.user.company_id);
+    if (!user || user.active!==1 || user.email.toLowerCase()!==email) return res.status(401).json({error:'The account email or current password is incorrect.'});
     const currentHash=await scryptAsync(currentPassword,user.password_salt);
     const expected=Buffer.from(user.password_hash,'hex');
     if (expected.length!==currentHash.length || !crypto.timingSafeEqual(expected,currentHash)) return res.status(401).json({error:'The account email or current password is incorrect.'});
     const {salt,hash}=await hashAccountPassword(newPassword);
     db.prepare('UPDATE app_users SET password_hash=?,password_salt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(hash,salt,user.id);
-    res.json({updated:true,message:'Password updated in the protected account registry. Employee sign-in is not enabled yet.'});
+    db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(user.id);
+    clearSessionCookie(res);
+    res.json({updated:true,message:'Password updated. Sign in again with the new password.'});
   } catch {
     res.status(500).json({error:'The password could not be updated.'});
   }
@@ -1020,14 +1023,14 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
     save();res.status(201).json({reconciled:true,reconciliationId:id,matchedCount:matched.length,differenceMinor:0});
   }catch(error){if(String(error?.code||'').startsWith('SQLITE_CONSTRAINT'))return res.status(409).json({error:'A ledger entry has already been reconciled or this statement conflicts with an existing reconciliation.'});res.status(400).json({error:error.message||'Statement reconciliation failed.'})}
 });
-app.get('/api/ledger/audit-events', (_req,res) => {
+app.get('/api/ledger/audit-events', (req,res) => {
   try {
     const events=db.prepare('SELECT id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all(req.user.company_id);
     res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.details_json)}catch{return {}}})()}))});
   } catch(err) { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
 });
 
-app.get('/api/ledger/reconciliations', (_req,res) => {
+app.get('/api/ledger/reconciliations', (req,res) => {
   try {
     const rows=db.prepare('SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at FROM bank_reconciliations WHERE company_id=? ORDER BY statement_end DESC,created_at DESC LIMIT 100').all(req.user.company_id);
     res.json({reconciliations:rows});
@@ -1111,7 +1114,7 @@ app.get('/api/health', (_req,res) => res.json({
   product:'AUREX Finance Intelligence'
 }));
 
-app.get('/api/settings/currency',(_req,res)=>{
+app.get('/api/settings/currency',(req,res)=>{
   const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get(req.user.company_id);
   if(!row)return res.status(404).json({error:'Company settings were not found.'});
   res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
@@ -1138,7 +1141,7 @@ app.get('/api/fx/rate',async(req,res)=>{
 });
 app.get('/api/autonomy/status',(_req,res)=>res.json({worker:'server-side'}));
 app.get('/api/autonomy/insights',(req,res)=>res.json({insights:listAutonomyInsights(db,req.user.company_id)}));
-app.get('/api/budgets',(_req,res)=>{
+app.get('/api/budgets',(req,res)=>{
   const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id)?.base_currency||'INR';
   res.json({currency,targets:listBudgetTargets(db,req.user.company_id)});
 });
@@ -1312,7 +1315,7 @@ Be concise, specific, and commercially useful. Use the currency supplied in the 
   }
 });
 
-app.get('/api/ai/history', (_req,res) => {
+app.get('/api/ai/history', (req,res) => {
   const rows = db.prepare(`SELECT role,content,created_at FROM ai_conversations
     WHERE company_id=? ORDER BY id DESC LIMIT 50`).all(req.user.company_id).reverse();
   res.json({messages:rows});
