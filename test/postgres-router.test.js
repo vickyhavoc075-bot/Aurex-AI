@@ -17,3 +17,72 @@ test('PostgreSQL router registers its async Finance and account routes', () => {
   assert.ok(paths.includes('/company-documents'));
   assert.ok(paths.includes('/budgets'));
 });
+
+
+test('PostgreSQL demo mode provisions the reserved Finance workspace and authenticates automatically', async t => {
+  const express = (await import('express')).default;
+  const saved = {
+    mode: process.env.AUREX_DEMO_MODE,
+    email: process.env.AUREX_DEMO_LOGIN_EMAIL,
+    password: process.env.AUREX_DEMO_LOGIN_PASSWORD
+  };
+  process.env.AUREX_DEMO_MODE = '1';
+  process.env.AUREX_DEMO_LOGIN_EMAIL = 'demo@aurex.ai';
+  process.env.AUREX_DEMO_LOGIN_PASSWORD = 'AurexDemo@2026';
+  let user = null;
+  const client = {
+    async query(sql, values = []) {
+      if (sql.startsWith('SELECT id FROM app_users')) {
+        return { rows: user ? [{ id: user.id }] : [], rowCount: user ? 1 : 0 };
+      }
+      if (sql.startsWith('INSERT INTO app_users')) {
+        user = {
+          id: values[0], email: values[1], password_hash: values[2], password_salt: values[3],
+          active: 1, company_id: 'aurex-demo-company', role: 'admin', departments_json: '["finance"]'
+        };
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.startsWith('UPDATE app_users')) {
+        user = { ...user, password_hash: values[0], password_salt: values[1], active: 1,
+          email_verified: 1, company_id: 'aurex-demo-company', role: 'admin', departments_json: '["finance"]' };
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    }
+  };
+  const db = {
+    async transaction(work) { return work(client); },
+    async query(sql) {
+      if (sql.startsWith('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users')) {
+        return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createPostgresRouter({ db, accessGateEnabled: false }));
+  const server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    for (const [key, value] of Object.entries({
+      AUREX_DEMO_MODE: saved.mode,
+      AUREX_DEMO_LOGIN_EMAIL: saved.email,
+      AUREX_DEMO_LOGIN_PASSWORD: saved.password
+    })) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'demo@aurex.ai', password: 'AurexDemo@2026' })
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const result = await response.json();
+  assert.equal(result.user.email, 'demo@aurex.ai');
+  assert.equal(result.user.role, 'admin');
+  assert.deepEqual(result.user.departments, ['finance']);
+  assert.ok(String(response.headers.get('set-cookie')).includes('aurex_session='));
+  assert.equal(user.company_id, 'aurex-demo-company');
+});
