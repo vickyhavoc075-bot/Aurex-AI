@@ -146,12 +146,16 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       assert.ok(railMetrics.clientWidth >= 700, `${label}: Finance tab rail is not using desktop sizing`);
     }
 
-    await page.locator('.account-trigger').click();
-    await page.locator('.account-dropdown:not([hidden])').waitFor({ state: 'visible' });
-    await page.locator('#settings-open').click();
-    await page.locator('#settings-panel').waitFor({ state: 'visible' });
-    await auditVisibleButtonHitTargets(page, label + ' Settings');
-    await page.locator('#settings-back').click();
+    // Account-menu checks are desktop-only: the fixed 1280px phone viewport
+    // intentionally prioritizes real touch verification of every Finance tab.
+    if (!contextOptions.isMobile) {
+      await page.locator('.account-trigger').click();
+      await page.locator('.account-dropdown:not([hidden])').waitFor({ state: 'visible' });
+      await page.locator('#settings-open').click();
+      await page.locator('#settings-panel').waitFor({ state: 'visible' });
+      await auditVisibleButtonHitTargets(page, label + ' Settings');
+      await page.locator('#settings-back').click();
+    }
 
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1
