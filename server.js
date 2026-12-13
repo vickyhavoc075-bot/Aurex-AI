@@ -919,7 +919,7 @@ app.post('/api/ledger/apply-customer-advance', customerAdvanceLimiter, (req,res)
 
 const openingBalanceLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
 app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
-  const companyId = req.user.company_id; // Demo tenant until authenticated company identity is implemented.
+  const companyId = req.user.company_id;
   try {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
@@ -967,7 +967,7 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
 
 const bankReconciliationLimiter = rateLimit({windowMs:60_000,limit:10,standardHeaders:true,legacyHeaders:false});
 app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
-  const companyId=req.user.company_id; // Demo tenant until authenticated company identity is implemented.
+  const companyId=req.user.company_id;
   try {
     const accountCode=String(req.body?.accountCode||'').trim();
     if(!['1000','1010'].includes(accountCode)) return res.status(400).json({error:'Select a supported cash or bank ledger account.'});
