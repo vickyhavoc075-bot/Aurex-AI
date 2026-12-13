@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, webkit, devices } from 'playwright';
 
 const port = 4173;
-const baseUrl = `http://127.0.0.1:${port}`;
+const baseUrl = `http://localhost:${port}`;
 const serverLogs=[];
 const server = spawn(process.execPath, ['server.js'], {
   env: {
