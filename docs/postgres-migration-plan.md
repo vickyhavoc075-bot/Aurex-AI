@@ -92,3 +92,14 @@ This validates SQL execution and object creation only. It does not validate the 
 - Added unit tests for PostgreSQL FX cache reads, writes, and migration-owned schema behavior.
 
 This is a limited first engine port. Other finance engines, workers, server routes, session/auth code, and server startup still depend on synchronous SQLite APIs and must be refactored before PostgreSQL can be selected by the app.
+
+### Additional asynchronous engine and storage work
+
+- `autonomy-engine.js` now has PostgreSQL query paths for budgets, budget actuals, autonomy insights, runtime status, and the monitoring loop. The monitor retains a single in-flight check to avoid overlapping ticks.
+- `finance-reporting-engine.js` now has an asynchronous PostgreSQL report path using tenant-scoped parameterized queries and PostgreSQL-compatible date grouping.
+- Added `storage/neon-object-storage.js`, an S3-compatible private-object adapter requiring branch-scoped Neon credentials from the standard `AWS_*` environment variables.
+- Provisioned private bucket `aurex-documents` on validation branch `br-silent-wave-bifz4xey` (Singapore / `ap-southeast-1`). The production branch does not have this bucket provisioned yet.
+- `document-worker.js` now has a PostgreSQL worker path that claims jobs with `FOR UPDATE SKIP LOCKED`, reads document bytes from object storage, and writes extracted metadata and bank-statement review rows transactionally.
+- Added tests for PostgreSQL autonomy, reporting and the Neon object-storage adapter.
+
+The server's upload/download/delete routes still use SQLite's `file_data` BLOB and the overall server startup/auth/session/finance routes still use synchronous SQLite calls. The worker/storage paths are not live until those routes and startup are ported. No Render environment variables or production Neon schema/storage settings have been changed.
