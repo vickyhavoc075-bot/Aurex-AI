@@ -111,6 +111,9 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       for (const restricted of ['banking', 'working-capital', 'intelligence', 'activity']) {
         assert.equal(await page.locator('#finance-tab-' + restricted).isVisible(), false, `${label}: restricted User tab ${restricted} is visible`);
       }
+      await page.locator('.sidebar-nav [data-view="intelligence"]').evaluate(button => button.click());
+      assert.equal(await page.locator('#finance-tab-overview').getAttribute('aria-selected'), 'true', `${label}: restricted Intelligence route did not redirect to Overview`);
+      assert.equal(await page.locator('#finance-panel-intelligence').isVisible(), false, `${label}: restricted User opened Intelligence through sidebar routing`);
     }
     for (const key of tabKeys) {
       const tab = page.locator(`#finance-tab-${key}`);
