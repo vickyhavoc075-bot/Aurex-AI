@@ -63,3 +63,11 @@ Not yet completed:
 - The Neon `production` branch remains untouched; it currently contains no AUREX business tables.
 
 The foundation is intentionally not enabled in the application until the complete schema and repository refactor are ready. Do not set `DATABASE_URL` on the live Render service yet.
+
+### PostgreSQL schema work
+
+- Added `db/migrations/0001_finance_core.sql` covering company workspaces, users/sessions, clients, preferences, ledger, journals, settlements, advance applications, audit events, fixed assets, bank reconciliations, support tickets, and AI conversation history.
+- Added `db/migrations/0002_autonomy_documents_fx.sql` covering budgets, autonomy monitoring/insights, document metadata, bank-statement imports/review rows, and exchange rates.
+- Document payloads are represented by durable object-storage keys in the PostgreSQL schema; the worker still needs an object-storage adapter before this schema can serve live traffic.
+- Added an optional live PostgreSQL integration test. It creates a random isolated schema, applies all migration SQL, checks expected tables/foreign keys/indexes, then drops only that test schema.
+- These SQL migrations have been committed but have not yet been executed against the Neon production branch. The runtime still uses SQLite, so do not point Render at this schema yet.
