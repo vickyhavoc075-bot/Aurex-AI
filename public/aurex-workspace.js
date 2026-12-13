@@ -133,6 +133,7 @@
     if(departmentOpenedFromLogin){
       departmentOpenedFromLogin=false;
       try{sessionStorage.removeItem('aurex-demo-employee-entry');}catch(error){}
+      fetch('/api/auth/logout',{method:'POST'}).catch(()=>{});
       document.body.classList.add('demo-locked');
       const login=byId('demo-login');
       if(login)login.hidden=false;
@@ -175,12 +176,12 @@
     if(key==='finance'){departmentOpenedFromLogin=false;lastFocus=null;navigate('finance');return;}
     openDepartmentWorkspace(key);
   }));
-  byId('demo-continue')?.addEventListener('click',()=>{
+  window.aurexOpenAuthorizedDepartments=function(){
     departmentOpenedFromLogin=true;
     lastFocus=document.activeElement;
     department.classList.add('open');
-    department.querySelector('[data-department]')?.focus();
-  });
+    department.querySelector('[data-department]:not([hidden])')?.focus();
+  };
   try{
     if(sessionStorage.getItem('aurex-demo-employee-entry')==='1'&&!document.body.classList.contains('demo-locked')){
       departmentOpenedFromLogin=true;
