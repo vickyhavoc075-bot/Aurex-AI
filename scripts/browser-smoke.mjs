@@ -121,7 +121,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     const login = await context.request.post(baseUrl + '/api/auth/login', { data: account });
     assert.equal(login.status(), 200, await login.text());
     const setCookie = login.headers()['set-cookie'] || '';
-    const sessionMatch = setCookie.match(/(?:^|;\\s*)aurex_session=([^;]+)/);
+    const sessionMatch = setCookie.match(/(?:^|;\s*)aurex_session=([^;]+)/);
     assert.ok(sessionMatch, 'Login response must issue the employee session cookie.');
     await context.addCookies([{
       name: 'aurex_session',
@@ -129,7 +129,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       domain: new URL(baseUrl).hostname,
       path: '/',
       httpOnly: true,
-      secure: /;\\s*Secure/i.test(setCookie),
+      secure: /;\s*Secure/i.test(setCookie),
       sameSite: 'Strict'
     }]);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
