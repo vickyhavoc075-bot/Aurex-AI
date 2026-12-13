@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
