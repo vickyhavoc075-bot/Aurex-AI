@@ -233,8 +233,9 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
           const diagnostic = await page.evaluate(key => {
             const button=document.getElementById('finance-tab-'+key),header=document.querySelector('.app-header'),rail=document.getElementById('finance-workspace-tabs');
             const box=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {left:Math.round(r.left),top:Math.round(r.top),right:Math.round(r.right),bottom:Math.round(r.bottom),position:getComputedStyle(el).position,zIndex:getComputedStyle(el).zIndex}};
-            const r=button?.getBoundingClientRect(),hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;
-            return {viewport:{width:innerWidth,height:innerHeight,visualWidth:visualViewport?.width,scale:visualViewport?.scale},header:box(header),rail:box(rail),button:box(button),hit:hit?{tag:hit.tagName,id:hit.id,className:typeof hit.className==='string'?hit.className:''}:null};
+            const r=button?.getBoundingClientRect(),hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null,platform=document.getElementById('platform-companies-panel');
+            const platformStyle=platform?getComputedStyle(platform):null;
+            return {viewport:{width:innerWidth,height:innerHeight,visualWidth:visualViewport?.width,scale:visualViewport?.scale},header:box(header),rail:box(rail),button:box(button),platformPanel:platform?{hidden:platform.hidden,display:platformStyle.display,visibility:platformStyle.visibility,pointerEvents:platformStyle.pointerEvents,rect:box(platform)}:null,hit:hit?{tag:hit.tagName,id:hit.id,className:typeof hit.className==='string'?hit.className:''}:null};
           },key);
           throw new Error(`${label}: Finance tab ${key} tap failed: ${error.message}; hit-test=${JSON.stringify(diagnostic)}`);
         }
