@@ -421,14 +421,14 @@ app.get('/api/platform/companies',(req,res)=>{
   FROM companies c ORDER BY c.created_at DESC`).all();
  res.json({companies:rows});
 });
-app.post('/api/platform/companies',userManagementLimiter,(req,res)=>{
+app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
  try{
   const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
   if(!name)return res.status(400).json({error:'Enter the company name.'});
   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid company administrator email.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'The administrator password must be between 12 and 128 characters.'});
   if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
-  const companyId=crypto.randomUUID(),userId=crypto.randomUUID(),{salt,hash}=hashAccountPassword(password);
+  const companyId=crypto.randomUUID(),userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
   const create=db.transaction(()=>{
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
