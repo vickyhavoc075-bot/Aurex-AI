@@ -569,27 +569,25 @@ function fresh(){return{
   cash:0,buffer:0,speed:0,swept:0,log:[],transactions:[],advances:[],capital:[],recv:[],pay:[],recurringFlows:[]
 };}
 var S=fresh();
-var DEMO_STATE_KEY='aurex-demo-state-v1';
-try{
-  var savedState=JSON.parse(localStorage.getItem(DEMO_STATE_KEY)||'null');
-  if(savedState&&typeof savedState==='object'){
-    var defaults=fresh();
-    if(typeof savedState.cash==='number')defaults.cash=savedState.cash;
-    if(typeof savedState.buffer==='number')defaults.buffer=savedState.buffer;
-    if(typeof savedState.speed==='number')defaults.speed=savedState.speed;
-    if(typeof savedState.swept==='number')defaults.swept=savedState.swept;
-    if(Array.isArray(savedState.recv))defaults.recv=savedState.recv;
-    if(Array.isArray(savedState.pay))defaults.pay=savedState.pay;
-    if(Array.isArray(savedState.log))defaults.log=savedState.log;
-    if(Array.isArray(savedState.transactions))defaults.transactions=savedState.transactions;
-    if(Array.isArray(savedState.invoiceActivity))defaults.invoiceActivity=savedState.invoiceActivity;
-    if(Array.isArray(savedState.advances))defaults.advances=savedState.advances;
-    if(Array.isArray(savedState.capital))defaults.capital=savedState.capital;
-    if(Array.isArray(savedState.recurringFlows))defaults.recurringFlows=savedState.recurringFlows;
-    S=defaults;
-    (S.transactions||[]).forEach(function(t){if(!t.category)t.category=txCategory(t.type)});
-  }
-}catch(e){/* Keep the fresh demo if saved browser data is unavailable or invalid. */}
+var DEMO_STATE_KEY='aurex-finance-state-v2';
+function companyStateKey(){return DEMO_STATE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
+function persistDemoState(){
+  try{localStorage.setItem(companyStateKey(),JSON.stringify(S))}
+  catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
+}
+window.aurexLoadCompanyFinanceState=function(){
+  var defaults=fresh();
+  try{
+    var savedState=JSON.parse(localStorage.getItem(companyStateKey())||'null');
+    if(savedState&&typeof savedState==='object'){
+      ['cash','buffer','speed','swept'].forEach(function(key){if(typeof savedState[key]==='number')defaults[key]=savedState[key]});
+      ['recv','pay','log','transactions','invoiceActivity','advances','capital','recurringFlows'].forEach(function(key){if(Array.isArray(savedState[key]))defaults[key]=savedState[key]});
+    }
+  }catch(error){}
+  S=defaults;
+  (S.transactions||[]).forEach(function(transaction){if(!transaction.category)transaction.category=txCategory(transaction.type)});
+  render();renderRecurringFlows();
+};
 function recordInvoiceActivity(action,record){
  if(!['created','edited','uploaded'].includes(action))return;
  if(!Array.isArray(S.invoiceActivity))S.invoiceActivity=[];
@@ -1534,7 +1532,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var user=null;
   function showError(message){if(error){error.textContent=message;error.hidden=false}}
   function applyUser(value){
-    user=value;window.aurexEmployee=value;
+    user=value;window.aurexEmployee=value;if(typeof window.aurexLoadCompanyFinanceState==='function')window.aurexLoadCompanyFinanceState();
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
     var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
     document.body.dataset.demoRole=role;
