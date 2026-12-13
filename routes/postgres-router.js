@@ -70,11 +70,6 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/backup/run',(_req,res)=>res.status(503).json({error:'Manual SQLite backup is disabled in PostgreSQL mode. Use Neon backup and point-in-time recovery controls.'}));
   router.post('/auth/register',(_req,res)=>res.status(403).json({error:'Self-registration is disabled. Ask your company administrator to create your account.'}));
 
-  router.get('/health',async(_req,res)=>{
-    try { await db.query('SELECT 1'); res.json({ok:true,database:'postgresql'}); }
-    catch { res.status(503).json({ok:false,database:'unavailable'}); }
-  });
-
   router.get('/auth/status',async(_req,res)=>{
     const result=await db.query('SELECT COUNT(*)::int AS count FROM app_users');
     res.json({hasUsers:Number(result.rows[0]?.count||0)>0});
