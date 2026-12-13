@@ -11,7 +11,8 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "db:restore": "node scripts/restore-db.js",
-    "test": "node --check public/aurex-workspace.js && node --check public/aurex-finance-layout.js && node --check server.js && node --check finance-engine.js && node --check finance-reporting-engine.js && node --check ledger-engine.js && node --check fixed-asset-engine.js && node --check autonomy-engine.js && node --check document-worker.js && node --check office-reader.js && node --check fx-engine.js && node --check preview-security.js && node --check backup-engine.js && node --check scripts/restore-db.js && node --test"
+    "test": "node --check public/aurex-workspace.js && node --check public/aurex-finance-layout.js && node --check server.js && node --check finance-engine.js && node --check finance-reporting-engine.js && node --check ledger-engine.js && node --check fixed-asset-engine.js && node --check autonomy-engine.js && node --check document-worker.js && node --check office-reader.js && node --check fx-engine.js && node --check preview-security.js && node --check backup-engine.js && node --check scripts/restore-db.js && node --test",
+    "db:migrate:pg": "node scripts/migrate-postgres.js"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
@@ -22,6 +23,7 @@
     "openai": "^5.12.2",
     "nodemailer": "^10.6.6",
     "mammoth": "^1.9.1",
-    "read-excel-file": "^9.3.26"
+    "read-excel-file": "^9.3.26",
+    "pg": "^8.16.3"
   }
 }
