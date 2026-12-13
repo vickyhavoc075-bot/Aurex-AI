@@ -132,8 +132,31 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       secure: /;\s*Secure/i.test(setCookie),
       sameSite: 'Strict'
     }]);
+    const cookieJar = await context.cookies(baseUrl);
+    assert.ok(cookieJar.some(cookie => cookie.name === 'aurex_session'), 'Authenticated session cookie was not added to the browser context.');
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-    await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
+    try {
+      await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(async () => {
+        let session = null;
+        try { const response = await fetch('/api/auth/session', { cache: 'no-store' }); session = { status: response.status, body: await response.json() }; }
+        catch (failure) { session = { error: failure.message }; }
+        const overlay = document.getElementById('department-overlay');
+        return {
+          bodyClass: document.body.className,
+          bodyRole: document.body.dataset.demoRole || '',
+          session,
+          demoLoginHidden: document.getElementById('demo-login')?.hidden,
+          overlayClass: overlay?.className || '',
+          overlayHidden: overlay?.hidden,
+          workspaceLoaded: [...document.scripts].some(script => script.src.includes('aurex-workspace.js')),
+          financeLayoutLoaded: [...document.scripts].some(script => script.src.includes('aurex-finance-layout.js')),
+          pageErrors: window.__aurexAuditErrors || []
+        };
+      });
+      throw new Error(`${label}: department selector did not open: ${error.message}; state=${JSON.stringify({ ...diagnostic, failedRequests, serverLogs:serverLogs.slice(-20) })}`);
+    }
     const loginTransition = await page.evaluate(() => ({
       bodyClass: document.body.className,
       role: document.body.dataset.demoRole || '',
