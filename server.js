@@ -16,11 +16,15 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { readPreviewAccessConfig } from './preview-security.js';
 import { startDatabaseBackup } from './backup-engine.js';
+import { createPostgresDatabase } from './db/postgres.js';
+import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-export const db = new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
+const isPostgresMode = Boolean(process.env.DATABASE_URL);
+export const db = isPostgresMode ? createPostgresDatabase() : new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
+if (!isPostgresMode) {
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -241,7 +245,15 @@ if(!appUserColumns.has('departments_json'))db.exec("ALTER TABLE app_users ADD CO
 db.exec("CREATE INDEX IF NOT EXISTS idx_app_users_company ON app_users(company_id,active)");
 ensureAutonomySchema(db);
 ensureFxSchema(db);
-const databaseBackup=startDatabaseBackup(db,{databasePath:process.env.DB_PATH,backupDirectory:process.env.BACKUP_DIR,onError:error=>console.error('AUREX database backup failed:',error?.message||error)});
+} else {
+  const migrationState = await db.query("SELECT version FROM public.aurex_schema_migrations ORDER BY version DESC LIMIT 1");
+  if (migrationState.rows[0]?.version !== '0003_legacy_flag_compatibility.sql') {
+    throw new Error('AUREX PostgreSQL migrations are incomplete. Run npm run db:migrate:pg before starting the server.');
+  }
+  ensureAutonomySchema(db);
+  ensureFxSchema(db);
+}
+const databaseBackup = isPostgresMode ? { stop() {} } : startDatabaseBackup(db,{databasePath:process.env.DB_PATH,backupDirectory:process.env.BACKUP_DIR,onError:error=>console.error('AUREX database backup failed:',error?.message||error)});
 
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
