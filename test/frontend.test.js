@@ -13,11 +13,13 @@ test('all inline browser scripts parse before deployment', () => {
   });
 });
 
-test('employee entry screen is visible on a fresh page load', () => {
-  assert.match(html, /<body class="demo-locked">/);
-  assert.match(html, /<div id="demo-login">/);
-  assert.match(html, /id="demo-continue"/);
-  assert.match(html, /body\.demo-locked main\{display:none\}/);
+test('prototype opens automatically without showing a login page', () => {
+  assert.match(html, /<div id="demo-login" hidden aria-hidden="true"><\/div>/);
+  assert.doesNotMatch(html, /<body class="demo-locked">/);
+  assert.match(html, /fetch\('\/api\/auth\/login'/);
+  assert.match(html, /email:'demo@aurex\.ai',password:'AurexDemo@2026'/);
+  assert.match(html, /AUREX automatic prototype entry failed/);
+  assert.match(html, /if\(!gate\)return/);
 });
 
 test('dashboard value and forecast containers exist', () => {
@@ -297,10 +299,9 @@ test('document actions report deletion failures instead of silently swallowing t
 });
 
 test('unavailable logout is presented as a non-interactive status, not a dead button', async () => {
-  assert.match(html, /<div class="account-menu-item logout-menu-item"[^>]*aria-disabled="true"/);
-  assert.doesNotMatch(html, /<button[^>]*id="account-logout"/);
+  assert.match(html, /<button class="account-menu-item logout-menu-item" id="account-logout" type="button"/);
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspaceJs, /logout-menu-item\[aria-disabled="true"\]/);
+  assert.match(workspaceJs, /byId\('account-logout'\).*addEventListener\('click'/);
 });
 
 test('command palette exposes every implemented workspace destination', async () => {
@@ -569,7 +570,9 @@ test('transaction settlement checks run before posting and cannot reject after a
  assert.ok(handler.indexOf('var localCashRequired')<request);
  assert.doesNotMatch(handler.slice(request),/if\(S\.cash</);
  assert.doesNotMatch(handler.slice(request),/receivableMatches\.length|payableMatches\.length/);
- assert.match(handler,/supplier-advance.*amount:0/);
+ assert.match(handler,/type==='supplier-advance'/);
+ assert.match(handler,/entry\.journalId=ledgerResult\.journalId/);
+ assert.ok(handler.indexOf('entry.journalId=ledgerResult.journalId')<handler.indexOf('S.transactions.push(entry)'));
 });
 
 
@@ -649,7 +652,8 @@ test('Clients and Reports workspaces are placed above the Finance graph and resp
   assert.match(layout, /if\(clientDirectory\)root\.before\(clientDirectory\)/);
   assert.match(layout, /if\(reportsPanel\)root\.before\(reportsPanel\)/);
   assert.match(access, /if\(report\)report\.hidden=true/);
-  assert.match(html, /if\(document\.body\.dataset\.demoRole==='user'\)return/);
+  assert.match(access, /const isUser=role\(\)==='user'/);
+  assert.match(access, /button\.hidden=!allowed\[key\]/);
   assert.match(html, /\$\('clients-open'\)\.addEventListener\('click',showClientDirectory\)/);
 });
 
@@ -665,4 +669,17 @@ test('Finance navigation waits for the workspace to initialise before selecting 
   const layout=await readFile(new URL('../public/aurex-finance-layout.js',import.meta.url),'utf8');
   assert.match(workspace, /window\.addEventListener\('aurex:finance-ready',openFinance,\{once:true\}\)/);
   assert.match(layout, /window\.dispatchEvent\(new Event\('aurex:finance-ready'\)\)/);
+});
+
+
+test('company Finance workspace state restores from and syncs to the server', () => {
+  assert.match(html, /fetch\('\/api\/finance\/workspace-state',\{cache:'no-store'\}\)/);
+  assert.match(html, /X-AUREX-CSRF/);
+  assert.match(html, /await window\.aurexLoadCompanyFinanceState\(\)/);
+  assert.match(html, /function queueFinanceStateSync\(\)/);
+});
+
+
+test('returning to Finance home hides the platform administration panel', () => {
+  assert.match(html, /var panels=\[[^;]*"platform-companies-panel"\]/);
 });

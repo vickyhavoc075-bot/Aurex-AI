@@ -134,6 +134,7 @@ body.demo-locked main{display:none}
 
 </script>
 <link rel="stylesheet" href="/aurex-workspace.css">
+<style id="aurex-hidden-state-fix">[hidden]{display:none!important;visibility:hidden!important;pointer-events:none!important}#platform-companies-panel:not([hidden]){pointer-events:auto}</style>
 </head>
 <body>
 
@@ -167,22 +168,22 @@ body.demo-locked main{display:none}
    <div class="constellation-visual" aria-hidden="true">
     <div class="constellation-halo"></div><div class="constellation-orbit orbit-one"></div><div class="constellation-orbit orbit-two"></div><div class="constellation-orbit orbit-three"></div>
     <div class="constellation-core"><span class="core-glyph">A</span><b>AUREX</b><small>INTELLIGENCE CORE</small></div>
-    <span class="constellation-node node-one">FIN</span><span class="constellation-node node-two">REV</span><span class="constellation-node node-three">INV</span><span class="constellation-node node-four">HR</span><span class="constellation-node node-five">SUP</span><span class="constellation-node node-six">CRM</span><span class="constellation-node node-seven">OPS</span><span class="constellation-node node-eight">RISK</span><span class="constellation-node node-nine">STR</span>
+    <span class="constellation-node node-one">FIN</span><span class="constellation-node node-two">HR</span><span class="constellation-node node-three">SAL</span><span class="constellation-node node-four">MKT</span><span class="constellation-node node-five">I&O</span><span class="constellation-node node-six">PRO</span><span class="constellation-node node-seven">P&T</span><span class="constellation-node node-eight">CS</span><span class="constellation-node node-nine">BI</span>
    </div>
   </div>
   <div class="constellation-section-heading"><div><span>01 / SELECT YOUR DOMAIN</span><h3>Enter your workspace</h3></div><small>Choose a department to explore its workspace.</small></div>
   <div class="department-grid">
-   <button type="button" class="department-tile" data-department="finance" id="select-finance"><span class="dept-top"><small>01 / FIN</small><span class="dept-arrow">↗</span></span><strong>Finance</strong><small class="dept-description">Cash flow, accounts & financial control</small><span class="dept-status live">FINANCE MODULE · LIVE PREVIEW</span></button>
-   <button type="button" class="department-tile" data-department="sales"><span class="dept-top"><small>02 / REV</small><span class="dept-arrow">↗</span></span><strong>Sales & Revenue</strong><small class="dept-description">Pipeline, performance & revenue growth</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="inventory"><span class="dept-top"><small>03 / INV</small><span class="dept-arrow">↗</span></span><strong>Inventory</strong><small class="dept-description">Stock health, movement & demand</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="workforce"><span class="dept-top"><small>04 / HR</small><span class="dept-arrow">↗</span></span><strong>Workforce</strong><small class="dept-description">People, capacity & team performance</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="procurement"><span class="dept-top"><small>05 / SUP</small><span class="dept-arrow">↗</span></span><strong>Procurement</strong><small class="dept-description">Suppliers, purchasing & cost control</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="customer"><span class="dept-top"><small>06 / CRM</small><span class="dept-arrow">↗</span></span><strong>Customer</strong><small class="dept-description">Customer health, service & retention</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="operations"><span class="dept-top"><small>07 / OPS</small><span class="dept-arrow">↗</span></span><strong>Operations</strong><small class="dept-description">Execution, process & delivery</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="risk"><span class="dept-top"><small>08 / RISK</small><span class="dept-arrow">↗</span></span><strong>Risk & Compliance</strong><small class="dept-description">Controls, obligations & exposure</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
-   <button type="button" class="department-tile" data-department="strategy"><span class="dept-top"><small>09 / STR</small><span class="dept-arrow">↗</span></span><strong>Projects & Strategy</strong><small class="dept-description">Priorities, initiatives & outcomes</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="finance" id="select-finance"><span class="dept-top"><small>01 / FIN</small><span class="dept-arrow">↗</span></span><strong>Finance & Accounting</strong><small class="dept-description">Cash flow, accounts & financial control</small><span class="dept-status live">FINANCE MODULE · LIVE PREVIEW</span></button>
+   <button type="button" class="department-tile" data-department="human_resources"><span class="dept-top"><small>02 / HR</small><span class="dept-arrow">↗</span></span><strong>Human Resources</strong><small class="dept-description">People, workforce, culture & team performance</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="sales"><span class="dept-top"><small>03 / SAL</small><span class="dept-arrow">↗</span></span><strong>Sales & CRM</strong><small class="dept-description">Pipeline, customer relationships & revenue growth</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="marketing"><span class="dept-top"><small>04 / MKT</small><span class="dept-arrow">↗</span></span><strong>Marketing</strong><small class="dept-description">Campaigns, brand, demand & market performance</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="inventory_operations"><span class="dept-top"><small>05 / I&O</small><span class="dept-arrow">↗</span></span><strong>Inventory & Operations</strong><small class="dept-description">Stock health, processes & operational delivery</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="procurement"><span class="dept-top"><small>06 / PRO</small><span class="dept-arrow">↗</span></span><strong>Procurement</strong><small class="dept-description">Suppliers, purchasing & cost control</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="projects_tasks"><span class="dept-top"><small>07 / P&T</small><span class="dept-arrow">↗</span></span><strong>Projects & Tasks</strong><small class="dept-description">Plans, milestones, ownership & execution</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="customer_support"><span class="dept-top"><small>08 / CS</small><span class="dept-arrow">↗</span></span><strong>Customer Support</strong><small class="dept-description">Customer queries, service quality & retention</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
+   <button type="button" class="department-tile" data-department="business_intelligence"><span class="dept-top"><small>09 / BI</small><span class="dept-arrow">↗</span></span><strong>Business Intelligence</strong><small class="dept-description">Cross-company insights, metrics & decision support</small><span class="dept-status">WORKSPACE FOUNDATION</span></button>
   </div>
-  <footer class="constellation-footer"><span>BEYOND NUMBERS. INTO INTELLIGENCE.</span><span>PREVIEW DATA ONLY · DEPARTMENT ACCESS POLICIES REQUIRE PRODUCTION AUTHENTICATION</span></footer>
+  <footer class="constellation-footer"><span>BEYOND NUMBERS. INTO INTELLIGENCE.</span><span>ACCESS RESTRICTED TO YOUR ASSIGNED DEPARTMENTS</span></footer>
  </div>
 </section>
 <section class="command-overlay" id="command-overlay" role="dialog" aria-modal="true" aria-label="AUREX command"><div class="command-dialog">
@@ -225,7 +226,7 @@ body.demo-locked main{display:none}
  <div class="company-stat-grid" id="account-user-summary"><div class="company-stat"><span>Active users</span><b id="account-user-count">— / 3</b></div><div class="company-stat"><span>Self-registration</span><b>Disabled</b></div><div class="company-stat"><span>Email verification</span><b>Not enabled</b></div></div>
  <h2 style="margin-top:18px">Add a user</h2>
  <form id="account-add-user-form">
-  <div class="settings-grid"><label>Company email address<input id="account-new-email" type="email" maxlength="180" autocomplete="off" placeholder="name@yourcompany.com" required></label><label>Create temporary account password<input id="account-new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label><label>Employee role<select id="account-new-role"><option value="user">Department User</option><option value="admin">Company Admin</option></select></label><label>Authorized departments<select id="account-new-departments" multiple size="5"><option value="finance" selected>Finance</option><option value="sales">Sales & Revenue</option><option value="inventory">Inventory</option><option value="workforce">Workforce / HR</option><option value="procurement">Procurement</option><option value="customer_success">Customer</option><option value="operations">Operations</option><option value="risk">Risk & Compliance</option><option value="strategy">Projects & Strategy</option></select></label></div>
+  <div class="settings-grid"><label>Company email address<input id="account-new-email" type="email" maxlength="180" autocomplete="off" placeholder="name@yourcompany.com" required></label><label>Create temporary account password<input id="account-new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label><label>Employee role<select id="account-new-role"><option value="user">Department User</option><option value="admin">Company Admin</option></select></label><label>Authorized departments<select id="account-new-departments" multiple size="5"><option value="finance" selected>Finance & Accounting</option><option value="human_resources">Human Resources</option><option value="sales">Sales & CRM</option><option value="marketing">Marketing</option><option value="inventory_operations">Inventory & Operations</option><option value="procurement">Procurement</option><option value="projects_tasks">Projects & Tasks</option><option value="customer_support">Customer Support</option><option value="business_intelligence">Business Intelligence</option></select></label></div>
   <div class="company-action-row"><button class="btn" id="account-add-user-submit" type="submit">Add user</button><span class="sub" id="account-add-user-status" role="status" aria-live="polite"></span></div>
  </form>
  <h2 style="margin-top:22px">Company employees</h2><div id="account-user-list" class="company-empty">Loading user accounts…</div>
@@ -549,18 +550,31 @@ function fresh(){return{
 var S=fresh();
 var DEMO_STATE_KEY='aurex-finance-state-v2';
 function companyStateKey(){return DEMO_STATE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
-window.aurexLoadCompanyFinanceState=function(){
+window.aurexLoadCompanyFinanceState=async function(){
   var defaults=fresh();
-  try{
-    var savedState=JSON.parse(localStorage.getItem(companyStateKey())||'null');
-    if(savedState&&typeof savedState==='object'){
-      ['cash','buffer','speed','swept'].forEach(function(key){if(typeof savedState[key]==='number')defaults[key]=savedState[key]});
-      ['recv','pay','log','transactions','invoiceActivity','advances','capital','recurringFlows'].forEach(function(key){if(Array.isArray(savedState[key]))defaults[key]=savedState[key]});
-    }
-  }catch(error){}
+  function applySavedState(savedState){
+    if(!savedState||typeof savedState!=='object'||Array.isArray(savedState))return;
+    ['cash','buffer','speed','swept'].forEach(function(key){if(typeof savedState[key]==='number'&&Number.isFinite(savedState[key]))defaults[key]=savedState[key]});
+    ['recv','pay','log','transactions','invoiceActivity','advances','capital','recurringFlows'].forEach(function(key){if(Array.isArray(savedState[key]))defaults[key]=savedState[key]});
+  }
+  try{applySavedState(JSON.parse(localStorage.getItem(companyStateKey())||'null'))}catch(error){}
+  var remoteChecked=false,remoteHasState=false;
+  if(window.aurexEmployee&&window.aurexCsrfToken){
+    try{
+      var response=await fetch('/api/finance/workspace-state',{cache:'no-store'});
+      if(response.ok){
+        var payload=await response.json();remoteChecked=true;
+        if(payload.state&&typeof payload.state==='object'&&!Array.isArray(payload.state)){
+          defaults=fresh();applySavedState(payload.state);remoteHasState=true;
+          try{localStorage.setItem(companyStateKey(),JSON.stringify(defaults))}catch(error){}
+        }
+      }
+    }catch(error){console.warn('AUREX Finance state could not be refreshed from the server:',error.message)}
+  }
   S=defaults;
   (S.transactions||[]).forEach(function(transaction){if(!transaction.category)transaction.category=txCategory(transaction.type)});
   render();renderRecurringFlows();
+  if(remoteChecked&&!remoteHasState)persistDemoState();
 };
 function recordInvoiceActivity(action,record){
  if(!['created','edited','uploaded'].includes(action))return;
@@ -571,9 +585,32 @@ function recordInvoiceActivity(action,record){
  persistDemoState();window.dispatchEvent(new Event('aurex:invoice-activity-updated'));
 }
 window.aurexRecordInvoiceEdit=function(record){recordInvoiceActivity('edited',record||{})};
+var financeStateSyncTimer=null,financeStateSyncInFlight=false,financeStateSyncDirty=false;
+function queueFinanceStateSync(){
+  if(!window.aurexEmployee||!window.aurexCsrfToken)return;
+  financeStateSyncDirty=true;
+  clearTimeout(financeStateSyncTimer);
+  financeStateSyncTimer=setTimeout(async function(){
+    if(financeStateSyncInFlight)return;
+    financeStateSyncInFlight=true;
+    financeStateSyncDirty=false;
+    try{
+      var response=await fetch('/api/finance/workspace-state',{method:'PUT',headers:{'Content-Type':'application/json','X-AUREX-CSRF':window.aurexCsrfToken},body:JSON.stringify({state:S})});
+      if(!response.ok)throw new Error((await response.json()).error||'Finance data could not be saved.');
+      window.aurexFinanceStateSyncStatus='synced';
+    }catch(error){
+      window.aurexFinanceStateSyncStatus='error';
+      console.warn('AUREX Finance state sync failed:',error.message);
+    }finally{
+      financeStateSyncInFlight=false;
+      if(financeStateSyncDirty)queueFinanceStateSync();
+    }
+  },650);
+}
 function persistDemoState(){
   try{localStorage.setItem(companyStateKey(),JSON.stringify(S))}
   catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
+  queueFinanceStateSync();
 }
 var $=function(id){return document.getElementById(id)};
 function currentCurrency(){var c=window.aurexFxState&&window.aurexFxState.quote||'INR';return /^[A-Z]{3}$/.test(c)?c:'INR'}
@@ -806,6 +843,16 @@ function recordTransaction(e){
  var duplicate=(S.transactions||[]).some(function(x){return x.type===type&&reference&&x.reference&&x.reference.toLowerCase()===reference.toLowerCase()&&Math.abs(Number(x.amount)-amount)<0.005&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.transactionDate||'').slice(0,10)===date});
  if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Nothing was recorded or saved.';return}
 var originalSalesInvoice=null;
+if(type==='refund-out'){
+ if(!reference){$('tx-status').textContent='A customer refund must match a paid sales invoice. Enter the exact original invoice reference. Nothing was saved.';return}
+ var refundSources=(S.transactions||[]).filter(function(x){return x.type==='sales'&&String(x.party||'').trim().toLowerCase()===party.toLowerCase()&&String(x.reference||'').trim().toLowerCase()===reference.toLowerCase()});
+ if(refundSources.length>1){$('tx-status').textContent='More than one sales invoice matches this customer and reference. Nothing was saved.';return}
+ if(refundSources.length===1){
+  originalSalesInvoice=refundSources[0];
+  var refundable=Math.max(0,Number(originalSalesInvoice.settledAmount||0)-Number(originalSalesInvoice.refundedAmount||0));
+  if(refundable+0.005<amount){$('tx-status').textContent='A customer refund must not exceed the amount actually received against the original paid sales invoice. Nothing was saved.';return}
+ }
+}
 if(type==='refund-in'&&!$('tx-refund-account').value){$('tx-status').textContent='Choose the original account being refunded. Nothing was saved.';return}
 if(type==='asset-sale'&&(!Number.isFinite(Number($('tx-asset-cost').value))||Number($('tx-asset-cost').value)<=0||Number($('tx-asset-dep').value)<0||Number($('tx-asset-dep').value)>Number($('tx-asset-cost').value))){$('tx-status').textContent='Enter a valid original asset cost and accumulated depreciation. Nothing was saved.';return}
 if(type==='transfer'&&(!$('tx-transfer-from').value||!$('tx-transfer-to').value||$('tx-transfer-from').value===$('tx-transfer-to').value)){$('tx-status').textContent='Choose two different cash or bank accounts. Nothing was saved.';return}
@@ -816,7 +863,7 @@ if(type==='loan-out'&&(!Number.isFinite(interestAmount)||interestAmount<0||inter
 var category=txCategory(type);if(!category){$('tx-status').textContent='This transaction type is not supported safely yet. Nothing was saved or changed.';return}if(['sales','purchase','tax','received','paid','tax-paid','tds-paid','gst-paid','advance','supplier-advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','refund-out','asset-sale','investment','transfer','adjustment'].indexOf(type)<0){$('tx-status').textContent='This transaction type is temporarily unavailable until its accounting treatment is mapped and tested in the ledger. No document or financial figures were saved or changed.';return}if(['sales','purchase','tax'].includes(type)&&status==='completed'){$('tx-status').textContent='An invoice, supplier bill or tax liability creates an outstanding balance; it does not mean payment was made. Record it as Pending, then enter a separate verified receipt or payment.';return}if(status==='part-paid'){$('tx-status').textContent='Partial settlements are not supported yet. Nothing was saved or changed.';return}if(status==='pending'&&['sales','purchase','tax'].indexOf(type)<0){$('tx-status').textContent='Pending status is only supported for sales invoices, supplier bills and tax liabilities. Record a payment or receipt only when it is completed and verified.';return}var categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
  if(['received','paid','tax-paid'].includes(type)&&!serverOpenItems.loaded){$('tx-status').textContent='AUREX could not verify the latest outstanding ledger balance. Refresh the ledger before recording this settlement.';return}
  // Server settlement controls require an exact source reference to prevent over-settlement.
- if(['received','paid','tax-paid','supplier-advance','advance'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
+ if(['received','paid','tax-paid','supplier-advance','advance','refund-out'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
  // Validate settlement targets and local cash BEFORE the server posts the journal.
  if(type==='received'){
   var preReceivableMatches=(serverOpenItems.receivables||[]).filter(function(x){return String(x.party||'').toLowerCase()===party.toLowerCase()&&Number(x.amt||0)+0.005>=amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});
@@ -1017,7 +1064,7 @@ function showClientDirectory(){
 }
 $('clients-open').addEventListener('click',showClientDirectory);
 function returnToAurexHome(){
- var panels=["account-users-panel","account-password-panel","reports-panel","client-directory","support-panel","settings-panel","company-panel"];
+ var panels=["account-users-panel","account-password-panel","reports-panel","client-directory","support-panel","settings-panel","company-panel","platform-companies-panel"];
  document.querySelectorAll("main>section").forEach(function(el){el.hidden=panels.indexOf(el.id)!==-1;});
  document.querySelectorAll("main>div.grid").forEach(function(el){el.hidden=false;});
  if(window.aurexCompanyDocsTimer){clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=null;}
@@ -1521,19 +1568,19 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var button=document.getElementById('demo-continue'),title=document.getElementById('demo-login-title');
   var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
   var companyWrap=document.getElementById('demo-login-company-wrap');
-  if(!gate||!form||!button)return;
+  if(!gate)return;
   var nativeFetch=window.fetch.bind(window);
   window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts).then(function(response){if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload()}return response})};
   var user=null;
   function showError(message){if(error){error.textContent=message;error.hidden=false}}
-  function applyUser(value){
-    user=value;window.aurexEmployee=value;if(typeof window.aurexLoadCompanyFinanceState==='function')window.aurexLoadCompanyFinanceState();
+  async function applyUser(value){
+    user=value;window.aurexEmployee=value;if(typeof window.aurexLoadCompanyFinanceState==='function')await window.aurexLoadCompanyFinanceState();
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
     var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var platformLink=document.getElementById('platform-companies-open');if(platformLink)platformLink.hidden=role!=='developer';var backupSettings=document.getElementById('backup-settings');if(backupSettings)backupSettings.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();if(financeAllowed&&typeof window.aurexLoadForecastSettings==='function')window.aurexLoadForecastSettings();if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);var companyNameInput=document.getElementById('cfg-company');if(companyNameInput)companyNameInput.disabled=!['admin','developer'].includes(role);if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var platformLink=document.getElementById('platform-companies-open');if(platformLink)platformLink.hidden=role!=='developer';var platformPanel=document.getElementById('platform-companies-panel');if(platformPanel)platformPanel.hidden=true;var backupSettings=document.getElementById('backup-settings');if(backupSettings)backupSettings.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();if(financeAllowed&&typeof window.aurexLoadForecastSettings==='function')window.aurexLoadForecastSettings();if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);var companyNameInput=document.getElementById('cfg-company');if(companyNameInput)companyNameInput.disabled=!['admin','developer'].includes(role);if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
@@ -1543,7 +1590,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   }
   async function enterWorkspace(value,csrfToken){
     window.aurexCsrfToken=csrfToken||null;
-    applyUser(value);
+    await applyUser(value);
     document.body.classList.remove('demo-locked');gate.hidden=true;
     if(typeof window.aurexOpenAuthorizedDepartments==='function')window.aurexOpenAuthorizedDepartments();
     else{var department=document.getElementById('department-overlay');if(department)department.classList.add('open');}
@@ -1554,9 +1601,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     gate.hidden=true;
     document.body.classList.remove('demo-locked');
     try{
-      // Always refresh the reserved demo account through the prototype login route.
-      // This reapplies the nine-department demo access instead of reusing a stale
-      // Finance-only session created before the department selector was restored.
+      // Refresh the reserved demo account on each entry so all nine departments stay available.
       var response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'demo@aurex.ai',password:'AurexDemo@2026'})});
       var result=await response.json();
       if(!response.ok)throw new Error(result.error||'Could not open the AUREX prototype.');
@@ -1572,6 +1617,18 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       document.body.appendChild(notice);
     }
   }
+  var departmentGrid=document.querySelector('.department-grid');
+  if(departmentGrid)departmentGrid.addEventListener('click',function(event){
+    var tile=event.target.closest('[data-department]');if(!tile||tile.disabled)return;
+    var department=tile.dataset.department;
+    if(department!=='finance'){
+      var footer=document.querySelector('.constellation-footer span:last-child');
+      if(footer)footer.textContent='THIS DEPARTMENT IS NOT YET ENABLED IN THE FINANCE-ONLY PROTOTYPE.';
+      return;
+    }
+    var overlay=document.getElementById('department-overlay');if(overlay)overlay.classList.remove('open');
+    document.body.dataset.activeDepartment=department;
+  });
   initialise();
 })();
 </script>
@@ -1815,7 +1872,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
      const editor=document.createElement('form');editor.className='user-access-editor';editor.style.cssText='display:grid;gap:8px;min-width:220px;padding:10px;border:1px solid var(--line);border-radius:8px';
      const roleSelect=document.createElement('select');roleSelect.innerHTML='<option value="user">Department User</option><option value="admin">Company Admin</option>';roleSelect.value=user.role||'user';
      const departmentSelect=document.createElement('select');departmentSelect.multiple=true;departmentSelect.size=5;
-     [['finance','Finance'],['sales','Sales & Revenue'],['inventory','Inventory'],['workforce','Workforce / HR'],['procurement','Procurement'],['customer_success','Customer'],['operations','Operations'],['risk','Risk & Compliance'],['strategy','Projects & Strategy']].forEach(function(item){const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=(user.departments||[]).includes(item[0]);departmentSelect.append(option)});
+     [['finance','Finance & Accounting'],['human_resources','Human Resources'],['sales','Sales & CRM'],['marketing','Marketing'],['inventory_operations','Inventory & Operations'],['procurement','Procurement'],['projects_tasks','Projects & Tasks'],['customer_support','Customer Support'],['business_intelligence','Business Intelligence']].forEach(function(item){const option=document.createElement('option');option.value=item[0];option.textContent=item[1];option.selected=(user.departments||[]).includes(item[0]);departmentSelect.append(option)});
      const save=document.createElement('button');save.type='submit';save.className='btn';save.textContent='Save access';
      const status=document.createElement('small');status.className='sub';
      editor.append(roleSelect,departmentSelect,save,status);

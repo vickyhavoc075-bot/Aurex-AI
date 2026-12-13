@@ -16,11 +16,18 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { readPreviewAccessConfig } from './preview-security.js';
 import { startDatabaseBackup } from './backup-engine.js';
+import { sanitizeFinanceWorkspaceState } from './finance-workspace-state.js';
+import { createPostgresDatabase } from './db/postgres.js';
+import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
+import { createPostgresRouter } from './routes/postgres-router.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-export const db = new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
+const isPostgresMode = Boolean(process.env.DATABASE_URL);
+export const db = isPostgresMode ? createPostgresDatabase() : new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
+const documentStorage = isPostgresMode ? createDocumentStorage() : null;
+if (!isPostgresMode) {
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -241,7 +248,22 @@ if(!appUserColumns.has('departments_json'))db.exec("ALTER TABLE app_users ADD CO
 db.exec("CREATE INDEX IF NOT EXISTS idx_app_users_company ON app_users(company_id,active)");
 ensureAutonomySchema(db);
 ensureFxSchema(db);
-const databaseBackup=startDatabaseBackup(db,{databasePath:process.env.DB_PATH,backupDirectory:process.env.BACKUP_DIR,onError:error=>console.error('AUREX database backup failed:',error?.message||error)});
+} else {
+  const migrationState = await db.query("SELECT 1 FROM public.aurex_schema_migrations WHERE version='0004_finance_workspace_state.sql' LIMIT 1");
+  if (!migrationState.rowCount) {
+    throw new Error('AUREX PostgreSQL migrations are incomplete. Run npm run db:migrate:pg before starting the server.');
+  }
+  ensureAutonomySchema(db);
+  ensureFxSchema(db);
+}
+if (!isPostgresMode) {
+  db.exec(`CREATE TABLE IF NOT EXISTS finance_workspace_state (
+    company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
+}
+const databaseBackup = isPostgresMode ? { stop() {} } : startDatabaseBackup(db,{databasePath:process.env.DB_PATH,backupDirectory:process.env.BACKUP_DIR,onError:error=>console.error('AUREX database backup failed:',error?.message||error)});
 
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
@@ -257,6 +279,9 @@ app.use((req,res,next) => {
 const {accessUsername,accessPassword,accessGateEnabled}=readPreviewAccessConfig();
 function requirePersistentTenantData(_req,res,next){
   if(!accessGateEnabled)return res.status(503).json({error:'Protected preview access credentials are not configured.'});
+  if(isPostgresMode)return next();
+  // Explicit prototype mode permits disposable SQLite data on the isolated preview service only.
+  if(process.env.AUREX_DEMO_MODE==='1')return next();
   if(!process.env.DB_PATH)return res.status(503).json({error:'Persistent database storage is not configured.'});
   next();
 }
@@ -267,11 +292,10 @@ function constantTimeTextEqual(actual, expected) {
   const b = Buffer.from(String(expected));
   return a.length === b.length && crypto.timingSafeEqual(a,b);
 }
-// HTTP Basic preview authentication removed: the prototype uses its own employee session flow.
-
-
+// HTTP Basic preview authentication removed: the prototype uses its employee session flow.
 
 app.use(helmet({
+  hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
@@ -283,7 +307,8 @@ app.use(helmet({
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
       frameAncestors: ["'none'"],
-      formAction: ["'self'"]
+      formAction: ["'self'"],
+      upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
     }
   },
   referrerPolicy: { policy: 'no-referrer' },
@@ -324,29 +349,33 @@ function clearSessionCookie(res){
 }
 function requireEmployeeSession(req,res,next){
  if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session','/auth/status','/auth/bootstrap-developer'].includes(req.path))return next();
- const token=readCookie(req,'aurex_session');
- if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
- const hash=crypto.createHash('sha256').update(token).digest('hex');
- const row=db.prepare(`SELECT s.id AS session_id,s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
- FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(hash);
- if(!row||Date.parse(row.expires_at)<=Date.now()){
-  if(row)db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
-  clearSessionCookie(res);return res.status(401).json({error:'Your session expired. Please sign in again.'});
- }
- req.user={id:row.id,email:row.email,company_id:row.company_id,role:row.role,departments:(()=>{try{return JSON.parse(row.departments_json)}catch{return []}})(),sessionId:row.session_id};
- if(!['GET','HEAD','OPTIONS'].includes(req.method)){
-  const suppliedCsrf=String(req.get('x-aurex-csrf')||'');
-  if(!constantTimeTextEqual(suppliedCsrf,row.csrf_token))return res.status(403).json({error:'The request security token is missing or expired. Refresh the page and try again.'});
-  const origin=req.get('origin');
-  if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
- }
- if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
- if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
- if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
- db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
- next();
+ const run=async()=>{
+  const token=readCookie(req,'aurex_session');
+  if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
+  const hash=crypto.createHash('sha256').update(token).digest('hex');
+  const row=await db.prepare(`SELECT s.id AS session_id,s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
+   FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=TRUE`).get(hash);
+  if(!row||Date.parse(row.expires_at)<=Date.now()){
+   if(row)await db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
+   clearSessionCookie(res);return res.status(401).json({error:'Your session expired. Please sign in again.'});
+  }
+  const departments=Array.isArray(row.departments_json)?row.departments_json:(()=>{try{return JSON.parse(row.departments_json||'[]')}catch{return []}})();
+  req.user={id:row.id,email:row.email,company_id:row.company_id,role:row.role,departments,sessionId:row.session_id};
+  if(!['GET','HEAD','OPTIONS'].includes(req.method)){
+   const suppliedCsrf=String(req.get('x-aurex-csrf')||'');
+   if(!constantTimeTextEqual(suppliedCsrf,row.csrf_token))return res.status(403).json({error:'The request security token is missing or expired. Refresh the page and try again.'});
+   const origin=req.get('origin');
+   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
+  }
+  if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+  if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+  if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
+  if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+  if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
+  await db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
+  next();
+ };
+ run().catch(next);
 }
 app.use('/api',requireEmployeeSession);
 // Never accept business-data writes against an ephemeral deployment filesystem.
@@ -356,14 +385,15 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
     return requirePersistentTenantData(req,res,next);
   });
 }
+
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
 const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
-const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
-process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop();databaseBackup.stop()});
-process.once('SIGINT',()=>{autonomyMonitor.stop();documentWorker.stop();databaseBackup.stop()});
+const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,storage:documentStorage,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
+process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop();documentStorage?.close();databaseBackup.stop();if(isPostgresMode)db.close().catch(()=>{})});
+process.once('SIGINT',()=>{autonomyMonitor.stop();documentWorker.stop();documentStorage?.close();databaseBackup.stop();if(isPostgresMode)db.close().catch(()=>{})});
 
 const supportLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
 const supportMailerReady = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
@@ -378,6 +408,7 @@ if (supportMailerReady) {
   });
 }
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'vickyhavoc075@gmail.com';
+if (isPostgresMode) app.use('/api', createPostgresRouter({db,accessGateEnabled,documentStorage,openai,supportTransport,supportEmail:SUPPORT_EMAIL}));
 
 // Employee account provisioning. Administrator access is enforced by the employee session.
 const selfRegistrationEnabled=false;
@@ -396,7 +427,7 @@ function accountManagementRequired(req,res,next) {
   if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   next();
 }
-app.get('/api/auth/status',(req,res)=>res.json({hasUsers:db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count>0}));
+app.get('/api/auth/status',(req,res)=>res.json({hasUsers:process.env.AUREX_DEMO_MODE==='1'||db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count>0}));
 app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
  try{
   const configured=String(process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET||''),provided=String(req.headers['x-aurex-platform-bootstrap']||'');
@@ -407,17 +438,18 @@ app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
   if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
   const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
-  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
+  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
   res.status(201).json({created:true});
  }catch(error){res.status(500).json({error:'Platform developer account could not be created.'})}
 });
 app.get('/api/platform/companies',(req,res)=>{
  const rows=db.prepare(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
-  (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
+  (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=TRUE) AS active_users
   FROM companies c WHERE c.id<>'demo-company' ORDER BY c.created_at DESC`).all();
  res.json({companies:rows});
 });
 app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
+ if(process.env.AUREX_DEMO_MODE==='1')return res.status(404).json({error:'Company workspace creation is disabled in prototype demo mode.'});
  try{
   const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
   if(!name)return res.status(400).json({error:'Enter the company name.'});
@@ -429,7 +461,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email}));
   });
   create();res.status(201).json({companyId,name,adminEmail:email});
@@ -437,6 +469,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
 });
 
 app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,async(req,res)=>{
+ if(process.env.AUREX_DEMO_MODE==='1')return res.status(404).json({error:'Workspace creation is disabled in prototype demo mode.'});
  try{
   if(db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count)return res.status(409).json({error:'An employee account already exists.'});
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
@@ -450,7 +483,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,id,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true}));
   });
   createCompany();
@@ -460,19 +493,20 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
 app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
  try{
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your demo email and password.'});
-  // Prototype-only shortcut: the Login button provisions/resets the reserved demo account automatically.
-  if(email==='demo@aurex.ai'&&password==='AurexDemo@2026'){
-   const companyId='aurex-demo-company',userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
-   const seedDemo=db.transaction(()=>{
-    db.prepare("INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?, 'INR')").run(companyId,'AUREX Demo');
-    const insert=db.prepare('INSERT OR IGNORE INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
-    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-    const existing=db.prepare('SELECT id FROM app_users WHERE email=?').get(email);
-    if(existing)db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=1,email_verified=1,company_id=?,role='admin',departments_json=? WHERE id=?").run(hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']),existing.id);
-    else db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
-   });
-   seedDemo();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
+  if(process.env.AUREX_DEMO_MODE==='1'){
+   const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+   const demoPassword=String(process.env.AUREX_DEMO_LOGIN_PASSWORD||'');
+   if(!demoPassword||email!==demoEmail||!constantTimeTextEqual(password,demoPassword))return res.status(401).json({error:'The demo login details are incorrect.'});
+   const {salt,hash}=await hashAccountPassword(demoPassword);
+   const departments=JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
+   let demoUser=db.prepare('SELECT id FROM app_users WHERE email=?').get(demoEmail);
+   if(!demoUser){
+    const id=crypto.randomUUID();
+    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,TRUE,'demo-company','admin',?)").run(id,demoEmail,hash,salt,departments);
+   }else{
+    db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=TRUE,email_verified=TRUE,company_id='demo-company',role='admin',departments_json=? WHERE id=?").run(hash,salt,departments,demoUser.id);
+   }
   }
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
   if(!user||user.active!==1)return res.status(401).json({error:'The email or password is incorrect.'});
@@ -487,7 +521,7 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
 });
 app.get('/api/auth/session',(req,res)=>{
  const token=readCookie(req,'aurex_session');if(!token)return res.status(401).json({authenticated:false});
- const row=db.prepare(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(crypto.createHash('sha256').update(token).digest('hex'));
+ const row=db.prepare(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=TRUE`).get(crypto.createHash('sha256').update(token).digest('hex'));
  if(!row||Date.parse(row.expires_at)<=Date.now())return res.status(401).json({authenticated:false});
  res.json({authenticated:true,user:{id:row.id,email:row.email,companyId:row.company_id,role:row.role,departments:JSON.parse(row.departments_json||'[]')},csrfToken:row.csrf_token,expiresAt:row.expires_at});
 });
@@ -508,17 +542,17 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     const password=String(req.body?.password||'');
     const role=String(req.body?.role||'user');
     const departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:['finance'];
-    const allowedDepartments=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+    const allowedDepartments=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
     if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
     if(!departments.length||departments.some(value=>!allowedDepartments.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
     if (db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
-    const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id).count;
+    const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id).count;
     if (activeCount>=3) return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
-    const createUser=db.transaction(()=>{if(db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id).count>=3)throw new Error('COMPANY_USER_LIMIT');db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));});
+    const createUser=db.transaction(()=>{if(db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id).count>=3)throw new Error('COMPANY_USER_LIMIT');db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));});
     createUser();
     res.status(201).json({id,email,active:true,emailVerified:false,role,departments,message:'Employee account created and ready to sign in. Email verification is not enabled.'});
   } catch (err) {
@@ -531,7 +565,7 @@ app.put('/api/account/users/:id/permissions',accountManagementRequired,userManag
  const id=String(req.params.id||'');
  if(id===req.user.id)return res.status(400).json({error:'You cannot change your own administrator permissions.'});
  const role=String(req.body?.role||'user'),departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:[];
- const allowed=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
+ const allowed=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
  if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
  if(!departments.length||departments.some(value=>!allowed.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
  const update=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET role=?,departments_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=?').run(role,JSON.stringify(departments),id,req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(id);db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_permissions_changed',id,JSON.stringify({role,departments,sessionsRevoked:true}));}return result;});
@@ -540,15 +574,15 @@ app.put('/api/account/users/:id/permissions',accountManagementRequired,userManag
 });
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
   if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
-  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_disabled',String(req.params.id||''),JSON.stringify({sessionsRevoked:true}));}return result;});
+  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=TRUE').run(String(req.params.id||''),req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_disabled',String(req.params.id||''),JSON.stringify({sessionsRevoked:true}));}return result;});
   const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'Employee access disabled. One company user seat is now available.'});
 });
 app.post('/api/account/users/:id/enable',accountManagementRequired,userManagementLimiter,(req,res)=>{
- const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=1').get(req.user.company_id).count;
+ const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=TRUE').get(req.user.company_id).count;
  if(activeCount>=3)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});
- const enable=db.transaction(()=>{const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=1').get(req.user.company_id).count;if(activeCount>=3)return {changes:0,limit:true};const result=db.prepare('UPDATE app_users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=0').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_enabled',String(req.params.id||''),JSON.stringify({seatLimit:3}));return result;});
+ const enable=db.transaction(()=>{const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=TRUE').get(req.user.company_id).count;if(activeCount>=3)return {changes:0,limit:true};const result=db.prepare('UPDATE app_users SET active=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=FALSE').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_enabled',String(req.params.id||''),JSON.stringify({seatLimit:3}));return result;});
  const result=enable();if(result.limit)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});if(!result.changes)return res.status(404).json({error:'Disabled employee account not found.'});
  res.json({enabled:true});
 });
@@ -967,7 +1001,7 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
       const code=String(line?.accountCode||'').trim();
       if(seenAccounts.has(code)) throw new Error('Each account can appear only once in the opening balance entry. Combine its balance into one line.');
       seenAccounts.add(code);
-      const account=db.prepare('SELECT code,account_type FROM ledger_accounts WHERE company_id=? AND code=? AND is_active=1').get(companyId,code);
+      const account=db.prepare('SELECT code,account_type FROM ledger_accounts WHERE company_id=? AND code=? AND is_active=TRUE').get(companyId,code);
       if(!account) throw new Error('Opening balance line '+(index+1)+' uses an inactive or unknown account.');
       if(['income','expense'].includes(account.account_type)) throw new Error('Opening balances must use balance-sheet accounts, not income or expense accounts.');
       const debit=line?.debit==null||line.debit===''?0:toMinorUnits(line.debit,company.base_currency);
@@ -1155,7 +1189,7 @@ app.get('/api/ledger/trial-balance', (req,res) => {
       COALESCE(SUM(l.credit_minor),0) AS credit_minor
       FROM ledger_accounts a
       LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
-      WHERE a.company_id=? AND a.is_active=1
+      WHERE a.company_id=? AND a.is_active=TRUE
       GROUP BY a.code,a.name,a.account_type,a.normal_balance
       ORDER BY a.code`).all(req.user.company_id);
     const totalDebits = rows.reduce((sum,row)=>sum+row.debit_minor,0);
@@ -1166,6 +1200,24 @@ app.get('/api/ledger/trial-balance', (req,res) => {
   } catch (err) {
     res.status(500).json({error:'Trial balance could not be loaded.'});
   }
+});
+
+app.get('/api/finance/workspace-state',(req,res)=>{
+  try{
+    const row=db.prepare('SELECT state_json,updated_at FROM finance_workspace_state WHERE company_id=?').get(req.user.company_id);
+    let state=null;
+    if(row?.state_json){try{state=JSON.parse(row.state_json)}catch{}}
+    res.json({state,updatedAt:row?.updated_at||null});
+  }catch{res.status(500).json({error:'Finance workspace state could not be loaded.'})}
+});
+app.put('/api/finance/workspace-state',(req,res)=>{
+  try{
+    const state=sanitizeFinanceWorkspaceState(req.body?.state),serialized=JSON.stringify(state);
+    if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)return res.status(413).json({error:'Finance workspace state exceeds the 2 MB limit.'});
+    db.prepare(`INSERT INTO finance_workspace_state(company_id,state_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(company_id) DO UPDATE SET state_json=excluded.state_json,updated_at=CURRENT_TIMESTAMP`).run(req.user.company_id,serialized);
+    res.json({saved:true,updatedAt:new Date().toISOString()});
+  }catch(error){res.status(400).json({error:error.message||'Finance workspace state could not be saved.'})}
 });
 
 app.get('/api/finance/reports', (req,res) => {
@@ -1326,6 +1378,7 @@ app.post('/api/budgets',(req,res)=>{
 
 function requireDurableDocumentStorage(_req,res,next){
   if(!accessGateEnabled)return res.status(503).json({error:'Server-side client documents are disabled until AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured.'});
+  if(isPostgresMode){if(!documentStorage)return res.status(503).json({error:'Neon Object Storage is not configured.'});return next();}
   if(!process.env.DB_PATH)return res.status(503).json({error:'Server-side client documents are disabled until DB_PATH points to persistent storage.'});
   next();
 }
