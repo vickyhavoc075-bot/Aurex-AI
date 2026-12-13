@@ -248,8 +248,8 @@ db.exec("CREATE INDEX IF NOT EXISTS idx_app_users_company ON app_users(company_i
 ensureAutonomySchema(db);
 ensureFxSchema(db);
 } else {
-  const migrationState = await db.query("SELECT version FROM public.aurex_schema_migrations ORDER BY version DESC LIMIT 1");
-  if (migrationState.rows[0]?.version !== '0003_legacy_flag_compatibility.sql') {
+  const migrationState = await db.query("SELECT 1 FROM public.aurex_schema_migrations WHERE version='0003_legacy_flag_compatibility.sql' LIMIT 1");
+  if (!migrationState.rowCount) {
     throw new Error('AUREX PostgreSQL migrations are incomplete. Run npm run db:migrate:pg before starting the server.');
   }
   ensureAutonomySchema(db);
