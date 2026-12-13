@@ -103,6 +103,9 @@
     });
   }
   function navigate(target){
+    const employee=window.aurexEmployee,canFinance=employee&&(employee.role==='developer'||(employee.departments||[]).includes('finance'));
+    const financeTargets=['today','finance','invoices','documents','banking','working-capital','intelligence','activity','clients','reports','settings'];
+    if(employee&&!canFinance&&financeTargets.includes(target)){return;}
     if(target==='intelligence'&&document.body.dataset.demoRole==='user')target='finance';
     if(target!=='reports'&&byId('reports-panel')&&!byId('reports-panel').hidden)byId('reports-back')?.click();
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
