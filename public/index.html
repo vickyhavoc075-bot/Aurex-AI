@@ -1270,7 +1270,7 @@ if(reportNav&&reportsPanel){
   var data=reportRows($('report-type').value),format=$('report-format').value,win=null;
   if(data.error){$('report-status').textContent=data.error;renderReportPreview();return}
   // Open the PDF window synchronously within the click gesture before any awaited FX lookup.
-  if(format==='pdf'){
+  if(format==='print'){
    win=window.open('','_blank');
    if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
    win.document.write('<!doctype html><html><body style="font:14px system-ui;padding:32px">Preparing your AUREX report…</body></html>');
