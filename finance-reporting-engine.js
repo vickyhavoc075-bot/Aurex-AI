@@ -36,6 +36,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
 
   const allAsOf=accountBalances(db,companyId,asOf);
   const period=accountBalances(db,companyId,to,from);
+  const cumulative=accountBalances(db,companyId,asOf,'0001-01-01');
   const money=minor=>Number(minor||0);
   const pnl=period.filter(a=>['income','contra_income','expense'].includes(a.account_type)).map(a=>({
     accountCode:a.code,account:a.name,type:a.account_type,debitsMinor:money(a.debit_minor),creditsMinor:money(a.credit_minor),
@@ -46,6 +47,10 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
   const expensesMinor=pnl.filter(a=>a.type==='expense').reduce((n,a)=>n+a.balanceMinor,0);
   const netRevenueMinor=revenueMinor-contraRevenueMinor;
   const netProfitMinor=netRevenueMinor-expensesMinor;
+  const cumulativeProfitMinor=cumulative.filter(a=>['income','contra_income','expense'].includes(a.account_type)).reduce((total,a)=>{
+    const balance=a.account_type==='income'?money(a.credit_minor)-money(a.debit_minor):money(a.debit_minor)-money(a.credit_minor);
+    return total+(a.account_type==='income'?balance:a.account_type==='contra_income'?-balance:-balance);
+  },0);
 
   const balanceSheet=allAsOf.filter(a=>['asset','contra_asset','liability','equity'].includes(a.account_type)).map(a=>({
     accountCode:a.code,account:a.name,type:a.account_type,balanceMinor:
@@ -82,8 +87,8 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
   return {
     companyId,currency:company.base_currency,period:{from,to,asOf},
     profitAndLoss:{revenueMinor,contraRevenueMinor,netRevenueMinor,expensesMinor,netProfitMinor,accounts:pnl},
-    balanceSheet:{asOf,assetsMinor,liabilitiesMinor,equityMinor,periodNetProfitMinor:netProfitMinor,
-      balancingDifferenceMinor:assetsMinor-liabilitiesMinor-equityMinor-netProfitMinor,accounts:balanceSheet},
+    balanceSheet:{asOf,assetsMinor,liabilitiesMinor,equityMinor,periodNetProfitMinor:netProfitMinor,cumulativeUnclosedProfitMinor:cumulativeProfitMinor,
+      balancingDifferenceMinor:assetsMinor-liabilitiesMinor-equityMinor-cumulativeProfitMinor,accounts:balanceSheet},
     cashPosition:{asOf,cashMinor,accounts:cashRows.map(a=>({accountCode:a.code,account:a.name,balanceMinor:signedBalance(a)}))},
     workingCapital:{asOf,receivablesMinor:receivables.reduce((n,r)=>n+r.outstanding_minor,0),payablesMinor:payables.reduce((n,r)=>n+r.outstanding_minor,0),
       receivables:receivables.map(r=>({party:r.party_key,reference:r.external_reference,invoiceDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor})),
