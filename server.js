@@ -1122,6 +1122,18 @@ app.get('/api/health', (_req,res) => res.json({
   product:'AUREX Finance Intelligence'
 }));
 
+app.get('/api/settings/company',(req,res)=>{
+ const row=db.prepare('SELECT id,name,base_currency,display_currency FROM companies WHERE id=?').get(req.user.company_id);
+ if(!row)return res.status(404).json({error:'Company settings were not found.'});
+ res.json({id:row.id,name:row.name,baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
+});
+app.put('/api/settings/company',(req,res)=>{
+ const name=String(req.body?.name||'').trim();
+ if(!name||name.length>140)return res.status(400).json({error:'Enter a company name between 1 and 140 characters.'});
+ const result=db.prepare('UPDATE companies SET name=? WHERE id=?').run(name,req.user.company_id);
+ if(!result.changes)return res.status(404).json({error:'Company settings were not found.'});
+ res.json({saved:true,name});
+});
 app.get('/api/settings/currency',(req,res)=>{
   const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get(req.user.company_id);
   if(!row)return res.status(404).json({error:'Company settings were not found.'});
