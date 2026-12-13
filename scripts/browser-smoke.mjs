@@ -96,9 +96,9 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     await page.locator('#select-finance').click();
     await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
 
-    const tabKeys = accessType === 'user' ? ['overview', 'invoices', 'documents'] : ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'intelligence', 'activity'];
+    const tabKeys = accessType === 'user' ? ['overview', 'invoices', 'documents'] : ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'activity'];
     if (accessType === 'user') {
-      for (const restricted of ['banking', 'working-capital', 'intelligence', 'activity']) {
+      for (const restricted of ['banking', 'working-capital', 'activity']) {
         assert.equal(await page.locator('#finance-tab-' + restricted).isVisible(), false, `${label}: restricted User tab ${restricted} is visible`);
       }
     }
@@ -163,7 +163,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     assert.equal(horizontalOverflow, false, `${label}: page has horizontal viewport overflow`);
     assert.deepEqual(pageErrors, [], `${label}: uncaught browser errors`);
 
-    process.stdout.write(`PASS ${label}: login, department entry, all 7 Finance tabs, account menu, settings, visible button hit targets, and viewport width.\n`);
+    process.stdout.write(`PASS ${label}: login, department entry, all 6 Finance tabs, account menu, settings, visible button hit targets, and viewport width.\n`);
   } finally {
     await context.close();
     await browser.close();
