@@ -1263,8 +1263,9 @@ app.get('/api/finance/dashboard-summary', (req,res) => {
   }
 });
 
+const backupLimiter=rateLimit({windowMs:60_000,limit:2,standardHeaders:true,legacyHeaders:false});
 app.get('/api/backup/status',(req,res)=>res.json(databaseBackup.getStatus()));
-app.post('/api/backup/run',async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
+app.post('/api/backup/run',backupLimiter,async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
