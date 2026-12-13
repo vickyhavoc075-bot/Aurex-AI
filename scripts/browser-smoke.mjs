@@ -12,7 +12,8 @@ const server = spawn(process.execPath, ['server.js'], {
     PORT: String(port),
     DB_PATH: '/tmp/aurex-browser-smoke.sqlite',
     AUREX_ACCESS_USERNAME: '',
-    AUREX_ACCESS_PASSWORD: ''
+    AUREX_ACCESS_PASSWORD: '',
+    AUREX_PLATFORM_BOOTSTRAP_SECRET: 'aurex-browser-test-platform-bootstrap-secret-2026'
   },
   stdio: 'ignore'
 });
@@ -26,6 +27,48 @@ async function waitForServer() {
     await delay(400);
   }
   throw new Error('AUREX test server did not start.');
+}
+
+const testAccounts = {
+  admin: { email: 'aurex-browser-admin@example.test', password: 'Aurex-Browser-Admin-Password-2026!' },
+  user: { email: 'aurex-browser-user@example.test', password: 'Aurex-Browser-User-Password-2026!' },
+  developer: { email: 'aurex-browser-developer@example.test', password: 'Aurex-Browser-Developer-Password-2026!' }
+};
+
+async function provisionTestAccounts() {
+  const bootstrap = await fetch(baseUrl + '/api/auth/bootstrap-admin', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...testAccounts.admin, companyName: 'AUREX Browser Test' })
+  });
+  assert.equal(bootstrap.status, 201, await bootstrap.clone().text());
+
+  const login = await fetch(baseUrl + '/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(testAccounts.admin)
+  });
+  assert.equal(login.status, 200, await login.clone().text());
+  const adminSession = await login.json();
+  const cookie = String(login.headers.get('set-cookie') || '').split(';')[0];
+  assert.ok(cookie.startsWith('aurex_session='));
+  const createUser = await fetch(baseUrl + '/api/account/users', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', Cookie: cookie,
+      'X-AUREX-CSRF': adminSession.csrfToken, Origin: baseUrl
+    },
+    body: JSON.stringify({ ...testAccounts.user, role: 'user', departments: ['finance'] })
+  });
+  assert.equal(createUser.status, 201, await createUser.clone().text());
+
+  const developer = await fetch(baseUrl + '/api/auth/bootstrap-developer', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-AUREX-Platform-Bootstrap': process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET
+    },
+    body: JSON.stringify(testAccounts.developer)
+  });
+  assert.equal(developer.status, 201, await developer.clone().text());
 }
 
 async function auditVisibleButtonHitTargets(page, label) {
@@ -69,7 +112,10 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.locator('#demo-login-form').waitFor({ state: 'visible' });
-    await page.locator('#demo-access-type').selectOption(accessType);
+    const account = testAccounts[accessType];
+    assert.ok(account, `Missing browser test credentials for ${accessType}`);
+    await page.locator('#demo-login-email').fill(account.email);
+    await page.locator('#demo-login-password').fill(account.password);
     if (contextOptions.isMobile) {
       // Fire the actual Login button click handlers (department entry + form submit).
       // This bypasses only the known Playwright coordinate issue on the fixed desktop viewport;
@@ -228,6 +274,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
 
 try {
   await waitForServer();
+  await provisionTestAccounts();
   await runDevice({
     label: 'Laptop / desktop Chromium',
     engine: chromium,
