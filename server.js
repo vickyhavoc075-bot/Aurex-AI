@@ -276,9 +276,11 @@ app.use((req,res,next) => {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Pragma','no-cache');
   res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
-  if (['POST','PUT','PATCH','DELETE'].includes(req.method) && req.headers.origin) {
+  if (accessGateEnabled && ['POST','PUT','PATCH','DELETE'].includes(req.method)) {
     const expectedOrigin = `${req.protocol}://${req.get('host')}`;
-    if (req.headers.origin !== expectedOrigin) return res.status(403).json({error:'Cross-origin request blocked.'});
+    if (!req.headers.origin || req.headers.origin !== expectedOrigin || req.get('sec-fetch-site') === 'cross-site') {
+      return res.status(403).json({error:'Cross-origin or origin-less state-changing request blocked.'});
+    }
   }
   next();
 });
