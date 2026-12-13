@@ -1568,7 +1568,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var button=document.getElementById('demo-continue'),title=document.getElementById('demo-login-title');
   var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
   var companyWrap=document.getElementById('demo-login-company-wrap');
-  if(!gate||!form||!button)return;
+  if(!gate)return;
   var nativeFetch=window.fetch.bind(window);
   window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts).then(function(response){if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload()}return response})};
   var user=null;
@@ -1601,9 +1601,15 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     gate.hidden=true;
     document.body.classList.remove('demo-locked');
     try{
-      // Always refresh the reserved demo account through the prototype login route.
-      // This reapplies the nine-department demo access instead of reusing a stale
-      // Finance-only session created before the department selector was restored.
+      // Reuse authenticated employee sessions, but refresh the reserved demo account
+      // so its nine-department access is restored on every prototype entry.
+      var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
+      if(sessionResponse.ok){
+        var session=await sessionResponse.json();
+        if(session.authenticated&&String(session.user?.email||'').toLowerCase()!=='demo@aurex.ai'){
+          await enterWorkspace(session.user,session.csrfToken);return;
+        }
+      }
       var response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'demo@aurex.ai',password:'AurexDemo@2026'})});
       var result=await response.json();
       if(!response.ok)throw new Error(result.error||'Could not open the AUREX prototype.');
