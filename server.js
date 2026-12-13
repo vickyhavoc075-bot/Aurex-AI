@@ -418,7 +418,7 @@ app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
 app.get('/api/platform/companies',(req,res)=>{
  const rows=db.prepare(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
   (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
-  FROM companies c ORDER BY c.created_at DESC`).all();
+  FROM companies c WHERE c.id<>'demo-company' ORDER BY c.created_at DESC`).all();
  res.json({companies:rows});
 });
 app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
@@ -504,11 +504,11 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
     if (db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
     const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id).count;
-    if (activeCount>=3) return res.status(409).json({error:'The Finance workspace already has 3 active users. Disable an existing user before adding another.'});
+    if (activeCount>=3) return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
     db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
-    res.status(201).json({id,email,active:true,emailVerified:true,role,departments,message:'Employee account created and ready to sign in.'});
+    res.status(201).json({id,email,active:true,emailVerified:false,role,departments,message:'Employee account created and ready to sign in. Email verification is not enabled.'});
   } catch (err) {
     if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'An account with that email already exists.'});
     res.status(500).json({error:'The user account could not be created.'});
@@ -519,7 +519,7 @@ app.post('/api/account/users/:id/disable', accountManagementRequired, userManage
   const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
   const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
-  res.json({disabled:true,message:'User access disabled. One Finance user seat is now available.'});
+  res.json({disabled:true,message:'Employee access disabled. One company user seat is now available.'});
 });
 app.post('/api/account/change-password', userManagementLimiter, async (req,res) => {
   try {
