@@ -97,7 +97,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const already=await client.query("SELECT 1 FROM app_users WHERE role='developer' LIMIT 1");
         if(already.rowCount)throw new Error('DEVELOPER_EXISTS');
         await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
-        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,'aurex-platform','developer','[]'::jsonb)",
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,FALSE,'aurex-platform','developer','[]'::jsonb)",
           [crypto.randomUUID(),email,hash,salt]);
       });
       res.status(201).json({created:true});
@@ -124,7 +124,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5)',
             [companyId,account.code,account.name,account.type,account.normalBalance]);
         }
-        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'admin',$6::jsonb)",
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,FALSE,$5,'admin',$6::jsonb)",
           [userId,email,hash,salt,companyId,JSON.stringify(['finance'])]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,userId,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true})]);
@@ -150,10 +150,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           }
           const existing=await client.query('SELECT id FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[demoEmail]);
           if(existing.rowCount){
-            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=1,email_verified=1,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\"]'::jsonb WHERE id=$3",
+            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=TRUE,email_verified=TRUE,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\"]'::jsonb WHERE id=$3",
               [hash,salt,existing.rows[0].id]);
           }else{
-            await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,1,'aurex-demo-company','admin','[\"finance\"]'::jsonb)",
+            await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,TRUE,'aurex-demo-company','admin','[\"finance\"]'::jsonb)",
               [crypto.randomUUID(),demoEmail,hash,salt]);
           }
         });
@@ -179,7 +179,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const token=readCookie(req,'aurex_session');
     if(!token)return res.status(401).json({authenticated:false});
     const result=await db.query(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
-      FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND u.active=1`,
+      FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND u.active=TRUE`,
       [crypto.createHash('sha256').update(token).digest('hex')]);
     const row=result.rows[0];
     if(!row||Date.parse(row.expires_at)<=Date.now())return res.status(401).json({authenticated:false});
@@ -195,7 +195,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.get('/platform/companies',userLimiter,async(_req,res)=>{
     const rows=(await db.query(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
-      (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
+      (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=TRUE) AS active_users
       FROM companies c WHERE c.id NOT IN ('aurex-platform','demo-company') ORDER BY c.created_at DESC`)).rows;
     res.json({companies:rows.map(row=>({...row,active_users:Number(row.active_users||0)}))});
   });
@@ -215,7 +215,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,name,'INR']);
         for(const account of DEFAULT_CHART_OF_ACCOUNTS)await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5)',
           [companyId,account.code,account.name,account.type,account.normalBalance]);
-        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'admin',$6::jsonb)",
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,FALSE,$5,'admin',$6::jsonb)",
           [userId,email,hash,salt,companyId,JSON.stringify(['finance'])]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email})]);
@@ -251,9 +251,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
       await db.transaction(async client=>{
         await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
-        const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE active=1 AND company_id=$1',[req.user.company_id]);
+        const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE active=TRUE AND company_id=$1',[req.user.company_id]);
         if(Number(count.rows[0]?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
-        await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
+        await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,FALSE,$5,$6,$7::jsonb)',
           [id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments)]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments})]);
@@ -290,7 +290,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
     const id=String(req.params.id||'');
     const changed=await db.transaction(async client=>{
-      const result=await client.query('UPDATE app_users SET active=0,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=1',[id,req.user.company_id]);
+      const result=await client.query('UPDATE app_users SET active=FALSE,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=TRUE',[id,req.user.company_id]);
       if(result.rowCount){
         await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
@@ -306,9 +306,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const id=String(req.params.id||'');
     const result=await db.transaction(async client=>{
       await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
-      const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE company_id=$1 AND active=1',[req.user.company_id]);
+      const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE company_id=$1 AND active=TRUE',[req.user.company_id]);
       if(Number(count.rows[0]?.count||0)>=3)return {changes:0,limit:true};
-      const updated=await client.query('UPDATE app_users SET active=1,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=0',[id,req.user.company_id]);
+      const updated=await client.query('UPDATE app_users SET active=TRUE,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=FALSE',[id,req.user.company_id]);
       if(updated.rowCount)await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
         [req.user.company_id,req.user.id,'employee_enabled',id,JSON.stringify({seatLimit:3})]);
       return {changes:updated.rowCount,limit:false};
@@ -704,7 +704,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const rows=(await db.query(`SELECT a.code,a.name,a.account_type,a.normal_balance,
         COALESCE(SUM(l.debit_minor),0) AS debit_minor,COALESCE(SUM(l.credit_minor),0) AS credit_minor
         FROM ledger_accounts a LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
-        WHERE a.company_id=$1 AND a.is_active=1
+        WHERE a.company_id=$1 AND a.is_active=TRUE
         GROUP BY a.code,a.name,a.account_type,a.normal_balance ORDER BY a.code`,[req.user.company_id])).rows;
       const accounts=rows.map(row=>({...row,debit_minor:Number(row.debit_minor||0),credit_minor:Number(row.credit_minor||0),
         net_minor:Number(row.debit_minor||0)-Number(row.credit_minor||0)}));
