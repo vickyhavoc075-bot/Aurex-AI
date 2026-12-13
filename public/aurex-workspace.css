@@ -1214,3 +1214,21 @@ main,
     white-space:nowrap!important;
   }
 }
+
+/* iOS Safari: prevent focus zoom on small form text and use the visible viewport. */
+@supports (-webkit-touch-callout:none){
+  @media(max-width:760px){
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea{
+      font-size:16px!important;
+    }
+    #demo-login{min-height:100dvh}
+    .department-dialog,.command-dialog{
+      max-height:min(88dvh,850px);
+    }
+    .account-dropdown{
+      max-height:min(70dvh,520px);
+    }
+  }
+}
