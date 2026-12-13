@@ -23,6 +23,7 @@ test('production HTTPS redirect runs before the HTTP Basic authentication challe
   const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
   const trust=source.indexOf("app.set('trust proxy', 1)");
   const redirect=source.indexOf("if (process.env.NODE_ENV === 'production' && !req.secure)");
+  const authLimiter=source.indexOf('const previewAuthLimiter = rateLimit');
   const basicAuth=source.indexOf("if (!accessGateEnabled) return next();");
-  assert.ok(trust>=0&&redirect>trust&&basicAuth>redirect,'TLS redirect must precede the Basic Auth challenge');
+  assert.ok(trust>=0&&redirect>trust&&authLimiter>redirect&&basicAuth>authLimiter,'TLS redirect and failed-login limiter must precede the Basic Auth challenge');
 });
