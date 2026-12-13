@@ -1862,6 +1862,42 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 </script>
 <script>
 (function(){
+ const button=document.getElementById('platform-companies-open'),panel=document.getElementById('platform-companies-panel'),form=document.getElementById('platform-company-form');
+ if(!button||!panel||!form)return;
+ async function loadCompanies(){
+  const host=document.getElementById('platform-company-list');host.textContent='Loading company workspaces…';
+  try{
+   const response=await fetch('/api/platform/companies',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Company list unavailable.');
+   host.replaceChildren();
+   if(!data.companies.length){host.textContent='No company workspaces found.';return}
+   data.companies.forEach(function(company){
+    const row=document.createElement('div');row.className='company-activity-row';
+    const info=document.createElement('span');info.textContent=company.name+' · '+company.base_currency+' · '+company.active_users+' active employee(s)';
+    const id=document.createElement('small');id.className='sub';id.textContent='Company ID: '+company.id;
+    row.append(info,id);host.append(row);
+   });
+  }catch(error){host.textContent=error.message}
+ }
+ button.addEventListener('click',function(){
+  document.querySelectorAll('main>section').forEach(function(section){section.hidden=section!==panel});
+  document.querySelectorAll('main>div.grid').forEach(function(grid){grid.hidden=true});
+  panel.hidden=false;panel.scrollIntoView({behavior:'auto',block:'start'});loadCompanies();
+ });
+ document.getElementById('platform-companies-back').addEventListener('click',function(){window.returnToAurexHome?.();panel.hidden=true});
+ form.addEventListener('submit',async function(event){
+  event.preventDefault();const submit=document.getElementById('platform-company-submit'),status=document.getElementById('platform-company-status');
+  submit.disabled=true;status.textContent='Creating isolated company workspace…';
+  try{
+   const response=await fetch('/api/platform/companies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('platform-company-name').value.trim(),adminEmail:document.getElementById('platform-admin-email').value.trim(),adminPassword:document.getElementById('platform-admin-password').value})});
+   const data=await response.json();if(!response.ok)throw new Error(data.error||'Company workspace could not be created.');
+   status.textContent='Created '+data.name+'. The administrator can now sign in.';form.reset();await loadCompanies();
+  }catch(error){status.textContent=error.message}
+  finally{submit.disabled=false}
+ });
+})();
+</script>
+<script>
+(function(){
  const status=document.getElementById('autonomy-status'),issues=document.getElementById('autonomy-insights');
  async function refreshAutonomy(){try{
   const [s,i]=await Promise.all([fetch('/api/autonomy/status').then(r=>r.json()),fetch('/api/autonomy/insights').then(r=>r.json())]);
