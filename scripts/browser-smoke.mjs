@@ -5,6 +5,7 @@ import { chromium, webkit, devices } from 'playwright';
 
 const port = 4173;
 const baseUrl = `http://127.0.0.1:${port}`;
+const serverLogs=[];
 const server = spawn(process.execPath, ['server.js'], {
   env: {
     ...process.env,
@@ -15,8 +16,10 @@ const server = spawn(process.execPath, ['server.js'], {
     AUREX_ACCESS_PASSWORD: '',
     AUREX_PLATFORM_BOOTSTRAP_SECRET: 'aurex-browser-test-platform-bootstrap-secret-2026'
   },
-  stdio: 'ignore'
+  stdio: ['ignore','pipe','pipe']
 });
+server.stdout.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
+server.stderr.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
 
 async function waitForServer() {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -107,6 +110,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   const pageErrors = [];
+  const failedRequests=[];
+  page.on('requestfailed',request=>failedRequests.push({url:request.url(),failure:request.failure()?.errorText||''}));
   page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
   try {
@@ -128,7 +133,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.waitForFunction(() => !document.body.classList.contains('demo-locked'), null, { timeout: 15000 });
     } catch {
       const diagnostic = await page.evaluate(() => ({loginError:document.getElementById('demo-login-error')?.textContent||'',bodyClass:document.body.className,pageErrors:window.__aurexAuditErrors||[]}));
-      throw new Error(`${label}: Login did not complete: ${JSON.stringify(diagnostic)}`);
+      throw new Error(`${label}: Login did not complete: ${JSON.stringify({ ...diagnostic, failedRequests, serverLogs:serverLogs.slice(-20) })}`);
     }
     await page.waitForSelector('#department-overlay.open', { timeout: 10000 });
     const loginTransition = await page.evaluate(() => ({
