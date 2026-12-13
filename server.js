@@ -25,6 +25,7 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const isPostgresMode = Boolean(process.env.DATABASE_URL);
 export const db = isPostgresMode ? createPostgresDatabase() : new Database(process.env.DB_PATH || path.join(__dirname, 'aurex.sqlite'));
+const documentStorage = isPostgresMode ? createDocumentStorage() : null;
 if (!isPostgresMode) {
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
@@ -390,13 +391,12 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
     return requirePersistentTenantData(req,res,next);
   });
 }
-if (isPostgresMode) app.use('/api', createPostgresRouter({db,accessGateEnabled}));
+if (isPostgresMode) app.use('/api', createPostgresRouter({db,accessGateEnabled,documentStorage}));
 
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
-const documentStorage = isPostgresMode ? createDocumentStorage() : null;
 const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
 const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,storage:documentStorage,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
 process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop();documentStorage?.close();databaseBackup.stop();if(isPostgresMode)db.close().catch(()=>{})});
