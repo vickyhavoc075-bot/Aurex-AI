@@ -134,7 +134,7 @@
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
     `;
     document.head.append(style);
-    const tabs=[['overview','Overview'],['invoices','Invoicing'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
+    const tabs=[['overview','Overview'],['invoices','Invoicing'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['activity','Activity']];
     const nav=document.createElement('nav');nav.id='finance-workspace-tabs';nav.setAttribute('aria-label','Finance workspace sections');nav.setAttribute('role','tablist');
     const panels=document.createElement('div');panels.id='finance-workspace-panels';const root=document.createElement('section');root.id='finance-workspace-container';root.className='finance-workspace-container';const panelMap={};
     tabs.forEach(([key,label],index)=>{
@@ -142,6 +142,9 @@
       button.setAttribute('role','tab');button.setAttribute('aria-controls','finance-panel-'+key);button.setAttribute('aria-selected',String(index===0));button.tabIndex=index===0?0:-1;button.textContent=label;button.addEventListener('click',()=>selectTab(key,{keepScroll:true}));nav.append(button);
       const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
     });
+    // Keep the existing AI/intelligence destination available to internal shortcuts,
+    // without exposing it as a seventh Finance navigation tab.
+    const intelligencePanel=document.createElement('section');intelligencePanel.className='finance-view-panel';intelligencePanel.id='finance-panel-intelligence';intelligencePanel.dataset.financePanel='intelligence';intelligencePanel.setAttribute('role','tabpanel');intelligencePanel.setAttribute('aria-label','AUREX Intelligence');intelligencePanel.hidden=true;panels.append(intelligencePanel);panelMap.intelligence=intelligencePanel;
     root.append(nav,panels);header.insertAdjacentElement('afterend',root);
     function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;copy.append(h);if(description){const p=document.createElement('p');p.textContent=description;copy.append(p)}el.append(copy);return el;}
     const overview=panelMap.overview;overview.append(intro('Financial health at a glance',''));
@@ -436,7 +439,7 @@
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
     function selectTab(key,options){
       if(!panelMap[key])return;
-      tabs.forEach(([tabKey])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;panelMap[tabKey].hidden=!active;});
+      Object.entries(panelMap).forEach(([tabKey,panel])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);if(button){button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;}panel.hidden=!active;});
       if(key==='invoices'||key==='banking')setEntryMode(key==='invoices'?'invoices':'transactions');
       if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
