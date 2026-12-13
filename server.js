@@ -285,6 +285,13 @@ app.use((req,res,next) => {
 
 app.use('/api', rateLimit({windowMs:60_000,limit:120,standardHeaders:true,legacyHeaders:false}));
 app.use(express.json({limit:'22mb',strict:true}));
+// Never accept business-data writes against an ephemeral deployment filesystem.
+if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
+  app.use('/api', (req,res,next) => {
+    if (req.path === '/health') return next();
+    return requirePersistentTenantData(req,res,next);
+  });
+}
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
