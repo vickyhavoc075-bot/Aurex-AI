@@ -967,7 +967,7 @@ app.get('/api/ledger/trial-balance', (_req,res) => {
   }
 });
 
-app.get('/api/finance/reports', requirePersistentTenantData, (req,res) => {
+app.get('/api/finance/reports', (req,res) => {
   try {
     const report=buildLedgerFinancialReport(db,'demo-company',{
       from:req.query.from?String(req.query.from):undefined,
@@ -980,7 +980,7 @@ app.get('/api/finance/reports', requirePersistentTenantData, (req,res) => {
   }
 });
 
-app.get('/api/finance/dashboard-summary', requirePersistentTenantData, (req,res) => {
+app.get('/api/finance/dashboard-summary', (req,res) => {
   try {
     const asOf=req.query.asOf?String(req.query.asOf):new Date().toISOString().slice(0,10);
     const report=buildLedgerFinancialReport(db,'demo-company',{from:asOf,to:asOf,asOf});
