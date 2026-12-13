@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_app_sessions_user ON app_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_app_sessions_expiry ON app_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS company_clients (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, profile_json TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(company_id,name), FOREIGN KEY(company_id) REFERENCES companies(id)
+);
+CREATE INDEX IF NOT EXISTS idx_company_clients_name ON company_clients(company_id,name);
 CREATE TABLE IF NOT EXISTS support_tickets (
   id TEXT PRIMARY KEY,
   category TEXT NOT NULL,
@@ -333,7 +339,7 @@ function requireEmployeeSession(req,res,next){
   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
  }
  if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai|documents)\//.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+ if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai|documents|clients)\//.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
  db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
  next();
 }
@@ -1159,6 +1165,30 @@ function requireDurableDocumentStorage(_req,res,next){
   if(!process.env.DB_PATH)return res.status(503).json({error:'Server-side client documents are disabled until DB_PATH points to persistent storage.'});
   next();
 }
+app.get('/api/clients',(req,res)=>{
+ try{
+  const rows=db.prepare('SELECT id,name,profile_json,created_at,updated_at FROM company_clients WHERE company_id=? ORDER BY name COLLATE NOCASE').all(req.user.company_id);
+  res.json({clients:rows.map(row=>{let profile={};try{profile=JSON.parse(row.profile_json)}catch{}return {...profile,id:row.id,name:row.name,createdAt:row.created_at,updatedAt:row.updated_at}})});
+ }catch(error){res.status(500).json({error:'Company client records could not be loaded.'})}
+});
+app.post('/api/clients/sync',(req,res)=>{
+ try{
+  const profiles=Array.isArray(req.body?.profiles)?req.body.profiles:[];
+  if(profiles.length>1000)return res.status(413).json({error:'A maximum of 1,000 client profiles can be synchronized at once.'});
+  const save=db.transaction(()=>{
+   const upsert=db.prepare(`INSERT INTO company_clients(id,company_id,name,profile_json) VALUES(?,?,?,?)
+    ON CONFLICT(company_id,name) DO UPDATE SET profile_json=excluded.profile_json,updated_at=CURRENT_TIMESTAMP`);
+   for(const raw of profiles){
+    const profile=raw&&typeof raw==='object'?raw:{},name=String(profile.name||'').trim().slice(0,120);
+    if(!name)continue;
+    const safe={name,type:String(profile.type||'Client / Supplier').slice(0,80),contact:String(profile.contact||'').slice(0,120),email:String(profile.email||'').slice(0,180),phone:String(profile.phone||'').slice(0,50),website:String(profile.website||'').slice(0,180),industry:String(profile.industry||'').slice(0,120),taxId:String(profile.taxId||'').slice(0,100),address:String(profile.address||'').slice(0,1000),notes:String(profile.notes||'').slice(0,10000),tasks:String(profile.tasks||'').slice(0,5000),activity:Array.isArray(profile.activity)?profile.activity.slice(-200):[]};
+    const json=JSON.stringify(safe);if(json.length>25000)throw new Error('A client profile is too large to save.');
+    upsert.run(crypto.randomUUID(),req.user.company_id,name,json);
+   }
+  });
+  save();res.json({saved:profiles.length});
+ }catch(error){res.status(400).json({error:error.message||'Client records could not be saved.'})}
+});
 const documentUploadLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 app.get('/api/company-documents',requireDurableDocumentStorage,(req,res)=>{
   const clientName=String(req.query.clientName||'').trim().slice(0,120);
