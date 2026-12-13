@@ -1247,7 +1247,7 @@ app.get('/api/finance/dashboard-summary', (req,res) => {
 });
 
 app.get('/api/backup/status',(req,res)=>res.json(databaseBackup.getStatus()));
-app.post('/api/backup/run',async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({started:true,status})});
+app.post('/api/backup/run',async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
