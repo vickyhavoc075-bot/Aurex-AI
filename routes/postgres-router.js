@@ -1,6 +1,9 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
+import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
+import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
+import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
+import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance']);
@@ -263,6 +266,212 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
       });
       clearSessionCookie(res);res.json({updated:true,message:'Password updated. Sign in again with the new password.'});
     } catch { res.status(500).json({error:'The password could not be updated.'}); }
+  });
+
+
+  router.get('/finance/reports',async(req,res)=>{
+    try {
+      const report=await buildLedgerFinancialReport(db,req.user.company_id,{
+        from:req.query.from?String(req.query.from):undefined,
+        to:req.query.to?String(req.query.to):undefined,
+        asOf:req.query.asOf?String(req.query.asOf):undefined
+      });
+      res.json({source:'server-posted-ledger',report});
+    } catch(error) { res.status(400).json({error:error.message||'Finance reports could not be generated.'}); }
+  });
+
+  router.get('/finance/dashboard-summary',async(req,res)=>{
+    try {
+      const asOf=req.query.asOf?String(req.query.asOf):new Date().toISOString().slice(0,10);
+      const report=await buildLedgerFinancialReport(db,req.user.company_id,{from:asOf,to:asOf,asOf});
+      res.json({source:'server-posted-ledger',currency:report.currency,asOf:report.period.asOf,
+        cashBalanceMinor:report.cashPosition.cashMinor,receivablesMinor:report.workingCapital.receivablesMinor,
+        payablesMinor:report.workingCapital.payablesMinor,netProfitMinor:report.profitAndLoss.netProfitMinor,
+        balanceSheetDifferenceMinor:report.balanceSheet.balancingDifferenceMinor});
+    } catch(error) { res.status(400).json({error:error.message||'Finance dashboard summary could not be generated.'}); }
+  });
+
+  router.get('/ledger/trial-balance',async(req,res)=>{
+    try {
+      const rows=(await db.query(`SELECT a.code,a.name,a.account_type,a.normal_balance,
+        COALESCE(SUM(l.debit_minor),0) AS debit_minor,COALESCE(SUM(l.credit_minor),0) AS credit_minor
+        FROM ledger_accounts a LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
+        WHERE a.company_id=$1 AND a.is_active=1
+        GROUP BY a.code,a.name,a.account_type,a.normal_balance ORDER BY a.code`,[req.user.company_id])).rows;
+      const accounts=rows.map(row=>({...row,debit_minor:Number(row.debit_minor||0),credit_minor:Number(row.credit_minor||0),
+        net_minor:Number(row.debit_minor||0)-Number(row.credit_minor||0)}));
+      const totalDebits=accounts.reduce((sum,row)=>sum+row.debit_minor,0),totalCredits=accounts.reduce((sum,row)=>sum+row.credit_minor,0);
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      res.json({currency:company?.base_currency||'INR',balanced:totalDebits===totalCredits,totalDebits,totalCredits,accounts});
+    } catch { res.status(500).json({error:'Trial balance could not be loaded.'}); }
+  });
+
+  router.get('/budgets',async(req,res)=>{
+    const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+    res.json({currency:company?.base_currency||'INR',targets:await listBudgetTargets(db,req.user.company_id)});
+  });
+  router.post('/budgets',async(req,res)=>{
+    try { const target=await saveBudgetTarget(db,req.body||{},req.user.company_id);res.status(201).json({target}); }
+    catch(error) { res.status(400).json({error:error.message||'Budget target could not be saved.'}); }
+  });
+  router.get('/autonomy/insights',async(req,res)=>{
+    res.json({insights:await listAutonomyInsights(db,req.user.company_id)});
+  });
+
+  router.get('/fx/rate',async(req,res)=>{
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
+      const quote=validateCurrencyCode(req.query.to||company.base_currency);
+      const rate=await fetchFxRate(db,company.base_currency,quote,{date:req.query.date?String(req.query.date):null});
+      res.json({...rate,accountingBaseCurrency:company.base_currency});
+    } catch(error) {
+      res.status(503).json({rateAvailable:false,error:'A reliable exchange rate is unavailable. Amounts must remain in the accounting base currency.',detail:String(error?.message||error).slice(0,180)});
+    }
+  });
+
+  router.get('/settings/company',async(req,res)=>{
+    const row=(await db.query('SELECT id,name,base_currency,display_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+    if(!row)return res.status(404).json({error:'Company settings were not found.'});
+    res.json({id:row.id,name:row.name,baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
+  });
+  router.put('/settings/company',requireAdmin,async(req,res)=>{
+    const name=String(req.body?.name||'').trim();
+    if(!name||name.length>140)return res.status(400).json({error:'Enter a company name between 1 and 140 characters.'});
+    const result=await db.query('UPDATE companies SET name=$1 WHERE id=$2',[name,req.user.company_id]);
+    if(!result.rowCount)return res.status(404).json({error:'Company settings were not found.'});
+    res.json({saved:true,name});
+  });
+  router.get('/settings/currency',async(req,res)=>{
+    const row=(await db.query('SELECT base_currency,display_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+    if(!row)return res.status(404).json({error:'Company settings were not found.'});
+    res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
+  });
+  router.put('/settings/currency',async(req,res)=>{
+    try {
+      const displayCurrency=validateCurrencyCode(req.body?.displayCurrency);
+      const updated=await db.query('UPDATE companies SET display_currency=$1 WHERE id=$2',[displayCurrency,req.user.company_id]);
+      if(!updated.rowCount)return res.status(404).json({error:'Company settings were not found.'});
+      const row=(await db.query('SELECT base_currency,display_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency});
+    } catch(error) { res.status(400).json({error:error.message||'Display currency could not be saved.'}); }
+  });
+
+  function requirePrivateDocumentStorage(_req,res,next) {
+    if(!accessGateEnabled)return res.status(503).json({error:'Server-side client documents are disabled until AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured.'});
+    if(!documentStorage)return res.status(503).json({error:'Neon Object Storage is not configured.'});
+    next();
+  }
+  const documentUploadLimiter=(req,res,next)=>next();
+  const supportedDocumentTypes=new Set(['application/pdf','image/jpeg','image/png','image/webp',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv']);
+  router.get('/company-documents',requirePrivateDocumentStorage,async(req,res)=>{
+    const clientName=String(req.query.clientName||'').trim().slice(0,120);
+    if(!clientName)return res.status(400).json({error:'A client name is required.'});
+    const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
+      extraction_json,extraction_error,created_at,updated_at FROM company_documents
+      WHERE company_id=$1 AND client_name=$2 ORDER BY created_at DESC`,[req.user.company_id,clientName])).rows;
+    res.json({documents:rows.map(row=>({...row,extracted:row.extraction_json||null,extraction_json:undefined}))});
+  });
+  router.post('/company-documents',documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
+    let uploadedKey=null;
+    try {
+      const clientName=String(req.body?.clientName||'').trim().slice(0,120);
+      const category=String(req.body?.category||'other').trim().slice(0,60);
+      const fileName=String(req.body?.fileName||'').trim().slice(0,180);
+      const mimeType=String(req.body?.mimeType||'application/octet-stream').toLowerCase().slice(0,120);
+      const encoded=req.body?.dataBase64;
+      if(!clientName||!fileName)return res.status(400).json({error:'Client and file names are required.'});
+      if(typeof encoded!=='string'||!encoded||encoded.length>21*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Invalid file data or file larger than 15 MB.'});
+      const bytes=Buffer.from(encoded,'base64');
+      if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'File must be 15 MB or smaller.'});
+      const signatures={
+        'application/pdf':bytes.subarray(0,5).toString('ascii')==='%PDF-',
+        'image/jpeg':bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff,
+        'image/png':bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+        'image/webp':bytes.length>=12&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP'
+      };
+      if(supportedDocumentTypes.has(mimeType)&&signatures[mimeType]===false)return res.status(415).json({error:'The file content does not match its declared format.'});
+      if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
+      if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
+      const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+      const existing=(await db.query('SELECT id,extraction_status FROM company_documents WHERE company_id=$1 AND client_name=$2 AND sha256=$3',[req.user.company_id,clientName,hash])).rows[0];
+      if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
+      const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';
+      const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
+      uploadedKey=stored.key;
+      await db.query(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,
+        storage_provider,storage_bucket,storage_key,extraction_status)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,stored.provider,stored.bucket,stored.key,status]);
+      res.status(201).json({documentId:id,extractionStatus:status,stored:true});
+    } catch(error) {
+      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
+      if(error?.code==='23505')return res.status(409).json({error:'This document was uploaded by another request. Refresh the document list.'});
+      console.error('AUREX company document upload failed:',error?.message||error);
+      res.status(500).json({error:'The document could not be stored.'});
+    }
+  });
+  router.get('/company-documents/:id/download',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const row=(await db.query('SELECT file_name,mime_type,storage_key FROM company_documents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(404).json({error:'Document not found.'});
+      const bytes=await documentStorage.download(row.storage_key);
+      res.setHeader('Content-Type',row.mime_type||'application/octet-stream');
+      res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\r\n]/g,'_')+'"');
+      res.send(bytes);
+    } catch { res.status(500).json({error:'The document could not be downloaded.'}); }
+  });
+  router.delete('/company-documents/:id',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const result=await db.query('DELETE FROM company_documents WHERE id=$1 AND company_id=$2 RETURNING storage_key',[req.params.id,req.user.company_id]);
+      if(!result.rowCount)return res.status(404).json({error:'Document not found.'});
+      try{await documentStorage.remove(result.rows[0].storage_key)}catch(error){console.error('AUREX document object cleanup failed:',error?.message||error)}
+      res.json({deleted:true});
+    } catch(error) {
+      if(error?.code==='23503')return res.status(409).json({error:'This document is linked to a bank statement import and cannot be deleted.'});
+      res.status(500).json({error:'The document could not be deleted.'});
+    }
+  });
+  router.post('/company-documents/:id/retry',requirePrivateDocumentStorage,async(req,res)=>{
+    const result=await db.query("UPDATE company_documents SET extraction_status='queued',extraction_error=NULL,updated_at=now() WHERE id=$1 AND company_id=$2 AND extraction_status='failed'",[req.params.id,req.user.company_id]);
+    if(!result.rowCount)return res.status(409).json({error:'Only failed document-reading jobs can be retried. Unsupported file formats cannot be retried yet.'});
+    res.json({queued:true});
+  });
+  router.post('/company-documents/:id/mark-reviewed',requirePrivateDocumentStorage,async(req,res)=>{
+    const result=await db.query("UPDATE company_documents SET extraction_status='reviewed',updated_at=now() WHERE id=$1 AND company_id=$2 AND extraction_status IN ('ready_for_review','needs_review')",[req.params.id,req.user.company_id]);
+    if(!result.rowCount)return res.status(409).json({error:'Only completed document extractions can be marked reviewed.'});
+    res.json({reviewed:true});
+  });
+
+  router.get('/clients',async(req,res)=>{
+    const rows=(await db.query('SELECT id,name,profile_json,created_at,updated_at FROM company_clients WHERE company_id=$1 ORDER BY lower(name)',[req.user.company_id])).rows;
+    res.json({clients:rows.map(row=>({...((row.profile_json&&typeof row.profile_json==='object')?row.profile_json:{}),id:row.id,name:row.name,createdAt:row.created_at,updatedAt:row.updated_at}))});
+  });
+  router.post('/clients/sync',async(req,res)=>{
+    try {
+      const profiles=Array.isArray(req.body?.profiles)?req.body.profiles:[];
+      if(profiles.length>1000)return res.status(413).json({error:'A maximum of 1,000 client profiles can be synchronized at once.'});
+      await db.transaction(async client=>{
+        for(const raw of profiles) {
+          const profile=raw&&typeof raw==='object'?raw:{},name=String(profile.name||'').trim().slice(0,120);
+          if(!name)continue;
+          const safe={name,type:String(profile.type||'Client / Supplier').slice(0,80),contact:String(profile.contact||'').slice(0,120),
+            email:String(profile.email||'').slice(0,180),phone:String(profile.phone||'').slice(0,50),website:String(profile.website||'').slice(0,180),
+            industry:String(profile.industry||'').slice(0,120),taxId:String(profile.taxId||'').slice(0,100),address:String(profile.address||'').slice(0,1000),
+            notes:String(profile.notes||'').slice(0,10000),tasks:String(profile.tasks||'').slice(0,5000),activity:Array.isArray(profile.activity)?profile.activity.slice(-200):[]};
+          const json=JSON.stringify(safe);
+          if(json.length>25000)throw new Error('A client profile is too large to save.');
+          await client.query(`INSERT INTO company_clients(id,company_id,name,profile_json) VALUES($1,$2,$3,$4::jsonb)
+            ON CONFLICT(company_id,name) DO UPDATE SET profile_json=excluded.profile_json,updated_at=now()`,
+            [crypto.randomUUID(),req.user.company_id,name,json]);
+        }
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'client_profiles_synchronized',req.user.company_id,JSON.stringify({submittedCount:profiles.length})]);
+      });
+      res.json({saved:profiles.length});
+    } catch(error) { res.status(400).json({error:error.message||'Client records could not be saved.'}); }
   });
 
   router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));
