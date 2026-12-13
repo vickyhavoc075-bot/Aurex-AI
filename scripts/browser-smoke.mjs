@@ -64,7 +64,7 @@ async function provisionTestAccounts() {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-AUREX-Platform-Bootstrap': process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET
+      'X-AUREX-Platform-Bootstrap': 'aurex-browser-test-platform-bootstrap-secret-2026'
     },
     body: JSON.stringify(testAccounts.developer)
   });
