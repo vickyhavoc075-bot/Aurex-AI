@@ -1255,6 +1255,7 @@ async function renderReportPreview(){
 var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
 if(reportNav&&reportsPanel){
  reportNav.addEventListener('click',function(){
+  if(document.body.dataset.demoRole==='user')return;
   if(!reportsPanel.hidden){refreshReportCompanies();renderReportPreview();reportsPanel.scrollIntoView({behavior:'auto',block:'start'});return}
   document.querySelectorAll('main>section,main>div.grid').forEach(function(el){el.dataset.reportWasHidden=el.hidden?'1':'0';el.hidden=el!==reportsPanel});
   reportsPanel.hidden=false;refreshReportCompanies();renderReportPreview();reportsPanel.scrollIntoView({behavior:'auto',block:'start'});
