@@ -7,6 +7,7 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
   let transactionCount=0;
   const query=async(sql, values=[]) => {
       calls.push({ sql, values });
+      if(sql==='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')return {rows:[]};
       if (sql.includes('SELECT base_currency FROM companies')) return { rows: [{ base_currency: 'INR' }] };
       if (sql.includes('FROM ledger_accounts a')) return { rows: [
         { code: '1000', name: 'Cash', account_type: 'asset', normal_balance: 'debit', debit_minor: '100000', credit_minor: '0' },
