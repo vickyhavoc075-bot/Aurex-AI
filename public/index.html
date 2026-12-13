@@ -1826,16 +1826,15 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     const row=document.createElement('div');row.className='company-activity-row';
     const info=document.createElement('span');info.textContent=user.email+' · '+(user.role||'user')+' · '+(user.departments||[]).join(', ')+' · '+(user.active?'Active':'Disabled');
     row.append(info);
-    if(user.active){
-     const disable=document.createElement('button');disable.type='button';disable.className='btn ghost';disable.textContent='Disable access';
-     disable.addEventListener('click',async()=>{
-      if(!confirm('Disable access for '+user.email+'? This frees one of the 3 active employee seats.'))return;
-      disable.disabled=true;
-      try{await api('/api/account/users/'+encodeURIComponent(user.id)+'/disable',{method:'POST',body:JSON.stringify({})});await loadUsers()}
-      catch(err){alert(err.message);disable.disabled=false}
-     });
-     row.append(disable);
-    }
+    const accessButton=document.createElement('button');accessButton.type='button';accessButton.className='btn ghost';accessButton.textContent=user.active?'Disable access':'Reactivate';
+    accessButton.addEventListener('click',async()=>{
+     if(user.active&&!confirm('Disable access for '+user.email+'? This frees one of the 3 active employee seats.'))return;
+     accessButton.disabled=true;
+     try{await api('/api/account/users/'+encodeURIComponent(user.id)+'/'+(user.active?'disable':'enable'),{method:'POST',body:JSON.stringify({})});await loadUsers()}
+     catch(err){alert(err.message);accessButton.disabled=false}
+    });
+    if(user.id===window.aurexEmployee?.id)accessButton.disabled=true;
+    row.append(accessButton);
     host.append(row);
    });
   }catch(err){host.textContent=err.message;count.textContent='Unavailable'}
