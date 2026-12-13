@@ -142,9 +142,6 @@
       button.setAttribute('role','tab');button.setAttribute('aria-controls','finance-panel-'+key);button.setAttribute('aria-selected',String(index===0));button.tabIndex=index===0?0:-1;button.textContent=label;button.addEventListener('click',()=>selectTab(key,{keepScroll:true}));nav.append(button);
       const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
     });
-    // Keep the existing AI/intelligence destination available to internal shortcuts,
-    // without exposing it as a seventh Finance navigation tab.
-    const intelligencePanel=document.createElement('section');intelligencePanel.className='finance-view-panel';intelligencePanel.id='finance-panel-intelligence';intelligencePanel.dataset.financePanel='intelligence';intelligencePanel.setAttribute('role','tabpanel');intelligencePanel.setAttribute('aria-label','AUREX Intelligence');intelligencePanel.hidden=true;panels.append(intelligencePanel);panelMap.intelligence=intelligencePanel;
     root.append(nav,panels);header.insertAdjacentElement('afterend',root);
     function intro(title,description){const el=document.createElement('div');el.className='finance-view-intro';const copy=document.createElement('div');const h=document.createElement('h2');h.textContent=title;copy.append(h);if(description){const p=document.createElement('p');p.textContent=description;copy.append(p)}el.append(copy);return el;}
     const overview=panelMap.overview;overview.append(intro('Financial health at a glance',''));
@@ -210,7 +207,6 @@
       if(!actualInput||!actualForm)return;
       actualInput.value=compactInput.value.trim();
       if(!actualInput.value)return;
-      selectTab('intelligence');
       actualForm.requestSubmit();
       compactInput.value='';
     });
@@ -434,8 +430,7 @@
     panelMap.banking.append(historyCard);
     panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
     if(receivables)panelMap['working-capital'].append(receivables);
-    panelMap.intelligence.append(intro('AUREX Intelligence','Understand the signals behind your financial position and ask questions about your records.'));
-    if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
+    if(insightsCard)overview.append(insightsCard);if(ai)overview.append(ai);
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
     function selectTab(key,options){
       if(!panelMap[key])return;
@@ -452,7 +447,7 @@
       event.preventDefault();buttons[next].focus();selectTab(buttons[next].dataset.financeTab,{keepScroll:true});
     });
     document.querySelectorAll('.sidebar-nav [data-view]').forEach(button=>button.addEventListener('click',()=>{
-      const view=button.dataset.view;if(view==='today')selectTab('overview');else if(view==='intelligence')selectTab('intelligence');else if(view==='activity')selectTab('activity');
+      const view=button.dataset.view;if(view==='today')selectTab('overview');else if(view==='activity')selectTab('activity');
     }));
     selectTab('overview',{keepScroll:true});
   }
