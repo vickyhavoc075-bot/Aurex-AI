@@ -195,7 +195,7 @@ export function listAutonomyInsights(db,companyId='demo-company') {
 }
 export function startAutonomyMonitor(db,{intervalMs=1000,onError=()=>{}}={}) {
   let running=false,stopped=false;
-  const tick=()=>{if(running||stopped)return;running=true;try{const result=runAutonomyCheck(db);if(result&&typeof result.then==='function')return result.catch(onError).finally(()=>{running=false});}catch(error){onError(error)}finally{if(running)running=false}};
+  const tick=()=>{if(running||stopped)return;running=true;try{const result=runAutonomyCheck(db);if(result&&typeof result.then==='function')return result.catch(onError).finally(()=>{running=false});running=false;return result;}catch(error){running=false;onError(error)}};
   tick();const timer=setInterval(tick,Math.max(250,intervalMs));timer.unref?.();
   return {stop(){stopped=true;clearInterval(timer)},tick};
 }
