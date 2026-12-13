@@ -631,8 +631,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const asset={name:row.name,reference:row.reference,cost:amount(row.cost_minor),residualValue:amount(row.residual_minor),usefulLifeMonths:Number(row.useful_life_months),method:row.method,
         acquisitionDate:row.acquisition_date instanceof Date?row.acquisition_date.toISOString().slice(0,10):row.acquisition_date,
         inServiceDate:row.in_service_date instanceof Date?row.in_service_date.toISOString().slice(0,10):row.in_service_date,currency:company.base_currency};
-      const calc=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:amount(row.accumulated_depreciation_minor)});
-      if(calc.depreciationMinor<=0)return res.status(409).json({error:'No additional depreciation is due for this date; the asset may have reached its residual value or useful life.'});
+      let postedCalc=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:amount(row.accumulated_depreciation_minor)});
+      if(postedCalc.depreciationMinor<=0)return res.status(409).json({error:'No additional depreciation is due for this date; the asset may have reached its residual value or useful life.'});
       const journalId=crypto.randomUUID(),sourceId=row.id+':'+throughDate,description='Depreciation · '+row.name+' · '+row.reference;
       await db.transaction(async client=>{
         const locked=(await client.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2 FOR UPDATE',[row.id,companyId])).rows[0];
@@ -647,12 +647,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [journalId,companyId,'5300',recalculated.depreciationMinor,'Depreciation expense']);
         await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',
           [journalId,companyId,'1590',recalculated.depreciationMinor,'Accumulated depreciation']);
+        postedCalc=recalculated;
         await client.query('UPDATE fixed_assets SET accumulated_depreciation_minor=$1,last_depreciation_date=$2 WHERE id=$3 AND company_id=$4',
           [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:row.id,throughDate,depreciationMinor:recalculated.depreciationMinor,accumulatedAfterMinor:recalculated.accumulatedAfterMinor})]);
       });
-      res.status(201).json({posted:true,journalId,depreciationMinor:calc.depreciationMinor,accumulatedDepreciationMinor:calc.accumulatedAfterMinor,remainingDepreciableMinor:calc.remainingDepreciableMinor});
+      res.status(201).json({posted:true,journalId,depreciationMinor:postedCalc.depreciationMinor,accumulatedDepreciationMinor:postedCalc.accumulatedAfterMinor,remainingDepreciableMinor:postedCalc.remainingDepreciableMinor});
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'Depreciation journal already exists or conflicts with the ledger.'});
       res.status(400).json({error:error?.message||'Depreciation could not be posted.'});
