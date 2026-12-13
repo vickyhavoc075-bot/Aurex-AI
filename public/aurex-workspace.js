@@ -139,7 +139,7 @@
       departmentOpenedFromLogin=false;
       try{sessionStorage.removeItem('aurex-demo-employee-entry');}catch(error){}
       fetch('/api/auth/logout',{method:'POST'}).catch(()=>{});
-      window.aurexEmployee=null;document.body.dataset.demoRole='';
+      window.aurexEmployee=null;window.aurexCsrfToken=null;document.body.dataset.demoRole='';
       document.body.classList.add('demo-locked');
       const login=byId('demo-login');
       if(login)login.hidden=false;
@@ -153,7 +153,7 @@
     button.addEventListener('click',()=>navigate(button.dataset.view));
   });
   byId('sidebar-settings')?.addEventListener('click',()=>navigate('settings'));
-  byId('account-logout')?.addEventListener('click',async()=>{try{await fetch('/api/auth/logout',{method:'POST'})}catch(error){}try{sessionStorage.removeItem('aurex-demo-employee-entry');sessionStorage.removeItem('aurex-demo-user-email');sessionStorage.removeItem('aurex-demo-access-type')}catch(error){}window.aurexEmployee=null;document.body.dataset.demoRole='';location.reload();});
+  byId('account-logout')?.addEventListener('click',async()=>{try{await fetch('/api/auth/logout',{method:'POST'})}catch(error){}try{sessionStorage.removeItem('aurex-demo-employee-entry');sessionStorage.removeItem('aurex-demo-user-email');sessionStorage.removeItem('aurex-demo-access-type')}catch(error){}window.aurexEmployee=null;window.aurexCsrfToken=null;document.body.dataset.demoRole='';location.reload();});
   byId('department-close')?.addEventListener('click',closeDepartment);
   byId('command-close')?.addEventListener('click',closeCommand);
   const departmentProfiles={
