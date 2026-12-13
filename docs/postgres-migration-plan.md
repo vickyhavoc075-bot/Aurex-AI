@@ -71,3 +71,15 @@ The foundation is intentionally not enabled in the application until the complet
 - Document payloads are represented by durable object-storage keys in the PostgreSQL schema; the worker still needs an object-storage adapter before this schema can serve live traffic.
 - Added an optional live PostgreSQL integration test. It creates a random isolated schema, applies all migration SQL, checks expected tables/foreign keys/indexes, then drops only that test schema.
 - These SQL migrations have been committed but have not yet been executed against the Neon production branch. The runtime still uses SQLite, so do not point Render at this schema yet.
+
+### Isolated Neon schema validation
+
+On 2026-12-13, both committed SQL migrations were applied successfully in a separate Neon validation branch cloned from the target branch:
+
+- Validation branch: `aurex-schema-validation`
+- Branch ID: `br-silent-wave-bifz4xey`
+- Result: 51 SQL statements committed in one transaction; all 26 expected Finance tables were visible in `public`.
+- The target Neon branch `br-green-salad-bifr6exa` was not modified.
+- The validation branch is retained for further integration testing. It is separate from the target branch and contains no AUREX business records.
+
+This validates SQL execution and object creation only. It does not validate the application runtime, tenant-level request paths, document storage integration, or production readiness.
