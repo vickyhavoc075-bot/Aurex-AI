@@ -13,7 +13,7 @@ import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgre
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
-const DEPARTMENTS=new Set(['finance']);
+const DEPARTMENTS=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
 
 function parseJsonArray(value) {
   if(Array.isArray(value))return value;
@@ -126,7 +126,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
             [companyId,account.code,account.name,account.type,account.normalBalance]);
         }
         await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,FALSE,$5,'admin',$6::jsonb)",
-          [userId,email,hash,salt,companyId,JSON.stringify(['finance'])]);
+          [userId,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence'])]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,userId,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true})]);
       });
@@ -151,10 +151,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           }
           const existing=await client.query('SELECT id FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[demoEmail]);
           if(existing.rowCount){
-            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=TRUE,email_verified=TRUE,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\"]'::jsonb WHERE id=$3",
+            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=TRUE,email_verified=TRUE,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\",\"human_resources\",\"sales\",\"marketing\",\"inventory_operations\",\"procurement\",\"projects_tasks\",\"customer_support\",\"business_intelligence\"]'::jsonb WHERE id=$3",
               [hash,salt,existing.rows[0].id]);
           }else{
-            await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,TRUE,'aurex-demo-company','admin','[\"finance\"]'::jsonb)",
+            await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,TRUE,TRUE,'aurex-demo-company','admin','[\"finance\",\"human_resources\",\"sales\",\"marketing\",\"inventory_operations\",\"procurement\",\"projects_tasks\",\"customer_support\",\"business_intelligence\"]'::jsonb)",
               [crypto.randomUUID(),demoEmail,hash,salt]);
           }
         });
