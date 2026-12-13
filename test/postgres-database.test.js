@@ -104,7 +104,7 @@ test('PostgreSQL compatibility facade routes queries inside a transaction to its
   });
   await db.transaction(async () => {
     await db.prepare('SELECT * FROM example WHERE id=?').get('one');
-  })();
+  });
   assert.equal(calls.filter(call=>call[0]==='client'&&call[1]==='SELECT * FROM example WHERE id=$1').length,1);
   assert.equal(calls.some(call=>call[0]==='pool'&&String(call[1]).startsWith('SELECT')),false);
 });
