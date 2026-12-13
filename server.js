@@ -396,6 +396,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
   if(!companyName)return res.status(400).json({error:'Enter your company name to create its workspace.'});
   const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID(),companyId=crypto.randomUUID();
   const createCompany=db.transaction(()=>{
+   if(db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count)throw new Error('An administrator account was already created. Sign in instead.');
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
@@ -460,12 +461,12 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
   }
 });
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
-  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
+  const disable=db.transaction(()=>{if(String(req.params.id||'')===req.user.id)throw new Error('You cannot disable your own administrator account.');const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
   const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'User access disabled. One Finance user seat is now available.'});
 });
-app.post('/api/account/change-password', accountManagementRequired, userManagementLimiter, async (req,res) => {
+app.post('/api/account/change-password', userManagementLimiter, async (req,res) => {
   try {
     const email=String(req.body?.email||'').trim().toLowerCase();
     const currentPassword=String(req.body?.currentPassword||'');
