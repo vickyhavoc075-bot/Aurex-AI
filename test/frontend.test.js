@@ -298,10 +298,9 @@ test('document actions report deletion failures instead of silently swallowing t
 });
 
 test('unavailable logout is presented as a non-interactive status, not a dead button', async () => {
-  assert.match(html, /<div class="account-menu-item logout-menu-item"[^>]*aria-disabled="true"/);
-  assert.doesNotMatch(html, /<button[^>]*id="account-logout"/);
+  assert.match(html, /<button class="account-menu-item logout-menu-item" id="account-logout" type="button"/);
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspaceJs, /logout-menu-item\[aria-disabled="true"\]/);
+  assert.match(workspaceJs, /byId\('account-logout'\).*addEventListener\('click'/);
 });
 
 test('command palette exposes every implemented workspace destination', async () => {
@@ -570,7 +569,9 @@ test('transaction settlement checks run before posting and cannot reject after a
  assert.ok(handler.indexOf('var localCashRequired')<request);
  assert.doesNotMatch(handler.slice(request),/if\(S\.cash</);
  assert.doesNotMatch(handler.slice(request),/receivableMatches\.length|payableMatches\.length/);
- assert.match(handler,/supplier-advance.*amount:0/);
+ assert.match(handler,/type==='supplier-advance'/);
+ assert.match(handler,/entry\.journalId=ledgerResult\.journalId/);
+ assert.ok(handler.indexOf('entry.journalId=ledgerResult.journalId')<handler.indexOf('S.transactions.push(entry)'));
 });
 
 
@@ -650,7 +651,8 @@ test('Clients and Reports workspaces are placed above the Finance graph and resp
   assert.match(layout, /if\(clientDirectory\)root\.before\(clientDirectory\)/);
   assert.match(layout, /if\(reportsPanel\)root\.before\(reportsPanel\)/);
   assert.match(access, /if\(report\)report\.hidden=true/);
-  assert.match(html, /if\(document\.body\.dataset\.demoRole==='user'\)return/);
+  assert.match(access, /const isUser=role\(\)==='user'/);
+  assert.match(access, /button\.hidden=!allowed\[key\]/);
   assert.match(html, /\$\('clients-open'\)\.addEventListener\('click',showClientDirectory\)/);
 });
 
