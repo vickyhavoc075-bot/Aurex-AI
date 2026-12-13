@@ -182,6 +182,7 @@
     department.classList.add('open');
     department.querySelector('[data-department]:not([hidden])')?.focus();
   };
+  if(window.aurexEmployee&&!document.body.classList.contains('demo-locked'))window.aurexOpenAuthorizedDepartments();
   try{
     if(sessionStorage.getItem('aurex-demo-employee-entry')==='1'&&!document.body.classList.contains('demo-locked')){
       departmentOpenedFromLogin=true;
