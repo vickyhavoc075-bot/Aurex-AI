@@ -50,6 +50,8 @@ test('PostgreSQL bank reconciliation persists only an exactly balanced statement
       return work({async query(sql,values=[]) {
         tx.push({sql,values});
         if(sql.includes('SELECT 1 FROM bank_reconciliation_lines'))return {rows:[]};
+        if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'1000'}]};
+        if(sql.includes('AS net_minor'))return {rows:[{net_minor:'1000'}]};
         return {rows:[],rowCount:1};
       }});
     }
