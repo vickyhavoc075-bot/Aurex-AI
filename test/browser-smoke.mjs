@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium, webkit, devices } from 'playwright';
+
+const port = 4173;
+const baseUrl = `http://127.0.0.1:${port}`;
+const server = spawn(process.execPath, ['server.js'], {
+  env: {
+    ...process.env,
+    NODE_ENV: 'test',
+    PORT: String(port),
+    DB_PATH: '/tmp/aurex-browser-smoke.sqlite',
+    AUREX_ACCESS_USERNAME: '',
+    AUREX_ACCESS_PASSWORD: ''
+  },
+  stdio: 'ignore'
+});
+
+async function waitForServer() {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      const response = await fetch(baseUrl);
+      if (response.ok) return;
+    } catch {}
+    await delay(400);
+  }
+  throw new Error('AUREX test server did not start.');
+}
+
+async function auditVisibleButtonHitTargets(page, label) {
+  const result = await page.locator('button:visible:not(:disabled)').evaluateAll(buttons => {
+    return buttons.map(button => {
+      const rect = button.getBoundingClientRect();
+      const inViewport = rect.width > 0 && rect.height > 0 &&
+        rect.right > 0 && rect.bottom > 0 &&
+        rect.left < window.innerWidth && rect.top < window.innerHeight;
+      if (!inViewport) return null;
+      const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
+      const y = Math.max(0, Math.min(window.innerHeight - 1, rect.top + rect.height / 2));
+      const hit = document.elementFromPoint(x, y);
+      return {
+        name: (button.innerText || button.getAttribute('aria-label') || button.id || 'unnamed').trim().slice(0, 70),
+        hit: hit === button || button.contains(hit),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      };
+    }).filter(Boolean);
+  });
+  const blocked = result.filter(item => !item.hit);
+  assert.deepEqual(blocked, [], `${label}: visible button hit targets are covered`);
+}
+
+async function runDevice({ label, engine, contextOptions }) {
+  const browser = await engine.launch({ headless: true });
+  const context = await browser.newContext(contextOptions);
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+
+  try {
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.locator('#demo-login-form').waitFor({ state: 'visible' });
+    await page.locator('#demo-access-type').selectOption('developer');
+    await page.locator('#demo-continue').click();
+    await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+    await auditVisibleButtonHitTargets(page, label + ' department selector');
+
+    await page.locator('#select-finance').click();
+    await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
+
+    const tabKeys = ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'intelligence', 'activity'];
+    for (const key of tabKeys) {
+      const tab = page.locator(`#finance-tab-${key}`);
+      await tab.click({ timeout: 10000 });
+      assert.equal(await tab.getAttribute('aria-selected'), 'true', `${label}: Finance tab ${key} did not activate`);
+      assert.equal(await page.locator(`#finance-panel-${key}`).isVisible(), true, `${label}: Finance panel ${key} did not appear`);
+      await auditVisibleButtonHitTargets(page, label + ' Finance ' + key);
+    }
+
+    const rail = page.locator('#finance-workspace-tabs');
+    const railMetrics = await rail.evaluate(element => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      overflowX: getComputedStyle(element).overflowX
+    }));
+    if (contextOptions.isMobile) {
+      assert.ok(
+        railMetrics.scrollWidth <= railMetrics.clientWidth || ['auto', 'scroll'].includes(railMetrics.overflowX),
+        `${label}: Finance tab rail is not horizontally reachable`
+      );
+    }
+
+    await page.locator('.account-trigger').click();
+    await page.locator('.account-dropdown:not([hidden])').waitFor({ state: 'visible' });
+    await page.locator('#settings-open').click();
+    await page.locator('#settings-panel').waitFor({ state: 'visible' });
+    await auditVisibleButtonHitTargets(page, label + ' Settings');
+    await page.locator('#settings-back').click();
+
+    const horizontalOverflow = await page.evaluate(() =>
+      document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    assert.equal(horizontalOverflow, false, `${label}: page has horizontal viewport overflow`);
+    assert.deepEqual(pageErrors, [], `${label}: uncaught browser errors`);
+
+    process.stdout.write(`PASS ${label}: login, department entry, all 7 Finance tabs, account menu, settings, visible button hit targets, and viewport width.\n`);
+  } finally {
+    await context.close();
+    await browser.close();
+  }
+}
+
+try {
+  await waitForServer();
+  await runDevice({
+    label: 'Laptop / desktop Chromium',
+    engine: chromium,
+    contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 }
+  });
+  await runDevice({
+    label: 'iPhone Safari (WebKit emulation)',
+    engine: webkit,
+    contextOptions: { ...devices['iPhone 13'] }
+  });
+  await runDevice({
+    label: 'Android Chrome (Pixel emulation)',
+    engine: chromium,
+    contextOptions: { ...devices['Pixel 7'] }
+  });
+} finally {
+  server.kill('SIGTERM');
+}
