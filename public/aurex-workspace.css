@@ -1269,7 +1269,8 @@ main,
   }
   #finance-workspace-tabs button{
     flex:0 0 auto!important;
-    touch-action:pan-x!important;
+    pointer-events:auto!important;
+    touch-action:manipulation!important;
     -webkit-tap-highlight-color:transparent;
   }
 }
