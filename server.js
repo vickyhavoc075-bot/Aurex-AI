@@ -477,14 +477,16 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
  try{
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your demo email and password.'});
-  // Fixed prototype-only demo account, provisioned automatically on first successful login.
-  if(email==='demo@aurex.ai'&&password==='AurexDemo@2026'&&!db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)){
+  // Prototype-only shortcut: the Login button provisions/resets the reserved demo account automatically.
+  if(email==='demo@aurex.ai'&&password==='AurexDemo@2026'){
    const companyId='aurex-demo-company',userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
    const seedDemo=db.transaction(()=>{
     db.prepare("INSERT OR IGNORE INTO companies(id,name,base_currency) VALUES(?,?, 'INR')").run(companyId,'AUREX Demo');
     const insert=db.prepare('INSERT OR IGNORE INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
     for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+    const existing=db.prepare('SELECT id FROM app_users WHERE email=?').get(email);
+    if(existing)db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=1,email_verified=1,company_id=?,role='admin',departments_json=? WHERE id=?").run(hash,salt,companyId,JSON.stringify(['finance']),existing.id);
+    else db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
    });
    seedDemo();
   }
