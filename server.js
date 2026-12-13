@@ -520,6 +520,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
     db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));
     res.status(201).json({id,email,active:true,emailVerified:false,role,departments,message:'Employee account created and ready to sign in. Email verification is not enabled.'});
   } catch (err) {
     if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'An account with that email already exists.'});
@@ -536,11 +537,12 @@ app.put('/api/account/users/:id/permissions',accountManagementRequired,userManag
  const result=db.prepare('UPDATE app_users SET role=?,departments_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=?').run(role,JSON.stringify(departments),id,req.user.company_id);
  if(!result.changes)return res.status(404).json({error:'Employee account not found.'});
  db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(id);
+ db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_permissions_changed',id,JSON.stringify({role,departments,sessionsRevoked:true}));
  res.json({updated:true,role,departments,sessionsRevoked:true});
 });
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
   if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
-  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));return result;});
+  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_disabled',String(req.params.id||''),JSON.stringify({sessionsRevoked:true}));}return result;});
   const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'Employee access disabled. One company user seat is now available.'});
@@ -550,6 +552,7 @@ app.post('/api/account/users/:id/enable',accountManagementRequired,userManagemen
  if(activeCount>=3)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});
  const result=db.prepare('UPDATE app_users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=0').run(String(req.params.id||''),req.user.company_id);
  if(!result.changes)return res.status(404).json({error:'Disabled employee account not found.'});
+ db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_enabled',String(req.params.id||''),JSON.stringify({seatLimit:3}));
  res.json({enabled:true});
 });
 app.post('/api/account/change-password', userManagementLimiter, async (req,res) => {
@@ -567,6 +570,7 @@ app.post('/api/account/change-password', userManagementLimiter, async (req,res) 
     const {salt,hash}=await hashAccountPassword(newPassword);
     db.prepare('UPDATE app_users SET password_hash=?,password_salt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(hash,salt,user.id);
     db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(user.id);
+    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_password_changed',user.id,JSON.stringify({sessionsRevoked:true}));
     clearSessionCookie(res);
     res.json({updated:true,message:'Password updated. Sign in again with the new password.'});
   } catch {
