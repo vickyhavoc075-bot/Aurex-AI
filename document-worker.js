@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { extractOfficeText } from './office-reader.js';
 import { toMinorUnits } from './ledger-engine.js';
+import { createDocumentStorage } from './storage/neon-object-storage.js';
 
 const OFFICE_MIME=new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv']);
 const SUPPORTED = new Set(['application/pdf','image/jpeg','image/png','image/webp',...OFFICE_MIME]);
@@ -31,7 +32,76 @@ async function extract(openai, fileName, mimeType, bytes) {
   return extracted;
 }
 
-export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{}}={}) {
+async function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},storage:providedStorage=null}={}) {
+  const storage=providedStorage||createDocumentStorage();
+  let busy=false,stopped=false;
+  const tick=async()=>{
+    if(busy||stopped)return;
+    busy=true;
+    let job=null;
+    try {
+      job=await db.transaction(async client=>{
+        await client.query(`UPDATE company_documents SET extraction_status='queued',updated_at=now()
+          WHERE extraction_status='processing' AND updated_at < now()-interval '10 minutes'`);
+        const candidate=await client.query(`SELECT id FROM company_documents
+          WHERE extraction_status='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`);
+        if(!candidate.rows[0])return null;
+        const claimed=await client.query(`UPDATE company_documents SET extraction_status='processing',updated_at=now()
+          WHERE id=$1 AND extraction_status='queued' RETURNING *`,[candidate.rows[0].id]);
+        return claimed.rows[0]||null;
+      });
+      if(!job)return;
+      if(!openai) throw new Error('Document reading is not configured. Set OPENAI_API_KEY on the server.');
+      const bytes=await storage.download(job.storage_key);
+      const extracted=await extract(openai,job.file_name,job.mime_type,bytes);
+      const status=extracted.confidence==='low'||extracted.needs_review.length?'needs_review':'ready_for_review';
+      await db.transaction(async client=>{
+        if(extracted.document_type==='bank_statement'&&Array.isArray(extracted.bank_transactions)){
+          const companyResult=await client.query('SELECT base_currency FROM companies WHERE id=$1',[job.company_id]);
+          const company=companyResult.rows[0];
+          const requestedCurrency=String(extracted.currency||company?.base_currency||'INR').toUpperCase();
+          const currency=/^[A-Z]{3}$/.test(requestedCurrency)?requestedCurrency:(company?.base_currency||'INR');
+          const importId=crypto.randomUUID();
+          const inserted=await client.query(`INSERT INTO bank_statement_imports(id,company_id,document_id,statement_start,statement_end,opening_balance,closing_balance,currency,bank_name,account_last4,status)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'needs_review') ON CONFLICT(document_id) DO NOTHING RETURNING id`,
+            [importId,job.company_id,job.id,extracted.statement_start||null,extracted.statement_end||null,
+              Number.isFinite(Number(extracted.opening_balance))?Number(extracted.opening_balance):null,
+              Number.isFinite(Number(extracted.closing_balance))?Number(extracted.closing_balance):null,
+              currency,String(extracted.bank_name||'').slice(0,120),String(extracted.account_last4||'').slice(-4)]);
+          const savedImportId=inserted.rows[0]?.id||(await client.query('SELECT id FROM bank_statement_imports WHERE document_id=$1',[job.id])).rows[0]?.id;
+          if(!savedImportId)throw new Error('Bank statement import could not be persisted.');
+          for(const [lineIndex,line] of extracted.bank_transactions.slice(0,5000).entries()){
+            const amount=Number(line.amount),direction=line.direction==='credit'?'credit':line.direction==='debit'?'debit':null;
+            if(!direction||!Number.isFinite(amount)||amount<=0||!/^d{4}-d{2}-d{2}$/.test(String(line.date||'')))continue;
+            let amountMinor;try{amountMinor=toMinorUnits(amount,currency)}catch{continue}
+            let balanceMinor=null;if(line.balance!=null&&Number.isFinite(Number(line.balance))){try{balanceMinor=toMinorUnits(Number(line.balance),currency)}catch{}}
+            const lineId=crypto.createHash('sha256').update(job.id+':'+lineIndex).digest('hex');
+            await client.query(`INSERT INTO bank_statement_import_lines(id,import_id,company_id,line_date,description,amount_minor,direction,balance_minor,reference)
+              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING`,
+              [lineId,savedImportId,job.company_id,String(line.date),String(line.description||'Statement transaction').slice(0,240),amountMinor,direction,balanceMinor,String(line.reference||'').slice(0,120)]);
+          }
+        }
+        await client.query(`UPDATE company_documents SET extraction_status=$1,extraction_json=$2::jsonb,
+          extraction_error=NULL,updated_at=now() WHERE id=$3 AND company_id=$4`,
+          [status,JSON.stringify(extracted),job.id,job.company_id]);
+      });
+    } catch(error) {
+      if(job?.id) {
+        try {
+          await db.query(`UPDATE company_documents SET extraction_status='failed',extraction_error=$1,updated_at=now()
+            WHERE id=$2 AND company_id=$3`,[String(error?.message||error).slice(0,500),job.id,job.company_id]);
+        } catch(updateError) { onError(updateError,job.id); }
+      }
+      onError(error,job?.id);
+    } finally {busy=false}
+  };
+  tick().catch(onError);
+  const timer=setInterval(()=>tick().catch(onError),Math.max(500,intervalMs));timer.unref?.();
+  return {stop(){stopped=true;clearInterval(timer)},tick,storage};
+}
+
+export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},storage=null}={}) {
+  if(typeof db?.query==='function') return startPostgresDocumentWorker(db,openai,{intervalMs,onError,storage});
   let busy=false,stopped=false;
   const tick=async()=>{
     if(busy||stopped)return;
