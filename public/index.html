@@ -968,6 +968,7 @@ $('settings-open').addEventListener('click',function(){
  renderRecurringFlows();
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='settings-panel'});
  $('settings-panel').hidden=false;
+ if(typeof loadBackupStatus==='function'&&window.aurexEmployee&&['admin','developer'].includes(window.aurexEmployee.role))loadBackupStatus();
 });
 $('settings-back').addEventListener('click',function(){window.returnToAurexHome?.();});
 function loadBackupStatus(){var host=$('backup-status');if(!host)return;fetch('/api/backup/status',{cache:'no-store'}).then(async function(r){var data=await r.json();if(!r.ok)throw new Error(data.error||'Backup status unavailable');host.textContent=data.enabled?'Last backup: '+(data.lastSuccessAt||'not completed yet')+' · Directory: '+data.directory+(data.lastError?' · Error: '+data.lastError:''):'Disabled · Configure DB_PATH on persistent storage.'}).catch(function(error){host.textContent=error.message})}
