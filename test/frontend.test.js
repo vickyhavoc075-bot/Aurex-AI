@@ -19,7 +19,7 @@ test('prototype opens automatically without showing a login page', () => {
   assert.match(html, /fetch\('\/api\/auth\/login'/);
   assert.match(html, /email:'demo@aurex\.ai',password:'AurexDemo@2026'/);
   assert.match(html, /AUREX automatic prototype entry failed/);
-  assert.match(html, /if\(!gate\)return/);
+  assert.match(html, /if\(!gate\|\|!form\|\|!button\)return/);
 });
 
 test('dashboard value and forecast containers exist', () => {
