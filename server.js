@@ -1149,6 +1149,34 @@ app.get('/api/finance/reports', (req,res) => {
   }
 });
 
+app.get('/api/finance/open-items',(req,res)=>{
+ try{
+  const companyId=req.user.company_id,company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
+  const queryType=String(req.query.type||'all');
+  if(!['all','receivable','payable'].includes(queryType))return res.status(400).json({error:'Choose all, receivable or payable.'});
+  const definitions=[
+   {kind:'receivable',source:'customer_invoice',account:'1100',settlement:'customer_receipt',advanceTable:'ledger_customer_advance_applications',advanceColumn:'invoice_journal_entry_id',refund:'customer_refund',side:'debit'},
+   {kind:'payable',source:'supplier_bill',account:'2000',settlement:'supplier_payment',advanceTable:'ledger_supplier_advance_applications',advanceColumn:'bill_journal_entry_id',refund:'supplier_refund',side:'credit'}
+  ].filter(item=>queryType==='all'||item.kind===queryType);
+  const items=[];
+  for(const definition of definitions){
+   const rows=db.prepare(`SELECT r.journal_entry_id,r.party_key,r.external_reference,e.entry_date,e.description,
+     COALESCE(SUM(l.${definition.side}_minor),0) AS gross_minor
+     FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+     JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=?
+     WHERE r.company_id=? AND r.source_type=? GROUP BY r.journal_entry_id,r.party_key,r.external_reference,e.entry_date,e.description
+     ORDER BY e.entry_date DESC,e.created_at DESC`).all(definition.account,companyId,definition.source);
+   for(const row of rows){
+    const settled=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=? AND settlement_type=?').get(companyId,row.journal_entry_id,definition.settlement).amount;
+    const advanced=db.prepare(`SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ${definition.advanceTable} WHERE company_id=? AND ${definition.advanceColumn}=?`).get(companyId,row.journal_entry_id).amount;
+    const refunded=db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_movements WHERE company_id=? AND source_type=? AND party_key=? AND external_reference=?').get(companyId,definition.refund,row.party_key,row.external_reference).amount;
+    const gross=Number(row.gross_minor),paid=Number(settled)+Number(advanced)+Number(refunded),balance=Math.max(0,gross-paid);
+    items.push({type:definition.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,description:row.description,grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:balance===0?'paid':paid>0?'part-paid':'open'});
+   }
+  }
+  res.json({currency:company?.base_currency||'INR',items:items.sort((a,b)=>b.date.localeCompare(a.date))});
+ }catch(error){res.status(500).json({error:'Outstanding invoices and supplier bills could not be loaded.'})}
+});
 app.get('/api/finance/dashboard-summary', (req,res) => {
   try {
     const asOf=req.query.asOf?String(req.query.asOf):new Date().toISOString().slice(0,10);
