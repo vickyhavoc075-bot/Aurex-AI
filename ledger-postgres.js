@@ -180,9 +180,18 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       const ref=await one(client,'SELECT journal_entry_id FROM ledger_references WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,journal.sourceType,party,reference]);
       if(ref)reject('An invoice or supplier bill with this reference is already recorded for this party.',409);
     }
+    if(settlementConfig&&!settlementSource) {
+      settlementSource=await one(client,`SELECT r.journal_entry_id,COALESCE(SUM(l.${settlementConfig.side}_minor),0) AS original_minor
+        FROM ledger_references r JOIN journal_lines l ON l.journal_entry_id=r.journal_entry_id AND l.company_id=r.company_id AND l.account_code=$1
+        WHERE r.company_id=$2 AND r.source_type=$3 AND r.party_key=$4 AND r.external_reference=$5 GROUP BY r.journal_entry_id`,
+        [settlementConfig.accountCode,companyId,settlementConfig.sourceType,party,reference]);
+      if(!settlementSource)reject('No matching posted original invoice, bill or tax liability was found for this party and reference.');
+      settlementSource.original_minor=num(settlementSource.original_minor);
+      settlementAmountMinor=journal.lines.filter(line=>line.accountCode===settlementConfig.accountCode).reduce((sum,line)=>sum+line[settlementConfig.settlementSide+'Minor'],0);
+    }
     if(settlementSource) {
       const current=await one(client,'SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2',[companyId,settlementSource.journal_entry_id]);
-      if(num(current?.amount_minor)+settlementAmountMinor>settlementSource.original_minor)reject('The remaining balance changed before posting. Refresh and retry with the correct amount.');
+      if(settlementAmountMinor<=0||num(current?.amount_minor)+settlementAmountMinor>settlementSource.original_minor)reject('The remaining balance changed before posting. Refresh and retry with the correct amount.');
     }
     await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
