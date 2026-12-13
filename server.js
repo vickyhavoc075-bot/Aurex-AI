@@ -392,9 +392,17 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid administrator email.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
-  const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
-  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,'demo-company','admin',?)").run(id,email,hash,salt,JSON.stringify(['finance']));
-  res.status(201).json({created:true});
+  const companyName=String(req.body?.companyName||'').trim().slice(0,140);
+  if(!companyName)return res.status(400).json({error:'Enter your company name to create its workspace.'});
+  const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID(),companyId=crypto.randomUUID();
+  const createCompany=db.transaction(()=>{
+   db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
+   const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
+   for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
+  });
+  createCompany();
+  res.status(201).json({created:true,companyName});
  }catch(error){res.status(500).json({error:'Administrator account could not be created.'})}
 });
 app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
@@ -535,7 +543,7 @@ const ledgerPostLimiter = rateLimit({windowMs:60_000,limit:40,standardHeaders:tr
 app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
   try {
     const transaction = req.body?.transaction;
-    const companyId = 'demo-company'; // Demo tenant until authenticated company identity is implemented.
+    const companyId = req.user.company_id; // Demo tenant until authenticated company identity is implemented.
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
     const journal = buildTransactionJournal(transaction, company.base_currency);
@@ -687,12 +695,12 @@ app.get('/api/ledger/fixed-assets', (_req,res) => {
   try {
     const rows=db.prepare(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
       JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
-      WHERE a.company_id=? ORDER BY a.created_at DESC`).all('demo-company');
+      WHERE a.company_id=? ORDER BY a.created_at DESC`).all(req.user.company_id);
     res.json({assets:rows});
   } catch(err) { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
 });
 app.post('/api/ledger/fixed-assets', fixedAssetLimiter, (req,res) => {
-  const companyId='demo-company';
+  const companyId=req.user.company_id;
   try {
     const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     const asset=normalizeFixedAsset(req.body?.asset,company.base_currency);
@@ -719,7 +727,7 @@ app.post('/api/ledger/fixed-assets', fixedAssetLimiter, (req,res) => {
   }
 });
 app.post('/api/ledger/fixed-assets/:id/depreciate', fixedAssetLimiter, (req,res) => {
-  const companyId='demo-company';
+  const companyId=req.user.company_id;
   try {
     const assetRow=db.prepare("SELECT * FROM fixed_assets WHERE id=? AND company_id=?").get(String(req.params.id||''),companyId);
     if(!assetRow) return res.status(404).json({error:'Fixed asset was not found.'});
@@ -756,7 +764,7 @@ app.post('/api/ledger/fixed-assets/:id/depreciate', fixedAssetLimiter, (req,res)
 
 const supplierAdvanceLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 app.post('/api/ledger/apply-supplier-advance', supplierAdvanceLimiter, (req,res) => {
-  const companyId='demo-company';
+  const companyId=req.user.company_id;
   try {
     const party=String(req.body?.party||'').trim().toLowerCase();
     const advanceReference=String(req.body?.advanceReference||'').trim().toLowerCase();
@@ -799,7 +807,7 @@ app.post('/api/ledger/apply-supplier-advance', supplierAdvanceLimiter, (req,res)
 
 const customerAdvanceLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 app.post('/api/ledger/apply-customer-advance', customerAdvanceLimiter, (req,res) => {
-  const companyId='demo-company';
+  const companyId=req.user.company_id;
   try {
     const party=String(req.body?.party||'').trim().toLowerCase();
     const advanceReference=String(req.body?.advanceReference||'').trim().toLowerCase();
@@ -842,7 +850,7 @@ app.post('/api/ledger/apply-customer-advance', customerAdvanceLimiter, (req,res)
 
 const openingBalanceLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
 app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
-  const companyId = 'demo-company'; // Demo tenant until authenticated company identity is implemented.
+  const companyId = req.user.company_id; // Demo tenant until authenticated company identity is implemented.
   try {
     const company = db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
     if (!company) return res.status(404).json({error:'Company ledger was not found.'});
@@ -890,7 +898,7 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
 
 const bankReconciliationLimiter = rateLimit({windowMs:60_000,limit:10,standardHeaders:true,legacyHeaders:false});
 app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
-  const companyId='demo-company'; // Demo tenant until authenticated company identity is implemented.
+  const companyId=req.user.company_id; // Demo tenant until authenticated company identity is implemented.
   try {
     const accountCode=String(req.body?.accountCode||'').trim();
     if(!['1000','1010'].includes(accountCode)) return res.status(400).json({error:'Select a supported cash or bank ledger account.'});
@@ -950,21 +958,21 @@ app.get('/api/bank-statement-imports',requirePersistentTenantData,(_req,res)=>{
       (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id) AS line_count,
       (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id AND l.status='matched') AS matched_count
       FROM bank_statement_imports i JOIN company_documents d ON d.id=i.document_id
-      WHERE i.company_id=? ORDER BY i.created_at DESC LIMIT 50`).all('demo-company');
+      WHERE i.company_id=? ORDER BY i.created_at DESC LIMIT 50`).all(req.user.company_id);
     res.json({imports});
   }catch(error){res.status(500).json({error:'Bank statement imports could not be loaded.'})}
 });
 app.get('/api/bank-statement-imports/:id',requirePersistentTenantData,(req,res)=>{
   try{
-    const item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,'demo-company');
+    const item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,req.user.company_id);
     if(!item)return res.status(404).json({error:'Bank statement import not found.'});
-    const lines=db.prepare('SELECT * FROM bank_statement_import_lines WHERE import_id=? AND company_id=? ORDER BY line_date,id').all(item.id,'demo-company');
+    const lines=db.prepare('SELECT * FROM bank_statement_import_lines WHERE import_id=? AND company_id=? ORDER BY line_date,id').all(item.id,req.user.company_id);
     res.json({import:item,lines});
   }catch(error){res.status(500).json({error:'Bank statement details could not be loaded.'})}
 });
 app.post('/api/bank-statement-lines/:id/match',requirePersistentTenantData,(req,res)=>{
   try{
-    const line=db.prepare('SELECT * FROM bank_statement_import_lines WHERE id=? AND company_id=?').get(req.params.id,'demo-company');
+    const line=db.prepare('SELECT * FROM bank_statement_import_lines WHERE id=? AND company_id=?').get(req.params.id,req.user.company_id);
     if(!line)return res.status(404).json({error:'Statement line not found.'});
     if(line.status==='matched')return res.status(409).json({error:'This statement line is already matched.'});
     const accountCode=String(req.body?.accountCode||'1010');
@@ -972,12 +980,12 @@ app.post('/api/bank-statement-lines/:id/match',requirePersistentTenantData,(req,
     const journalId=String(req.body?.journalEntryId||'');
     const journal=db.prepare(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
       FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-      WHERE e.id=? AND e.company_id=? AND l.account_code=? GROUP BY e.id`).get(journalId,'demo-company',accountCode);
+      WHERE e.id=? AND e.company_id=? AND l.account_code=? GROUP BY e.id`).get(journalId,req.user.company_id,accountCode);
     if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
-    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company');
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id);
     const signed=line.direction==='credit'?line.amount_minor:-line.amount_minor;
     if(journal.currency!==company.base_currency||journal.net_minor!==signed||journal.entry_date!==line.line_date)return res.status(409).json({error:'Date, signed amount or currency does not exactly match. Check the source and ledger; do not force a match.'});
-    if(db.prepare('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=? AND journal_entry_id=?').get('demo-company',journalId))return res.status(409).json({error:'This ledger entry has already been reconciled.'});
+    if(db.prepare('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=? AND journal_entry_id=?').get(req.user.company_id,journalId))return res.status(409).json({error:'This ledger entry has already been reconciled.'});
     const result=db.prepare("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=? WHERE id=? AND status='pending_review'").run(journalId,line.id);
     if(!result.changes)return res.status(409).json({error:'Statement line changed during review. Refresh and retry.'});
     res.json({matched:true,lineId:line.id,journalEntryId:journalId});
@@ -985,7 +993,7 @@ app.post('/api/bank-statement-lines/:id/match',requirePersistentTenantData,(req,
 });
 app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,requirePersistentTenantData,(req,res)=>{
   try{
-    const companyId='demo-company',item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,companyId);
+    const companyId=req.user.company_id,item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,companyId);
     if(!item)return res.status(404).json({error:'Bank statement import not found.'});
     if(item.status==='reconciled')return res.status(409).json({error:'This statement has already been reconciled.'});
     const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||''),closingBalance=Number(req.body?.closingBalance??item.closing_balance);const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});db.prepare('UPDATE bank_statement_imports SET statement_start=?,statement_end=?,closing_balance=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(statementStart,statementEnd,closingBalance,item.id);
@@ -1014,14 +1022,14 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
 });
 app.get('/api/ledger/audit-events', (_req,res) => {
   try {
-    const events=db.prepare('SELECT id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all('demo-company');
+    const events=db.prepare('SELECT id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all(req.user.company_id);
     res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.details_json)}catch{return {}}})()}))});
   } catch(err) { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
 });
 
 app.get('/api/ledger/reconciliations', (_req,res) => {
   try {
-    const rows=db.prepare('SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at FROM bank_reconciliations WHERE company_id=? ORDER BY statement_end DESC,created_at DESC LIMIT 100').all('demo-company');
+    const rows=db.prepare('SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at FROM bank_reconciliations WHERE company_id=? ORDER BY statement_end DESC,created_at DESC LIMIT 100').all(req.user.company_id);
     res.json({reconciliations:rows});
   } catch(err) { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
 });
@@ -1033,10 +1041,10 @@ app.get('/api/ledger/journals', (_req,res) => {
       FROM journal_entries e
       LEFT JOIN ledger_settlements s ON s.settlement_journal_entry_id=e.id AND s.company_id=e.company_id
       LEFT JOIN journal_entries src ON src.id=s.source_journal_entry_id AND src.company_id=e.company_id
-      WHERE e.company_id=? ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 100`).all('demo-company');
+      WHERE e.company_id=? ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 100`).all(req.user.company_id);
     const getLines = db.prepare(`SELECT line_number,account_code,debit_minor,credit_minor,memo
       FROM journal_lines WHERE journal_entry_id=? AND company_id=? ORDER BY line_number`);
-    res.json({journals:headers.map(header=>({...header,lines:getLines.all(header.id,'demo-company')}))});
+    res.json({journals:headers.map(header=>({...header,lines:getLines.all(header.id,req.user.company_id)}))});
   } catch (err) {
     res.status(500).json({error:'Ledger history could not be loaded.'});
   }
@@ -1051,10 +1059,10 @@ app.get('/api/ledger/trial-balance', (_req,res) => {
       LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
       WHERE a.company_id=? AND a.is_active=1
       GROUP BY a.code,a.name,a.account_type,a.normal_balance
-      ORDER BY a.code`).all('demo-company');
+      ORDER BY a.code`).all(req.user.company_id);
     const totalDebits = rows.reduce((sum,row)=>sum+row.debit_minor,0);
     const totalCredits = rows.reduce((sum,row)=>sum+row.credit_minor,0);
-    res.json({currency:db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company')?.base_currency||'INR',
+    res.json({currency:db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id)?.base_currency||'INR',
       balanced:totalDebits===totalCredits,totalDebits,totalCredits,
       accounts:rows.map(row=>({...row,net_minor:row.debit_minor-row.credit_minor}))});
   } catch (err) {
@@ -1064,7 +1072,7 @@ app.get('/api/ledger/trial-balance', (_req,res) => {
 
 app.get('/api/finance/reports', (req,res) => {
   try {
-    const report=buildLedgerFinancialReport(db,'demo-company',{
+    const report=buildLedgerFinancialReport(db,req.user.company_id,{
       from:req.query.from?String(req.query.from):undefined,
       to:req.query.to?String(req.query.to):undefined,
       asOf:req.query.asOf?String(req.query.asOf):undefined
@@ -1078,7 +1086,7 @@ app.get('/api/finance/reports', (req,res) => {
 app.get('/api/finance/dashboard-summary', (req,res) => {
   try {
     const asOf=req.query.asOf?String(req.query.asOf):new Date().toISOString().slice(0,10);
-    const report=buildLedgerFinancialReport(db,'demo-company',{from:asOf,to:asOf,asOf});
+    const report=buildLedgerFinancialReport(db,req.user.company_id,{from:asOf,to:asOf,asOf});
     res.json({
       source:'server-posted-ledger',
       currency:report.currency,
@@ -1104,22 +1112,22 @@ app.get('/api/health', (_req,res) => res.json({
 }));
 
 app.get('/api/settings/currency',(_req,res)=>{
-  const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get('demo-company');
+  const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get(req.user.company_id);
   if(!row)return res.status(404).json({error:'Company settings were not found.'});
   res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency||row.base_currency});
 });
 app.put('/api/settings/currency',(req,res)=>{
   try{
     const displayCurrency=validateCurrencyCode(req.body?.displayCurrency);
-    const result=db.prepare('UPDATE companies SET display_currency=? WHERE id=?').run(displayCurrency,'demo-company');
+    const result=db.prepare('UPDATE companies SET display_currency=? WHERE id=?').run(displayCurrency,req.user.company_id);
     if(!result.changes)return res.status(404).json({error:'Company settings were not found.'});
-    const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get('demo-company');
+    const row=db.prepare('SELECT base_currency,display_currency FROM companies WHERE id=?').get(req.user.company_id);
     res.json({baseCurrency:row.base_currency,displayCurrency:row.display_currency});
   }catch(error){res.status(400).json({error:error.message||'Display currency could not be saved.'})}
 });
 app.get('/api/fx/rate',async(req,res)=>{
   try{
-    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company');
+    const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id);
     if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
     const quote=validateCurrencyCode(req.query.to||company.base_currency);
     const rate=await fetchFxRate(db,company.base_currency,quote,{date:req.query.date?String(req.query.date):null});
@@ -1129,14 +1137,14 @@ app.get('/api/fx/rate',async(req,res)=>{
   }
 });
 app.get('/api/autonomy/status',(_req,res)=>res.json({worker:'server-side'}));
-app.get('/api/autonomy/insights',(_req,res)=>res.json({insights:listAutonomyInsights(db,'demo-company')}));
+app.get('/api/autonomy/insights',(req,res)=>res.json({insights:listAutonomyInsights(db,req.user.company_id)}));
 app.get('/api/budgets',(_req,res)=>{
-  const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get('demo-company')?.base_currency||'INR';
-  res.json({currency,targets:listBudgetTargets(db,'demo-company')});
+  const currency=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id)?.base_currency||'INR';
+  res.json({currency,targets:listBudgetTargets(db,req.user.company_id)});
 });
 app.post('/api/budgets',(req,res)=>{
   try{
-    const target=saveBudgetTarget(db,req.body||{},'demo-company');
+    const target=saveBudgetTarget(db,req.body||{},req.user.company_id);
     res.status(201).json({target});
   }catch(error){res.status(400).json({error:error.message||'Budget target could not be saved.'})}
 });
@@ -1152,7 +1160,7 @@ app.get('/api/company-documents',requireDurableDocumentStorage,(req,res)=>{
   if(!clientName)return res.status(400).json({error:'A client name is required.'});
   const rows=db.prepare(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
     extraction_json,extraction_error,created_at,updated_at FROM company_documents
-    WHERE company_id=? AND client_name=? ORDER BY created_at DESC`).all('demo-company',clientName);
+    WHERE company_id=? AND client_name=? ORDER BY created_at DESC`).all(req.user.company_id,clientName);
   res.json({documents:rows.map(row=>({...row,extracted:row.extraction_json?JSON.parse(row.extraction_json):null,extraction_json:undefined}))});
 });
 app.post('/api/company-documents',documentUploadLimiter,requireDurableDocumentStorage,(req,res)=>{
@@ -1177,33 +1185,33 @@ app.post('/api/company-documents',documentUploadLimiter,requireDurableDocumentSt
     if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
     if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
     const hash=crypto.createHash('sha256').update(bytes).digest('hex');
-    const existing=db.prepare('SELECT id,extraction_status FROM company_documents WHERE company_id=? AND client_name=? AND sha256=?').get('demo-company',clientName,hash);
+    const existing=db.prepare('SELECT id,extraction_status FROM company_documents WHERE company_id=? AND client_name=? AND sha256=?').get(req.user.company_id,clientName,hash);
     if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
     const id=crypto.randomUUID(),status=supported.has(mimeType)?'queued':'unsupported';
     db.prepare(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,file_data,extraction_status)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id,'demo-company',clientName,category,fileName,mimeType,bytes.length,hash,bytes,status);
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,bytes,status);
     res.status(201).json({documentId:id,extractionStatus:status,stored:true});
   }catch(error){console.error('AUREX company document upload failed:',error?.message||error);res.status(500).json({error:'The document could not be stored.'})}
 });
 app.get('/api/company-documents/:id/download',requireDurableDocumentStorage,(req,res)=>{
-  const row=db.prepare('SELECT file_name,mime_type,file_data FROM company_documents WHERE id=? AND company_id=?').get(req.params.id,'demo-company');
+  const row=db.prepare('SELECT file_name,mime_type,file_data FROM company_documents WHERE id=? AND company_id=?').get(req.params.id,req.user.company_id);
   if(!row)return res.status(404).json({error:'Document not found.'});
   res.setHeader('Content-Type',row.mime_type||'application/octet-stream');
   res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\\\r\n]/g,'_')+'"');
   res.send(row.file_data);
 });
 app.delete('/api/company-documents/:id',requireDurableDocumentStorage,(req,res)=>{
-  const result=db.prepare('DELETE FROM company_documents WHERE id=? AND company_id=?').run(req.params.id,'demo-company');
+  const result=db.prepare('DELETE FROM company_documents WHERE id=? AND company_id=?').run(req.params.id,req.user.company_id);
   if(!result.changes)return res.status(404).json({error:'Document not found.'});
   res.json({deleted:true});
 });
 app.post('/api/company-documents/:id/retry',requireDurableDocumentStorage,(req,res)=>{
-  const result=db.prepare("UPDATE company_documents SET extraction_status='queued',extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status='failed'").run(req.params.id,'demo-company');
+  const result=db.prepare("UPDATE company_documents SET extraction_status='queued',extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status='failed'").run(req.params.id,req.user.company_id);
   if(!result.changes)return res.status(409).json({error:'Only failed document-reading jobs can be retried. Unsupported file formats cannot be retried yet.'});
   res.json({queued:true});
 });
 app.post('/api/company-documents/:id/mark-reviewed',requireDurableDocumentStorage,(req,res)=>{
-  const result=db.prepare("UPDATE company_documents SET extraction_status='reviewed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status IN ('ready_for_review','needs_review')").run(req.params.id,'demo-company');
+  const result=db.prepare("UPDATE company_documents SET extraction_status='reviewed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status IN ('ready_for_review','needs_review')").run(req.params.id,req.user.company_id);
   if(!result.changes)return res.status(409).json({error:'Only completed document extractions can be marked reviewed.'});
   res.json({reviewed:true});
 });
@@ -1275,7 +1283,7 @@ app.post('/api/ai/ask', aiLimiter, async (req,res) => {
     const question = String(req.body?.question || '').trim();
     if (!question || question.length > 1500) return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
     const snapshot = calculateSnapshot(cleanSnapshot(req.body?.snapshot));
-    const companyId = 'demo-company'; // Replace with authenticated tenant identity before production.
+    const companyId = req.user.company_id; // Replace with authenticated tenant identity before production.
     db.prepare('INSERT INTO ai_conversations(company_id,role,content) VALUES(?,?,?)').run(companyId,'user',question);
 
     const system = `You are AUREX, a rigorous financial intelligence analyst inside a business finance application.
@@ -1306,7 +1314,7 @@ Be concise, specific, and commercially useful. Use the currency supplied in the 
 
 app.get('/api/ai/history', (_req,res) => {
   const rows = db.prepare(`SELECT role,content,created_at FROM ai_conversations
-    WHERE company_id=? ORDER BY id DESC LIMIT 50`).all('demo-company').reverse();
+    WHERE company_id=? ORDER BY id DESC LIMIT 50`).all(req.user.company_id).reverse();
   res.json({messages:rows});
 });
 
