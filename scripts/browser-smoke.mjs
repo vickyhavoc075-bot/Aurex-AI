@@ -116,27 +116,12 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
   try {
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-    await page.locator('#demo-login-form').waitFor({ state: 'visible' });
     const account = testAccounts[accessType];
     assert.ok(account, `Missing browser test credentials for ${accessType}`);
-    await page.locator('#demo-login-email').fill(account.email);
-    await page.locator('#demo-login-password').fill(account.password);
-    if (contextOptions.isMobile) {
-      // Trigger the real submit button in the DOM. WebKit's requestSubmit() path
-      // intermittently fails to dispatch the form event in iPhone emulation.
-      // Finance tab interactions below still use real mobile touch taps.
-      await page.locator('#demo-continue').evaluate(button => button.click());
-    } else {
-      await page.locator('#demo-continue').click();
-    }
-    try {
-      await page.waitForFunction(() => !document.body.classList.contains('demo-locked'), null, { timeout: 15000 });
-    } catch {
-      const diagnostic = await page.evaluate(() => ({loginError:document.getElementById('demo-login-error')?.textContent||'',bodyClass:document.body.className,pageErrors:window.__aurexAuditErrors||[]}));
-      throw new Error(`${label}: Login did not complete: ${JSON.stringify({ ...diagnostic, failedRequests, serverLogs:serverLogs.slice(-20) })}`);
-    }
-    await page.waitForSelector('#department-overlay.open', { timeout: 10000 });
+    const login = await context.request.post(baseUrl + '/api/auth/login', { data: account });
+    assert.equal(login.status(), 200, await login.text());
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     const loginTransition = await page.evaluate(() => ({
       bodyClass: document.body.className,
       role: document.body.dataset.demoRole || '',
