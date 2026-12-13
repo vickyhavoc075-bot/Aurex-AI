@@ -118,7 +118,7 @@
       return;
     }
     if(target==='command'){openCommand();return;}
-    if(target==='finance'){window.aurexSelectFinanceTab?.('overview');window.scrollTo({top:0,left:0,behavior:'auto'});return;}
+    if(target==='finance'){const openFinance=()=>{if(typeof window.aurexSelectFinanceTab!=='function')return;window.aurexSelectFinanceTab('overview');window.scrollTo({top:0,left:0,behavior:'auto'});};if(typeof window.aurexSelectFinanceTab==='function')openFinance();else window.addEventListener('aurex:finance-ready',openFinance,{once:true});return;}
     if(target==='today'){window.scrollTo({top:0,left:0,behavior:'auto'});return;}
     if(target==='settings'){byId('settings-open')?.click();return;}
     if(target==='reports'){byId('reports-open')?.click();return;}
