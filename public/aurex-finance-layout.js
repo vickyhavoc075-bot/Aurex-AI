@@ -25,7 +25,7 @@
       @keyframes aurex-health-pulse{0%,100%{box-shadow:inset 0 0 0 7px color-mix(in srgb,var(--health-color) 5%,transparent),inset 0 0 0 14px color-mix(in srgb,var(--health-color) 8%,transparent),0 0 14px color-mix(in srgb,var(--health-color) 8%,transparent)}50%{box-shadow:inset 0 0 0 7px color-mix(in srgb,var(--health-color) 8%,transparent),inset 0 0 0 14px color-mix(in srgb,var(--health-color) 11%,transparent),0 0 22px color-mix(in srgb,var(--health-color) 14%,transparent)}}
       @media(max-width:560px){#autonomy-monitor-card{grid-template-columns:64px minmax(0,1fr);gap:10px;padding:11px 12px}#autonomy-monitor-card:before{width:52px;height:52px}#autonomy-monitor-card:after{left:12px;width:52px;font-size:6px}}
       @media(prefers-reduced-motion:reduce){#autonomy-monitor-card:before{animation:none}}
-      #finance-workspace-container{display:block;border:0;padding:0;margin:0;background:transparent;min-width:0}\n      #finance-workspace-tabs{position:sticky;top:0;z-index:30;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);scrollbar-width:thin}
+      #finance-workspace-container{display:block;border:0;padding:0;margin:0;background:transparent;min-width:0}\n      #finance-workspace-tabs{position:relative;top:auto;z-index:auto;display:flex;gap:7px;overflow-x:auto;overflow-y:visible;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);border-bottom:1px solid var(--line);scrollbar-width:thin}
       #finance-workspace-tabs button{flex:0 0 auto;border:1px solid transparent;border-radius:9px;padding:9px 13px;background:transparent;color:var(--mute);font:600 13px/1.2 inherit;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .2s ease,color .2s ease,border-color .2s ease}
       #finance-workspace-tabs button:hover{background:color-mix(in srgb,var(--accent) 7%,var(--surface));color:var(--ink)}
       #finance-workspace-tabs button[aria-selected="true"]{background:var(--surface);border-color:color-mix(in srgb,var(--accent) 34%,var(--line));color:var(--accent);box-shadow:0 3px 12px rgba(15,45,30,.06)}
@@ -134,7 +134,7 @@
       @media(prefers-reduced-motion:reduce){.finance-view-panel{animation:none!important}#finance-workspace-tabs button,.finance-quick-actions button{transition:none!important}}
     `;
     document.head.append(style);
-    const tabs=[['overview','Overview'],['invoices','Invoicing'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['activity','Activity']];
+    const tabs=[['overview','Overview'],['invoices','Invoicing'],['documents','Documents'],['banking','Banking & ledger'],['working-capital','Working capital'],['intelligence','Intelligence'],['activity','Activity']];
     const nav=document.createElement('nav');nav.id='finance-workspace-tabs';nav.setAttribute('aria-label','Finance workspace sections');nav.setAttribute('role','tablist');
     const panels=document.createElement('div');panels.id='finance-workspace-panels';const root=document.createElement('section');root.id='finance-workspace-container';root.className='finance-workspace-container';const panelMap={};
     tabs.forEach(([key,label],index)=>{
@@ -430,7 +430,8 @@
     panelMap.banking.append(historyCard);
     panelMap['working-capital'].append(intro('Working capital','Review what customers owe and what your business needs to pay.'));
     if(receivables)panelMap['working-capital'].append(receivables);
-    if(insightsCard)overview.append(insightsCard);if(ai)overview.append(ai);
+    panelMap.intelligence.append(intro('Intelligence','AI-powered insights, explanations and business signals for your Finance workspace.'));
+    if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
     function selectTab(key,options){
       if(!panelMap[key])return;
