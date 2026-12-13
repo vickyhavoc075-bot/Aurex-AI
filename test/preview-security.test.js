@@ -33,3 +33,9 @@ test('hosted production APIs fail closed when persistent database storage is not
   const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
   assert.match(source, /if \(process\.env\.NODE_ENV === 'production' \|\| process\.env\.RENDER_SERVICE_ID\) \{\s*app\.use\('\/api', \(req,res,next\) => \{\s*if \(req\.path === '\/health'\) return next\(\);\s*return requirePersistentTenantData\(req,res,next\);/);
 });
+
+test('protected state-changing API requests require a matching Origin header',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(source, /if \(accessGateEnabled && \['POST','PUT','PATCH','DELETE'\]\.includes\(req\.method\)\) \{\s*const expectedOrigin = `\$\{req\.protocol\}:\/\/\$\{req\.get\('host'\)\}`;\s*if \(!req\.headers\.origin \|\| req\.headers\.origin !== expectedOrigin \|\| req\.get\('sec-fetch-site'\) === 'cross-site'\)/);
+});
