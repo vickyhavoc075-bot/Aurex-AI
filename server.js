@@ -469,8 +469,8 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
     const insert=db.prepare('INSERT OR IGNORE INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
     for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
     const existing=db.prepare('SELECT id FROM app_users WHERE email=?').get(email);
-    if(existing)db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=1,email_verified=1,company_id=?,role='admin',departments_json=? WHERE id=?").run(hash,salt,companyId,JSON.stringify(['finance']),existing.id);
-    else db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+    if(existing)db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=1,email_verified=1,company_id=?,role='admin',departments_json=? WHERE id=?").run(hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']),existing.id);
+    else db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
    });
    seedDemo();
   }
