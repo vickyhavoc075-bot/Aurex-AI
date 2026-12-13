@@ -1185,7 +1185,7 @@ app.put('/api/finance/forecast-settings',(req,res)=>{
   if(flows.length>100)return res.status(413).json({error:'A maximum of 100 recurring cash-flow assumptions can be saved.'});
   const safeFlows=flows.map(flow=>{
    const label=String(flow?.label||'').trim().slice(0,100),direction=String(flow?.direction||''),amount=Number(flow?.amount),startDate=String(flow?.startDate||''),intervalDays=Number(flow?.intervalDays);
-   if(!label||!['inflow','outflow'].includes(direction)||!Number.isFinite(amount)||amount<=0||amount>1e12||!/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate)||Number.isNaN(Date.parse(startDate+'T00:00:00Z'))||![7,14,30,90,365].includes(intervalDays))throw new Error('Each recurring flow needs a label, direction, positive amount, valid start date and supported interval.');
+   if(!label||!['inflow','outflow'].includes(direction)||!Number.isFinite(amount)||amount<=0||amount>1e12||!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||Number.isNaN(Date.parse(startDate+'T00:00:00Z'))||![7,14,30,90,365].includes(intervalDays))throw new Error('Each recurring flow needs a label, direction, positive amount, valid start date and supported interval.');
    return {id:String(flow.id||crypto.randomUUID()).slice(0,80),label,direction,amountMinor:toMinorUnits(amount,company.base_currency),startDate,intervalDays};
   });
   const bufferMinor=cashBuffer===0?0:toMinorUnits(cashBuffer,company.base_currency);
