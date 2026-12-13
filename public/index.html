@@ -1064,7 +1064,7 @@ function showClientDirectory(){
 }
 $('clients-open').addEventListener('click',showClientDirectory);
 function returnToAurexHome(){
- var panels=["account-users-panel","account-password-panel","reports-panel","client-directory","support-panel","settings-panel","company-panel"];
+ var panels=["account-users-panel","account-password-panel","reports-panel","client-directory","support-panel","settings-panel","company-panel","platform-companies-panel"];
  document.querySelectorAll("main>section").forEach(function(el){el.hidden=panels.indexOf(el.id)!==-1;});
  document.querySelectorAll("main>div.grid").forEach(function(el){el.hidden=false;});
  if(window.aurexCompanyDocsTimer){clearInterval(window.aurexCompanyDocsTimer);window.aurexCompanyDocsTimer=null;}
