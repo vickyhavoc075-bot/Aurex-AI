@@ -420,6 +420,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
 app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
  try{
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
   if(!user||user.active!==1)return res.status(401).json({error:'The email or password is incorrect.'});
   const actual=await scryptAsync(password,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
