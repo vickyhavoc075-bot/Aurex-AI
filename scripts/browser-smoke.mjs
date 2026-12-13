@@ -120,6 +120,18 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     assert.ok(account, `Missing browser test credentials for ${accessType}`);
     const login = await context.request.post(baseUrl + '/api/auth/login', { data: account });
     assert.equal(login.status(), 200, await login.text());
+    const setCookie = login.headers()['set-cookie'] || '';
+    const sessionMatch = setCookie.match(/(?:^|;\\s*)aurex_session=([^;]+)/);
+    assert.ok(sessionMatch, 'Login response must issue the employee session cookie.');
+    await context.addCookies([{
+      name: 'aurex_session',
+      value: decodeURIComponent(sessionMatch[1]),
+      domain: new URL(baseUrl).hostname,
+      path: '/',
+      httpOnly: true,
+      secure: /;\\s*Secure/i.test(setCookie),
+      sameSite: 'Strict'
+    }]);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     const loginTransition = await page.evaluate(() => ({
