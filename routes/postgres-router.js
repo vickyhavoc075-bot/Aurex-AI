@@ -440,6 +440,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!importRow||importRow.status==='reconciled') { const error=new Error('This statement has already been reconciled.');error.status=409;throw error; }
         const already=await client.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,journalId]);
         if(already.rowCount) { const error=new Error('This ledger entry has already been reconciled.');error.status=409;throw error; }
+        const duplicateMatch=await client.query("SELECT 1 FROM bank_statement_import_lines WHERE company_id=$1 AND matched_journal_id=$2 AND status='matched' AND id<>$3",[req.user.company_id,journalId,line.id]);
+        if(duplicateMatch.rowCount) { const error=new Error('This ledger entry is already matched to another statement line.');error.status=409;throw error; }
         const updated=await client.query("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=$1 WHERE id=$2 AND company_id=$3 AND status='pending_review'",[journalId,line.id,req.user.company_id]);
         if(!updated.rowCount) { const error=new Error('Statement line changed during review. Refresh and retry.');error.status=409;throw error; }
       });
