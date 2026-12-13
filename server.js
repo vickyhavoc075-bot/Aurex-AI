@@ -408,7 +408,7 @@ app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
   if(configured.length<32||!constantTimeTextEqual(provided,configured))return res.status(403).json({error:'Platform bootstrap is not authorized. Configure the platform bootstrap secret and try again.'});
   if(db.prepare("SELECT COUNT(*) AS count FROM app_users WHERE role='developer'").get().count)return res.status(409).json({error:'A platform developer account already exists.'});
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid platform email.'});
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid platform email.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
   const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
@@ -425,7 +425,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
  try{
   const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
   if(!name)return res.status(400).json({error:'Enter the company name.'});
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid company administrator email.'});
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid company administrator email.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'The administrator password must be between 12 and 128 characters.'});
   if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
   const companyId=crypto.randomUUID(),userId=crypto.randomUUID(),{salt,hash}=await hashAccountPassword(password);
@@ -462,7 +462,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
 app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
  try{
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
   if(!user||user.active!==1)return res.status(401).json({error:'The email or password is incorrect.'});
   const actual=await scryptAsync(password,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
