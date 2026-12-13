@@ -1265,6 +1265,7 @@ main,
     -webkit-overflow-scrolling:touch!important;
     touch-action:pan-x!important;
     scroll-behavior:auto;
+    scroll-padding-inline:10px;
   }
   #finance-workspace-tabs button{
     flex:0 0 auto!important;
