@@ -151,7 +151,6 @@ async function accountBalancesPostgres(db,companyId,asOf,fromDate=null) {
   return result.rows;
 }
 
-async 
 async function buildLedgerFinancialReportPostgres(db,companyId,options={}) {
   if(typeof db?.transaction!=='function')return buildLedgerFinancialReportPostgresInternal(db,companyId,options);
   return db.transaction(async client=>{
