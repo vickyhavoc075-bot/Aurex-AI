@@ -81,7 +81,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     }));
     assert.ok(loginTransition.overlayDisplay !== 'none' && loginTransition.overlayVisibility !== 'hidden' && loginTransition.overlayRect.width > 0 && loginTransition.overlayRect.height > 0,
       `${label}: Login did not show the department selector: ${JSON.stringify(loginTransition)}`);
-    await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+    await page.locator('#department-overlay').waitFor({ state: 'visible' });
     await auditVisibleButtonHitTargets(page, label + ' department selector');
 
     await page.locator('#select-finance').click();
