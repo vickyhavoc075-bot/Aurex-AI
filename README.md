@@ -46,6 +46,19 @@ The first-time setup screen creates a company workspace and its first administra
 
 This is a significant improvement over the previous demo login, but it still requires independent security review and end-to-end verification before production use with confidential financial records.
 
+### Platform-level tenant provisioning
+
+AUREX platform operators can provision additional company tenants through the Developer role. Set a private `AUREX_PLATFORM_BOOTSTRAP_SECRET` of at least 32 characters in the server environment, then create the first Developer account once using the protected endpoint (include the preview Basic credentials too when that gate is enabled):
+
+```bash
+curl -X POST https://YOUR-AUREX-HOST/api/auth/bootstrap-developer \
+  -H "Content-Type: application/json" \
+  -H "X-AUREX-Platform-Bootstrap: YOUR_PLATFORM_BOOTSTRAP_SECRET" \
+  -d '{"email":"platform-admin@yourdomain.com","password":"USE_A_STRONG_12_PLUS_CHARACTER_PASSWORD"}'
+```
+
+After signing in as that Developer, use Account → Platform companies to create separate company tenants and their first Admin accounts. Keep the bootstrap secret private and rotate/remove it after Developer provisioning.
+
 ### Database backups
 
 When `DB_PATH` is configured, AUREX creates a SQLite snapshot at startup and then every 24 hours. The latest 14 snapshots are retained. By default, backups are stored in a `backups` directory beside the database; set `BACKUP_DIR` to select another directory on persistent storage. Administrators can inspect backup status and trigger a manual snapshot in Settings.
