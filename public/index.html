@@ -1621,7 +1621,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     title.textContent=creating?(firstSetup?'Create your AUREX workspace':'Create an AUREX account'):'Employee sign in';
     description.textContent=creating?(firstSetup?'Create the first company workspace and its administrator account. Use a strong password of at least 12 characters.':'Choose Developer, Admin or User. Account roles are saved permanently in PostgreSQL. Sign in first; only an authorized administrator can create accounts.'):'Sign in with your registered work email and password.';
     companyWrap.hidden=!firstSetup;companyInput.required=firstSetup;
-    if(roleWrap)roleWrap.hidden=!creating;
+    if(roleWrap)roleWrap.hidden=!creating||firstSetup;
+    toggle.hidden=setupComplete&&!window.aurexEmployee;
     emailLabel.childNodes[0].textContent=creating?(firstSetup?'Administrator work email':'New account email'):'Work email';
     passwordLabel.childNodes[0].textContent=creating?'Create password':'Password';
     passwordInput.autocomplete=creating?'new-password':'current-password';
