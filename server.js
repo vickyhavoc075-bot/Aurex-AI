@@ -448,7 +448,7 @@ app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
   if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
   const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
-  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
+  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
   res.status(201).json({created:true});
  }catch(error){res.status(500).json({error:'Platform developer account could not be created.'})}
 });
@@ -471,7 +471,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email}));
   });
   create();res.status(201).json({companyId,name,adminEmail:email});
@@ -493,7 +493,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,id,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true}));
   });
   createCompany();
@@ -511,7 +511,7 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
    let demoUser=db.prepare('SELECT id FROM app_users WHERE email=?').get(demoEmail);
    if(!demoUser){
     const {salt,hash}=await hashAccountPassword(demoPassword),id=crypto.randomUUID();
-    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,'demo-company','admin',?)").run(id,demoEmail,hash,salt,JSON.stringify(['finance']));
+    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,TRUE,'demo-company','admin',?)").run(id,demoEmail,hash,salt,JSON.stringify(['finance']));
    }
   }
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
@@ -558,7 +558,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     if (activeCount>=3) return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
-    const createUser=db.transaction(()=>{if(db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id).count>=3)throw new Error('COMPANY_USER_LIMIT');db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));});
+    const createUser=db.transaction(()=>{if(db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id).count>=3)throw new Error('COMPANY_USER_LIMIT');db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));});
     createUser();
     res.status(201).json({id,email,active:true,emailVerified:false,role,departments,message:'Employee account created and ready to sign in. Email verification is not enabled.'});
   } catch (err) {
