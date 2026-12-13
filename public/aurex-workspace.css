@@ -1201,8 +1201,12 @@ main,
     overscroll-behavior-x:contain;
     scroll-behavior:smooth;
     scrollbar-width:auto;
-    position:relative;
+    position:sticky;
+    top:0;
     z-index:40;
+    isolation:isolate;
+    scroll-snap-type:x proximity;
+    overscroll-behavior-x:contain;
   }
   #finance-workspace-tabs button{
     display:inline-flex!important;
@@ -1211,7 +1215,14 @@ main,
     z-index:1;
     pointer-events:auto!important;
     touch-action:manipulation;
+    scroll-snap-align:start;
     white-space:nowrap!important;
+  }
+  /* The explicit display rule above must never override a restricted tab's hidden state. */
+  #finance-workspace-tabs button[hidden]{
+    display:none!important;
+    visibility:hidden!important;
+    pointer-events:none!important;
   }
 }
 
