@@ -4,6 +4,7 @@ import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
 import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
 import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
 import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
+import { postTransactionPostgres } from '../ledger-postgres.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance']);
@@ -268,6 +269,17 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
     } catch { res.status(500).json({error:'The password could not be updated.'}); }
   });
 
+
+
+  router.post('/ledger/post-transaction',async(req,res)=>{
+    try {
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction});
+      res.status(201).json(result);
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
+      res.status(error.status||400).json({error:error?.message||'The transaction could not be posted to the ledger.'});
+    }
+  });
 
   router.get('/finance/reports',async(req,res)=>{
     try {
