@@ -154,8 +154,6 @@ CREATE TABLE IF NOT EXISTS ledger_audit_events (
  FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_audit_company_time ON ledger_audit_events(company_id,created_at);
-const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
-if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
 CREATE TABLE IF NOT EXISTS fixed_assets (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, reference TEXT NOT NULL,
  cost_minor INTEGER NOT NULL CHECK(cost_minor>0), residual_minor INTEGER NOT NULL CHECK(residual_minor>=0 AND residual_minor<cost_minor),
@@ -188,6 +186,8 @@ CREATE TABLE IF NOT EXISTS bank_reconciliation_lines (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_reconciliation_entry_once ON bank_reconciliation_lines(company_id,journal_entry_id);
 
 `);
+const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
+if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
 const ledgerAccountsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='ledger_accounts'").get()?.sql || '';
 if (!ledgerAccountsSchema.includes("'contra_income'")) {
   db.pragma('foreign_keys = OFF');
