@@ -26,7 +26,7 @@ export async function postOpeningBalancesPostgres(db,{companyId,actorUserId,date
     const code=String(line?.accountCode||'').trim();
     if(seen.has(code))reject('Each account can appear only once in the opening balance entry. Combine its balance into one line.');
     seen.add(code);
-    const account=await one(db,'SELECT code,account_type FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=1',[companyId,code]);
+    const account=await one(db,'SELECT code,account_type FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=TRUE',[companyId,code]);
     if(!account)reject('Opening balance line '+(index+1)+' uses an inactive or unknown account.');
     if(['income','expense'].includes(account.account_type))reject('Opening balances must use balance-sheet accounts, not income or expense accounts.');
     const debit=line?.debit==null||line.debit===''?0:toMinorUnits(line.debit,company.base_currency);
