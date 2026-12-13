@@ -154,6 +154,8 @@ CREATE TABLE IF NOT EXISTS ledger_audit_events (
  FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_audit_company_time ON ledger_audit_events(company_id,created_at);
+const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
+if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
 CREATE TABLE IF NOT EXISTS fixed_assets (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, reference TEXT NOT NULL,
  cost_minor INTEGER NOT NULL CHECK(cost_minor>0), residual_minor INTEGER NOT NULL CHECK(residual_minor>=0 AND residual_minor<cost_minor),
@@ -690,8 +692,8 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
         db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES(?,?,?,?,?)')
           .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType);
       }
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''}));
     });
     post();
     res.status(201).json({posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency});
@@ -727,8 +729,8 @@ app.post('/api/ledger/fixed-assets', fixedAssetLimiter, (req,res) => {
     const insert=db.transaction(()=>{
       db.prepare(`INSERT INTO fixed_assets(id,company_id,name,reference,cost_minor,residual_minor,useful_life_months,method,acquisition_date,in_service_date,acquisition_journal_id)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,companyId,asset.name,asset.reference,costMinor,residualMinor,asset.usefulLifeMonths,asset.method,asset.acquisitionDate,asset.inServiceDate,journalId);
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId}));
     });
     insert();
     res.status(201).json({registered:true,assetId:id});
@@ -762,8 +764,8 @@ app.post('/api/ledger/fixed-assets/:id/depreciate', fixedAssetLimiter, (req,res)
         VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,2,'1590',0,calc.depreciationMinor,'Accumulated depreciation');
       db.prepare('UPDATE fixed_assets SET accumulated_depreciation_minor=?,last_depreciation_date=? WHERE id=? AND company_id=?')
         .run(calc.accumulatedAfterMinor,throughDate,assetRow.id,companyId);
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:assetRow.id,throughDate,depreciationMinor:calc.depreciationMinor,accumulatedAfterMinor:calc.accumulatedAfterMinor}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:assetRow.id,throughDate,depreciationMinor:calc.depreciationMinor,accumulatedAfterMinor:calc.accumulatedAfterMinor}));
     });
     insert();
     res.status(201).json({posted:true,journalId,depreciationMinor:calc.depreciationMinor,accumulatedDepreciationMinor:calc.accumulatedAfterMinor,remainingDepreciableMinor:calc.remainingDepreciableMinor});
@@ -805,8 +807,8 @@ app.post('/api/ledger/apply-supplier-advance', supplierAdvanceLimiter, (req,res)
         VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,2,'1300',0,amountMinor,'Apply supplier advance');
       db.prepare('INSERT INTO ledger_supplier_advance_applications(id,company_id,advance_journal_entry_id,bill_journal_entry_id,application_journal_entry_id,amount_minor) VALUES(?,?,?,?,?,?)')
         .run(applicationId,companyId,advance.journal_entry_id,bill.journal_entry_id,journalId,amountMinor);
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'supplier_advance_applied',journalId,JSON.stringify({supplier:party,advanceReference,billReference,amountMinor,advanceJournalId:advance.journal_entry_id,billJournalId:bill.journal_entry_id}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'supplier_advance_applied',journalId,JSON.stringify({supplier:party,advanceReference,billReference,amountMinor,advanceJournalId:advance.journal_entry_id,billJournalId:bill.journal_entry_id}));
     });
     insert();
     res.status(201).json({applied:true,journalId,amountMinor,remainingAdvanceMinor:advanceOriginal-advanceApplied-amountMinor,remainingBillMinor:billOriginal-billSettled-billAdvanced-amountMinor});
@@ -848,8 +850,8 @@ app.post('/api/ledger/apply-customer-advance', customerAdvanceLimiter, (req,res)
         VALUES(?,?,?,?,?,?,?)`).run(journalId,companyId,2,'1100',0,amountMinor,'Reduce customer receivable');
       db.prepare('INSERT INTO ledger_customer_advance_applications(id,company_id,advance_journal_entry_id,invoice_journal_entry_id,application_journal_entry_id,amount_minor) VALUES(?,?,?,?,?,?)')
         .run(applicationId,companyId,advance.journal_entry_id,invoice.journal_entry_id,journalId,amountMinor);
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'customer_advance_applied',journalId,JSON.stringify({customer:party,advanceReference,invoiceReference,amountMinor,advanceJournalId:advance.journal_entry_id,invoiceJournalId:invoice.journal_entry_id}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'customer_advance_applied',journalId,JSON.stringify({customer:party,advanceReference,invoiceReference,amountMinor,advanceJournalId:advance.journal_entry_id,invoiceJournalId:invoice.journal_entry_id}));
     });
     insert();
     res.status(201).json({applied:true,journalId,amountMinor,remainingAdvanceMinor:advanceOriginal-advanceApplied-amountMinor,remainingInvoiceMinor:invoiceOriginal-invoiceReceived-invoiceAdvanced-amountMinor});
@@ -896,8 +898,8 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
         VALUES(?,?,?,?,?,?,?,?,?)`).run(journalId,companyId,date,company.base_currency,'opening_balance','opening-'+date,'Verified opening balances',debitTotal,creditTotal);
       const addLine=db.prepare('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES(?,?,?,?,?,?,?)');
       lines.forEach((line,index)=>addLine.run(journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo));
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'opening_balances_posted',journalId,JSON.stringify({date,currency:company.base_currency,lineCount:lines.length,totalDebitMinor:debitTotal,totalCreditMinor:creditTotal}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'opening_balances_posted',journalId,JSON.stringify({date,currency:company.base_currency,lineCount:lines.length,totalDebitMinor:debitTotal,totalCreditMinor:creditTotal}));
     });
     insert();
     return res.status(201).json({posted:true,journalId,date,currency:company.base_currency,totalDebitMinor:debitTotal,totalCreditMinor:creditTotal});
@@ -952,8 +954,8 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
         VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).run(reconciliationId,companyId,accountCode,start,end,statementClosing,bookClosing,difference,'reconciled');
       const insertLine=db.prepare('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES(?,?,?,?)');
       matched.forEach(item=>insertLine.run(reconciliationId,companyId,item.journalId,item.amountMinor));
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)')
-        .run(companyId,'bank_reconciliation_completed',reconciliationId,JSON.stringify({accountCode,start,end,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,matchedCount:matched.length,outstandingBookItemsMinor:outstandingNet}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(companyId,req.user.id,'bank_reconciliation_completed',reconciliationId,JSON.stringify({accountCode,start,end,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,matchedCount:matched.length,outstandingBookItemsMinor:outstandingNet}));
     });
     save();
     return res.status(201).json({reconciled:true,reconciliationId,accountCode,statementClosingMinor:statementClosing,bookClosingMinor:bookClosing,outstandingBookItemsMinor:outstandingNet,differenceMinor:difference,matchedCount:matched.length});
@@ -1026,14 +1028,14 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
       const insert=db.prepare('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES(?,?,?,?)');
       matched.forEach(x=>insert.run(id,companyId,x.journalId,x.amountMinor));
       db.prepare("UPDATE bank_statement_imports SET status='reconciled',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(item.id);
-      db.prepare('INSERT INTO ledger_audit_events(company_id,event_type,entity_id,details_json) VALUES(?,?,?,?)').run(companyId,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length}));
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length}));
     });
     save();res.status(201).json({reconciled:true,reconciliationId:id,matchedCount:matched.length,differenceMinor:0});
   }catch(error){if(String(error?.code||'').startsWith('SQLITE_CONSTRAINT'))return res.status(409).json({error:'A ledger entry has already been reconciled or this statement conflicts with an existing reconciliation.'});res.status(400).json({error:error.message||'Statement reconciliation failed.'})}
 });
 app.get('/api/ledger/audit-events', (req,res) => {
   try {
-    const events=db.prepare('SELECT id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all(req.user.company_id);
+    const events=db.prepare('SELECT id,actor_user_id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all(req.user.company_id);
     res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.details_json)}catch{return {}}})()}))});
   } catch(err) { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
 });
