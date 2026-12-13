@@ -1215,20 +1215,20 @@ main,
   }
 }
 
-/* iOS Safari: prevent focus zoom on small form text and use the visible viewport. */
+/* Mobile browsers: size full-screen surfaces to the currently visible viewport. */
+@supports (height:100dvh){
+  @media(max-width:760px){
+    #demo-login{min-height:100dvh}
+    .department-dialog,.command-dialog{max-height:min(88dvh,850px)}
+    .account-dropdown{max-height:min(70dvh,520px)}
+  }
+}
+
+/* iOS Safari: prevent automatic focus zoom on form controls. */
 @supports (-webkit-touch-callout:none){
   @media(max-width:760px){
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
     select,
-    textarea{
-      font-size:16px!important;
-    }
-    #demo-login{min-height:100dvh}
-    .department-dialog,.command-dialog{
-      max-height:min(88dvh,850px);
-    }
-    .account-dropdown{
-      max-height:min(70dvh,520px);
-    }
+    textarea{font-size:16px!important}
   }
 }
