@@ -330,7 +330,7 @@ function clearSessionCookie(res){
  res.setHeader('Set-Cookie',`aurex_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0;${secure}`);
 }
 function requireEmployeeSession(req,res,next){
- if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session','/auth/status'].includes(req.path))return next();
+ if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session','/auth/status','/auth/bootstrap-developer'].includes(req.path))return next();
  const token=readCookie(req,'aurex_session');
  if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
  const hash=crypto.createHash('sha256').update(token).digest('hex');
@@ -347,6 +347,7 @@ function requireEmployeeSession(req,res,next){
  }
  if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
  if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+ if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
  if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
  if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
  db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
@@ -401,6 +402,43 @@ function accountManagementRequired(req,res,next) {
   next();
 }
 app.get('/api/auth/status',(req,res)=>res.json({hasUsers:db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count>0}));
+app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
+ try{
+  const configured=String(process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET||''),provided=String(req.headers['x-aurex-platform-bootstrap']||'');
+  if(configured.length<32||!constantTimeTextEqual(provided,configured))return res.status(403).json({error:'Platform bootstrap is not authorized. Configure the platform bootstrap secret and try again.'});
+  if(db.prepare("SELECT COUNT(*) AS count FROM app_users WHERE role='developer'").get().count)return res.status(409).json({error:'A platform developer account already exists.'});
+  const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid platform email.'});
+  if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
+  const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
+  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
+  res.status(201).json({created:true});
+ }catch(error){res.status(500).json({error:'Platform developer account could not be created.'})}
+});
+app.get('/api/platform/companies',(req,res)=>{
+ const rows=db.prepare(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
+  (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
+  FROM companies c ORDER BY c.created_at DESC`).all();
+ res.json({companies:rows});
+});
+app.post('/api/platform/companies',userManagementLimiter,(req,res)=>{
+ try{
+  const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
+  if(!name)return res.status(400).json({error:'Enter the company name.'});
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||email.length>180)return res.status(400).json({error:'Enter a valid company administrator email.'});
+  if(password.length<12||password.length>128)return res.status(400).json({error:'The administrator password must be between 12 and 128 characters.'});
+  if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
+  const companyId=crypto.randomUUID(),userId=crypto.randomUUID(),{salt,hash}=hashAccountPassword(password);
+  const create=db.transaction(()=>{
+   db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
+   const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
+   for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+  });
+  create();res.status(201).json({companyId,name,adminEmail:email});
+ }catch(error){res.status(500).json({error:'Company workspace could not be created.'})}
+});
+
 app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,async(req,res)=>{
  try{
   if(db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count)return res.status(409).json({error:'An employee account already exists.'});
