@@ -303,6 +303,7 @@ app.use((req,res,next) => {
 
 
 app.use(helmet({
+  hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
