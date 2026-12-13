@@ -33,6 +33,6 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
   assert.equal(report.workingCapital.receivablesMinor, 35000);
   assert.equal(report.cashFlowStatement.netOperatingMinor, 100000);
   assert.ok(calls.every(call => call.values.length > 0));
-  assert.ok(calls.some(call => call.sql.includes('a.is_active=TRUE')));
+  assert.ok(calls.some(call => call.sql.includes('a.is_active=1')));
   assert.ok(calls.every(call => !call.sql.includes('=?')));
 });
