@@ -65,6 +65,16 @@ async function runDevice({ label, engine, contextOptions }) {
     await page.locator('#demo-login-form').waitFor({ state: 'visible' });
     await page.locator('#demo-access-type').selectOption('developer');
     await page.locator('#demo-continue').click();
+    await page.waitForTimeout(150);
+    const loginTransition = await page.evaluate(() => ({
+      bodyClass: document.body.className,
+      role: document.body.dataset.demoRole || '',
+      loginHidden: document.getElementById('demo-login')?.hidden,
+      overlayClass: document.getElementById('department-overlay')?.className || '',
+      employeeEntry: sessionStorage.getItem('aurex-demo-employee-entry')
+    }));
+    assert.ok(loginTransition.overlayClass.split(/\\s+/).includes('open'),
+      `${label}: Login did not open the department selector: ${JSON.stringify(loginTransition)}`);
     await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
     await auditVisibleButtonHitTargets(page, label + ' department selector');
 
