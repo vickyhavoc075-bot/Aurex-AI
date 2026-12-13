@@ -30,8 +30,8 @@ const storage=createDocumentStorage();
 const uploadedObjects=[];
 let committed=false;
 try {
-  const migration=(await pool.query('SELECT version FROM public.aurex_schema_migrations ORDER BY version DESC LIMIT 1')).rows[0]?.version;
-  if(migration!=='0003_legacy_flag_compatibility.sql')throw new Error('Target Neon schema migrations are incomplete.');
+  const migration=(await pool.query("SELECT 1 FROM public.aurex_schema_migrations WHERE version='0003_legacy_flag_compatibility.sql' LIMIT 1")).rowCount;
+  if(!migration)throw new Error('Target Neon schema migrations are incomplete.');
   for(const table of tableOrder) {
     const count=await pool.query('SELECT COUNT(*)::int AS count FROM '+table);
     if(Number(count.rows[0].count))throw new Error('Target Neon table '+table+' already contains data. Import refuses to overwrite or merge into a populated database.');
