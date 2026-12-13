@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import OpenAI from 'openai';
 import { cleanSnapshot, calculateSnapshot } from './finance-engine.js';
+import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
 import { DEFAULT_CHART_OF_ACCOUNTS, buildTransactionJournal, toMinorUnits } from './ledger-engine.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from './fixed-asset-engine.js';
 import { ensureAutonomySchema, saveBudgetTarget, listBudgetTargets, listAutonomyInsights, startAutonomyMonitor } from './autonomy-engine.js';
@@ -963,6 +964,38 @@ app.get('/api/ledger/trial-balance', (_req,res) => {
       accounts:rows.map(row=>({...row,net_minor:row.debit_minor-row.credit_minor}))});
   } catch (err) {
     res.status(500).json({error:'Trial balance could not be loaded.'});
+  }
+});
+
+app.get('/api/finance/reports', requirePersistentTenantData, (req,res) => {
+  try {
+    const report=buildLedgerFinancialReport(db,'demo-company',{
+      from:req.query.from?String(req.query.from):undefined,
+      to:req.query.to?String(req.query.to):undefined,
+      asOf:req.query.asOf?String(req.query.asOf):undefined
+    });
+    res.json({source:'server-posted-ledger',report});
+  } catch(error) {
+    res.status(400).json({error:error.message||'Finance reports could not be generated.'});
+  }
+});
+
+app.get('/api/finance/dashboard-summary', requirePersistentTenantData, (req,res) => {
+  try {
+    const asOf=req.query.asOf?String(req.query.asOf):new Date().toISOString().slice(0,10);
+    const report=buildLedgerFinancialReport(db,'demo-company',{from:asOf,to:asOf,asOf});
+    res.json({
+      source:'server-posted-ledger',
+      currency:report.currency,
+      asOf:report.period.asOf,
+      cashBalanceMinor:report.cashPosition.cashMinor,
+      receivablesMinor:report.workingCapital.receivablesMinor,
+      payablesMinor:report.workingCapital.payablesMinor,
+      netProfitMinor:report.profitAndLoss.netProfitMinor,
+      balanceSheetDifferenceMinor:report.balanceSheet.balancingDifferenceMinor
+    });
+  } catch(error) {
+    res.status(400).json({error:error.message||'Finance dashboard summary could not be generated.'});
   }
 });
 
