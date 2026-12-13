@@ -29,7 +29,7 @@ function apply(){
  styles();
  const isUser=role()==='user',p=read();
  if(isUser){
-  const allowed={overview:true,invoices:true,documents:true,banking:!!(p.banking||p.transactions),'working-capital':!!p.workingCapital,intelligence:!!(p.cashForecasts||p.sensitive||p.reports||p.charts),activity:!!(p.reports||p.exports)};
+  const allowed={overview:true,invoices:true,documents:true,banking:!!(p.banking||p.transactions),'working-capital':!!p.workingCapital,activity:!!(p.reports||p.exports)};
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{
    const key=button.dataset.financeTab;
    button.hidden=!allowed[key];
