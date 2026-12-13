@@ -1301,6 +1301,21 @@ async function loadServerLedgerReports(){
    if(!group[1].length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='No outstanding ledger records.';row.append(td);body.append(row)}
    table.append(body);details.append(table);
   });
+  [['Profit & loss accounts',r.profitAndLoss.accounts],['Balance sheet accounts',r.balanceSheet.accounts]].forEach(function(group){
+   var h=document.createElement('h5');h.textContent=group[0];details.append(h);
+   var table=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');
+   ['Code','Account','Type','Balance'].forEach(function(label){var th=document.createElement('th');th.textContent=label;tr.append(th)});thead.append(tr);table.append(thead);
+   var body=document.createElement('tbody');
+   group[1].forEach(function(item){var row=document.createElement('tr');[item.accountCode,item.account,item.type,fmt.format(item.balanceMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))].forEach(function(value){var td=document.createElement('td');td.textContent=value==null?'':String(value);row.append(td)});body.append(row)});
+   if(!group[1].length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='No posted balances in this period.';row.append(td);body.append(row)}
+   table.append(body);details.append(table);
+  });
+  var cashHeading=document.createElement('h5');cashHeading.textContent='Monthly net cash movement';details.append(cashHeading);
+  var cashTable=document.createElement('table'),cashHead=document.createElement('thead'),cashHeadRow=document.createElement('tr');
+  ['Month','Net movement'].forEach(function(label){var th=document.createElement('th');th.textContent=label;cashHeadRow.append(th)});cashHead.append(cashHeadRow);cashTable.append(cashHead);
+  var cashBody=document.createElement('tbody');r.cashMovements.forEach(function(item){var row=document.createElement('tr');[item.month,fmt.format(item.net_minor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))].forEach(function(value){var td=document.createElement('td');td.textContent=String(value);row.append(td)});cashBody.append(row)});
+  if(!r.cashMovements.length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=2;td.textContent='No posted cash movements in this period.';row.append(td);cashBody.append(row)}
+  cashTable.append(cashBody);details.append(cashTable);
   status.textContent='Loaded from server-posted ledger · '+r.period.from+' to '+r.period.to+' · as of '+r.period.asOf+'.';
  }catch(error){status.textContent='Ledger report unavailable: '+error.message+' Existing browser-workspace reports remain separate.'}
  finally{if(button)button.disabled=false}
