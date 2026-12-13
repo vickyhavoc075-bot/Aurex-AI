@@ -194,8 +194,8 @@ export function listAutonomyInsights(db,companyId='demo-company') {
     CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 100`).all(companyId);
 }
 export function startAutonomyMonitor(db,{intervalMs=1000,onError=()=>{}}={}) {
-  let running=false,stopped=false;
-  const tick=()=>{if(running||stopped)return;running=true;try{const result=runAutonomyCheck(db);if(result&&typeof result.then==='function')return result.catch(onError).finally(()=>{running=false});running=false;return result;}catch(error){running=false;onError(error)}};
+  let running=false,stopped=false,currentRun=null;
+  const tick=()=>{if(stopped)return;if(running)return currentRun;running=true;try{const result=runAutonomyCheck(db);if(result&&typeof result.then==='function'){currentRun=result.catch(onError).finally(()=>{running=false;currentRun=null});return currentRun;}running=false;return result;}catch(error){running=false;onError(error)}};
   tick();const timer=setInterval(tick,Math.max(250,intervalMs));timer.unref?.();
   return {stop(){stopped=true;clearInterval(timer)},tick};
 }
