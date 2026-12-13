@@ -267,24 +267,8 @@ function constantTimeTextEqual(actual, expected) {
   const b = Buffer.from(String(expected));
   return a.length === b.length && crypto.timingSafeEqual(a,b);
 }
-app.use((req,res,next) => {
-  if (!accessGateEnabled) return next();
-  const header = String(req.headers.authorization || '');
-  if (!header.startsWith('Basic ')) {
-    res.setHeader('WWW-Authenticate','Basic realm="AUREX Preview", charset="UTF-8"');
-    return res.status(401).send('AUREX preview access is required.');
-  }
-  let decoded = '';
-  try { decoded = Buffer.from(header.slice(6),'base64').toString('utf8'); } catch {}
-  const separator = decoded.indexOf(':');
-  const username = separator < 0 ? '' : decoded.slice(0,separator);
-  const password = separator < 0 ? '' : decoded.slice(separator+1);
-  if (!constantTimeTextEqual(username,accessUsername) || !constantTimeTextEqual(password,accessPassword)) {
-    res.setHeader('WWW-Authenticate','Basic realm="AUREX Preview", charset="UTF-8"');
-    return res.status(401).send('AUREX preview credentials were not accepted.');
-  }
-  next();
-});
+// HTTP Basic preview authentication removed: the prototype uses its own employee session flow.
+
 
 
 app.use(helmet({
