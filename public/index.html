@@ -145,6 +145,9 @@ body.demo-locked main{display:none}
     <h1 id="demo-login-title">User login</h1>
     <p id="demo-login-description">Sign in to your assigned department workspace with your employee account.</p>
     <form id="demo-login-form" novalidate>
+      <label class="demo-login-field" id="demo-login-company-wrap" for="demo-login-company">Company name
+        <input id="demo-login-company" name="companyName" type="text" autocomplete="organization" placeholder="Your company name" maxlength="140">
+      </label>
       <label class="demo-login-field" for="demo-login-email">Work email
         <input id="demo-login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" value="" required maxlength="180">
       </label>
@@ -1500,6 +1503,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var gate=document.getElementById('demo-login'),form=document.getElementById('demo-login-form');
   var button=document.getElementById('demo-continue'),title=document.getElementById('demo-login-title');
   var description=document.getElementById('demo-login-description'),error=document.getElementById('demo-login-error');
+  var companyWrap=document.getElementById('demo-login-company-wrap');
   if(!gate||!form||!button)return;
   var user=null;
   function showError(message){if(error){error.textContent=message;error.hidden=false}}
@@ -1530,12 +1534,14 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       var statusResponse=await fetch('/api/auth/status',{cache:'no-store'});
       var status=await statusResponse.json();
       if(!status.hasUsers){
-        title.textContent='Create administrator account';
-        description.textContent='Set up the first AUREX administrator. Use a strong password of at least 12 characters.';
-        button.textContent='Create administrator';
+        title.textContent='Create your AUREX workspace';
+        description.textContent='Set up your company workspace and first administrator. Use a strong password of at least 12 characters.';
+        if(companyWrap)companyWrap.hidden=false;
+        button.textContent='Create workspace';
       }else{
         title.textContent='Employee sign in';
         description.textContent='Sign in with the work email and password issued by your administrator.';
+        if(companyWrap)companyWrap.hidden=true;
         button.textContent='Sign in';
       }
       var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
@@ -1550,11 +1556,11 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     try{
       var statusResponse=await fetch('/api/auth/status',{cache:'no-store'}),status=await statusResponse.json();
       var endpoint=status.hasUsers?'/api/auth/login':'/api/auth/bootstrap-admin';
-      var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+      var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,companyName:document.getElementById('demo-login-company')?.value.trim()})});
       var result=await response.json();
       if(!response.ok)throw new Error(result.error||'Sign in failed.');
       if(!status.hasUsers){
-        title.textContent='Employee sign in';description.textContent='Administrator created. Sign in with your new credentials.';button.textContent='Sign in';
+        title.textContent='Employee sign in';description.textContent='Workspace created. Sign in with your administrator credentials.';if(companyWrap)companyWrap.hidden=true;button.textContent='Sign in';
         document.getElementById('demo-login-password').value='';
         return;
       }
