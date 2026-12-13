@@ -598,7 +598,7 @@ function recordInvoiceActivity(action,record){
 }
 window.aurexRecordInvoiceEdit=function(record){recordInvoiceActivity('edited',record||{})};
 function persistDemoState(){
-  try{localStorage.setItem(DEMO_STATE_KEY,JSON.stringify(S))}
+  try{localStorage.setItem(companyStateKey(),JSON.stringify(S))}
   catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
 }
 var $=function(id){return document.getElementById(id)};
