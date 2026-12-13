@@ -1211,6 +1211,7 @@ app.put('/api/finance/forecast-settings',(req,res)=>{
   db.prepare(`INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by)
    VALUES(?,?,?,?,?) ON CONFLICT(company_id) DO UPDATE SET cash_buffer_minor=excluded.cash_buffer_minor,collection_speed_days=excluded.collection_speed_days,recurring_flows_json=excluded.recurring_flows_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`)
    .run(req.user.company_id,bufferMinor,collectionSpeedDays,JSON.stringify(safeFlows),req.user.id);
+  db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'forecast_settings_updated',req.user.company_id,JSON.stringify({cashBufferMinor:bufferMinor,collectionSpeedDays,recurringFlowCount:safeFlows.length}));
   res.json({saved:true});
  }catch(error){res.status(400).json({error:error.message||'Finance forecast settings could not be saved.'})}
 });
@@ -1351,7 +1352,7 @@ app.post('/api/clients/sync',(req,res)=>{
     upsert.run(crypto.randomUUID(),req.user.company_id,name,json);
    }
   });
-  save();res.json({saved:profiles.length});
+  save();db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'client_profiles_synchronized',req.user.company_id,JSON.stringify({submittedCount:profiles.length}));res.json({saved:profiles.length});
  }catch(error){res.status(400).json({error:error.message||'Client records could not be saved.'})}
 });
 const documentUploadLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
