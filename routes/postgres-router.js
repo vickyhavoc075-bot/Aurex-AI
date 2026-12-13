@@ -741,7 +741,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
       extraction_json,extraction_error,created_at,updated_at FROM company_documents
       WHERE company_id=$1 AND client_name=$2 ORDER BY created_at DESC`,[req.user.company_id,clientName])).rows;
-    res.json({documents:rows.map(row=>({...row,extracted:row.extraction_json||null,extraction_json:undefined}))});
+    res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
   });
   router.post('/company-documents',documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
     let uploadedKey=null;
