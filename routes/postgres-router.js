@@ -55,6 +55,30 @@ function pgError(error) {
   return 500;
 }
 
+function sanitizeFinanceWorkspaceState(input) {
+  if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('Finance workspace state must be an object.');
+  const clean=(value,depth=0)=>{
+    if(depth>8)return null;
+    if(value===null||typeof value==='boolean')return value;
+    if(typeof value==='number')return Number.isFinite(value)?value:null;
+    if(typeof value==='string')return value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g,'').slice(0,4000);
+    if(Array.isArray(value))return value.slice(0,5000).map(item=>clean(item,depth+1));
+    if(typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype){
+      return Object.fromEntries(Object.entries(value).slice(0,100).map(([key,item])=>[String(key).slice(0,100),clean(item,depth+1)]));
+    }
+    return null;
+  };
+  const state={};
+  for(const key of ['cash','buffer','speed','swept']){
+    if(typeof input[key]==='number'&&Number.isFinite(input[key])&&Math.abs(input[key])<=1e12)state[key]=input[key];
+  }
+  const limits={recv:2000,pay:2000,log:500,transactions:5000,invoiceActivity:300,advances:2000,capital:2000,recurringFlows:2000};
+  for(const [key,limit] of Object.entries(limits)){
+    if(Array.isArray(input[key]))state[key]=input[key].slice(-limit).map(item=>clean(item));
+  }
+  return state;
+}
+
 export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null,supportTransport=null,supportEmail='support@example.invalid'}) {
   const router=express.Router();
   const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false});
@@ -349,6 +373,28 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
       res.status(error.status||400).json({error:error?.message||'The transaction could not be posted to the ledger.'});
     }
+  });
+
+
+  router.get('/finance/workspace-state',async(req,res)=>{
+    try {
+      const result=await db.query('SELECT state_json,updated_at FROM finance_workspace_state WHERE company_id=$1',[req.user.company_id]);
+      const row=result.rows[0];
+      res.json({state:row?.state_json||null,updatedAt:row?.updated_at||null});
+    } catch { res.status(500).json({error:'Finance workspace state could not be loaded.'}); }
+  });
+
+  router.put('/finance/workspace-state',async(req,res)=>{
+    try {
+      const state=sanitizeFinanceWorkspaceState(req.body?.state);
+      const serialized=JSON.stringify(state);
+      if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)return res.status(413).json({error:'Finance workspace state exceeds the 2 MB limit.'});
+      await db.query(`INSERT INTO finance_workspace_state(company_id,state_json,updated_at)
+        VALUES($1,$2::jsonb,now())
+        ON CONFLICT(company_id) DO UPDATE SET state_json=EXCLUDED.state_json,updated_at=now()`,
+        [req.user.company_id,serialized]);
+      res.json({saved:true,updatedAt:new Date().toISOString()});
+    } catch(error) { res.status(400).json({error:error.message||'Finance workspace state could not be saved.'}); }
   });
 
   router.get('/finance/reports',async(req,res)=>{
