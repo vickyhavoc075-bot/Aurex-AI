@@ -814,7 +814,6 @@ function recordTransaction(e){
  var duplicate=(S.transactions||[]).some(function(x){return x.type===type&&reference&&x.reference&&x.reference.toLowerCase()===reference.toLowerCase()&&Math.abs(Number(x.amount)-amount)<0.005&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.transactionDate||'').slice(0,10)===date});
  if(duplicate){$('tx-status').textContent='Possible duplicate: the same reference, party and amount already exist. Nothing was recorded or saved.';return}
 var originalSalesInvoice=null;
-var originalSalesInvoice=null;
 if(type==='refund-in'&&!$('tx-refund-account').value){$('tx-status').textContent='Choose the original account being refunded. Nothing was saved.';return}
 if(type==='asset-sale'&&(!Number.isFinite(Number($('tx-asset-cost').value))||Number($('tx-asset-cost').value)<=0||Number($('tx-asset-dep').value)<0||Number($('tx-asset-dep').value)>Number($('tx-asset-cost').value))){$('tx-status').textContent='Enter a valid original asset cost and accumulated depreciation. Nothing was saved.';return}
 if(type==='transfer'&&(!$('tx-transfer-from').value||!$('tx-transfer-to').value||$('tx-transfer-from').value===$('tx-transfer-to').value)){$('tx-status').textContent='Choose two different cash or bank accounts. Nothing was saved.';return}
