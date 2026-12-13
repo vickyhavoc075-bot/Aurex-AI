@@ -627,3 +627,11 @@ test('iOS Safari prevents input focus zoom and sizes overlays to the dynamic vie
   assert.match(css, /#demo-login\{min-height:100dvh\}/);
   assert.match(css, /max-height:min\(88dvh,850px\)/);
 });
+
+test('mobile browsers use dynamic viewport sizing and the Finance tabs remain touch-scrollable', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /@supports \(height:100dvh\)/);
+  assert.match(css, /#finance-workspace-tabs\{[\s\S]*?overflow-x:scroll!important/);
+  assert.match(css, /touch-action:pan-x pan-y!important/);
+  assert.match(css, /-webkit-overflow-scrolling:touch!important/);
+});
