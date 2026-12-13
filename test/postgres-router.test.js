@@ -105,3 +105,45 @@ test('PostgreSQL router covers every API endpoint used by the Finance frontend',
     path.startsWith(route.replace(/:[^/]+/g, ''))));
   assert.deepEqual(unmatched, [], 'Finance UI API calls missing PostgreSQL routes');
 });
+
+
+test('Finance workspace state is stored per company and ignores unknown top-level keys', async t => {
+  const express = (await import('express')).default;
+  let stored = null;
+  let scopedCompany = null;
+  const db = {
+    async query(sql, values = []) {
+      scopedCompany = values[0] || scopedCompany;
+      if (sql.startsWith('SELECT state_json')) {
+        return { rows: stored ? [{ state_json: stored, updated_at: '2026-12-14T00:00:00.000Z' }] : [], rowCount: stored ? 1 : 0 };
+      }
+      if (sql.startsWith('INSERT INTO finance_workspace_state')) {
+        stored = JSON.parse(values[1]);
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+    async transaction(work) { return work({ query: db.query }); }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/api', (req, _res, next) => {
+    req.user = { id: 'user-1', company_id: 'company-1', role: 'admin', departments: ['finance'] };
+    next();
+  });
+  app.use('/api', createPostgresRouter({ db, accessGateEnabled: false }));
+  const server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/finance/workspace-state';
+  const save = await fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ state: { cash: 12345, transactions: [{ id: 't-1', amount: 250 }], unknownSecret: 'discard-me' } }) });
+  assert.equal(save.status, 200, await save.clone().text());
+  assert.equal(scopedCompany, 'company-1');
+  const load = await fetch(base);
+  assert.equal(load.status, 200);
+  const payload = await load.json();
+  assert.equal(payload.state.cash, 12345);
+  assert.deepEqual(payload.state.transactions, [{ id: 't-1', amount: 250 }]);
+  assert.equal('unknownSecret' in payload.state, false);
+});
