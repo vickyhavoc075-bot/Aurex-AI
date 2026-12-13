@@ -17,3 +17,12 @@ test('production accepts a long password and development rejects partial credent
   assert.equal(readPreviewAccessConfig({nodeEnv:'production',username:'preview',password:'a'.repeat(24)}).accessGateEnabled,true);
   assert.throws(()=>readPreviewAccessConfig({nodeEnv:'development',username:'preview',password:''}),/Set both/);
 });
+
+test('production HTTPS redirect runs before the HTTP Basic authentication challenge',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  const trust=source.indexOf("app.set('trust proxy', 1)");
+  const redirect=source.indexOf("if (process.env.NODE_ENV === 'production' && !req.secure)");
+  const basicAuth=source.indexOf("if (!accessGateEnabled) return next();");
+  assert.ok(trust>=0&&redirect>trust&&basicAuth>redirect,'TLS redirect must precede the Basic Auth challenge');
+});
