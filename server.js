@@ -78,9 +78,6 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_support_created ON support_tickets(created_at);
-const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
-if(!supportColumns.has('company_id'))db.exec('ALTER TABLE support_tickets ADD COLUMN company_id TEXT');
-if(!supportColumns.has('submitted_by'))db.exec('ALTER TABLE support_tickets ADD COLUMN submitted_by TEXT');
 CREATE TABLE IF NOT EXISTS ledger_accounts (
  company_id TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
  account_type TEXT NOT NULL CHECK(account_type IN ('asset','contra_asset','liability','equity','income','contra_income','expense')),
@@ -192,6 +189,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_reconciliation_entry_once ON bank_rec
 `);
 const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
 if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
+const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
+if(!supportColumns.has('company_id'))db.exec('ALTER TABLE support_tickets ADD COLUMN company_id TEXT');
+if(!supportColumns.has('submitted_by'))db.exec('ALTER TABLE support_tickets ADD COLUMN submitted_by TEXT');
 const ledgerAccountsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='ledger_accounts'").get()?.sql || '';
 if (!ledgerAccountsSchema.includes("'contra_income'")) {
   db.pragma('foreign_keys = OFF');
