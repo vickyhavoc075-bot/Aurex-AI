@@ -830,7 +830,7 @@ function recordTransaction(e){
 var originalSalesInvoice=null;
 if(type==='refund-out'){
  var refundMatches=(S.transactions||[]).filter(function(x){return x.type==='sales'&&String(x.party||'').toLowerCase()===party.toLowerCase()&&String(x.reference||'').toLowerCase()===reference.toLowerCase()&&Number(x.settledAmount||0)>Number(x.refundedAmount||0)});
- if(refundMatches.length!==1){$('tx-status').textContent='A customer refund must match one paid sales invoice for this customer and reference. Nothing was saved.';return}
+ if(refundMatches.length!==1){$('tx-status').textContent='A customer refund must match a paid sales invoice for this customer and reference. Nothing was saved.';return}
  originalSalesInvoice=refundMatches[0];
  var refundableCash=Math.max(0,Number(originalSalesInvoice.settledAmount||0)-Number(originalSalesInvoice.refundedAmount||0));
  var refundableTax=Math.max(0,Number(originalSalesInvoice.taxAmount||0)-Number(originalSalesInvoice.refundedTaxAmount||0));
