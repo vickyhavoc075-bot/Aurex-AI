@@ -127,14 +127,16 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       clientWidth: element.clientWidth,
       overflowX: getComputedStyle(element).overflowX
     }));
-    if (contextOptions.isMobile && accessType !== 'user') {
-      assert.ok(railMetrics.scrollWidth > railMetrics.clientWidth, `${label}: Finance tab rail does not expose horizontal overflow for all seven tabs`);
-      const maxScroll = await rail.evaluate(element => element.scrollWidth - element.clientWidth);
-      await rail.evaluate((element, value) => { element.scrollLeft = value; }, maxScroll);
-      assert.ok(await rail.evaluate(element => element.scrollLeft > 0), `${label}: Finance tab rail cannot scroll horizontally`);
-      await rail.evaluate(element => { element.scrollLeft = 0; });
-      const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-      assert.ok(pageWidth <= contextOptions.viewport.width + 1, `${label}: horizontal tab rail expands the whole page`);
+    if (contextOptions.isMobile) {
+      const desktopViewport = await page.evaluate(() => ({
+        width: window.innerWidth,
+        viewportMeta: document.querySelector('meta[name="viewport"]')?.content || '',
+        documentWidth: document.documentElement.scrollWidth
+      }));
+      assert.ok(desktopViewport.width >= 1200, `${label}: mobile browser is not using the 1280px desktop layout viewport: ${JSON.stringify(desktopViewport)}`);
+      assert.match(desktopViewport.viewportMeta, /width=1280/, `${label}: desktop viewport configuration is missing`);
+      assert.ok(desktopViewport.documentWidth <= desktopViewport.width + 1, `${label}: desktop layout causes page-level horizontal overflow`);
+      assert.ok(railMetrics.clientWidth >= 700, `${label}: Finance tab rail is not using desktop sizing`);
     }
 
     await page.locator('.account-trigger').click();
