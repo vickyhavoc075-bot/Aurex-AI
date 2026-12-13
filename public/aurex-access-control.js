@@ -17,7 +17,7 @@ function styles(){if(document.getElementById('aurex-access-style'))return;const 
 '.aurex-permission-toggle[aria-pressed=true]{background:#159765;justify-content:flex-end}'+
 '.aurex-permission-toggle .knob{width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002}'+
 '.aurex-permission-toggle .state{min-width:22px;text-align:center}'+
-'body[data-demo-role=user] #finance-workspace-container [data-finance-tab=intelligence],body[data-demo-role=user] #finance-workspace-container [data-finance-tab=activity]{display:none!important}'+
+
 'body[data-demo-role=user] #finance-workspace-container .chart-card:not([data-user-chart-access]),body[data-demo-role=user] #finance-workspace-container .finance-overview-insight,body[data-demo-role=user] #finance-workspace-container #autonomy-monitor,body[data-demo-role=user] #finance-workspace-container #autonomy-monitor-card{display:none!important}'+
 '@media(prefers-reduced-motion:reduce){.aurex-permission-toggle{transition:none}}';document.head.append(s)}
 function renderToggle(b,v){b.setAttribute('aria-pressed',String(!!v));const t=b.querySelector('.state');if(t)t.textContent=v?'YES':'NO'}
@@ -25,7 +25,29 @@ function buildSettings(){if(!['admin','developer'].includes(role()))return;const
 [['Basic invoicing access (view, create and edit invoices)','YES']].forEach(([label,value])=>{const row=document.createElement('div');row.className='aurex-access-row';const l=document.createElement('span');l.textContent=label;const v=document.createElement('strong');v.textContent=value;v.style.cssText='color:#159765;font-size:12px';row.append(l,v);section.append(row)});
 const perms=read();defs.forEach(([key,label])=>{const row=document.createElement('div');row.className='aurex-access-row';const l=document.createElement('span');l.textContent=label;const b=document.createElement('button');b.type='button';b.className='aurex-permission-toggle';b.dataset.permission=key;b.setAttribute('aria-label',label);const knob=document.createElement('i');knob.className='knob';knob.setAttribute('aria-hidden','true');const state=document.createElement('b');state.className='state';b.append(knob,state);renderToggle(b,perms[key]);b.addEventListener('click',()=>{const next=read();next[key]=!next[key];save(next);renderToggle(b,next[key]);apply()});row.append(l,b);section.append(row)});
 const note=document.createElement('p');note.className='aurex-access-note';note.textContent='Green / YES enables the feature for Department Users. Red / NO restricts it in this prototype. Basic invoicing remains enabled and cannot be switched off.';section.append(note);host.insertBefore(section,host.children[1]||null)}
-function apply(){styles();const isUser=role()==='user',p=read();if(isUser){document.querySelectorAll('#finance-workspace-container [data-finance-tab=banking]').forEach(x=>x.hidden=!(p.banking||p.transactions));document.querySelectorAll('#finance-workspace-container [data-finance-tab=working-capital]').forEach(x=>x.hidden=!p.workingCapital);document.querySelectorAll('#finance-workspace-container .chart-card').forEach(x=>{x.hidden=!p.charts;x.toggleAttribute('data-user-chart-access',p.charts)});const report=document.getElementById('reports-open');if(report)report.hidden=!p.reports;const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=true;const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=true;const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true})}else{document.querySelectorAll('#finance-workspace-container [data-finance-tab],#finance-workspace-container .chart-card').forEach(x=>x.hidden=false);const report=document.getElementById('reports-open');if(report)report.hidden=false;const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=false;const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=false}}
+function apply(){
+ styles();
+ const isUser=role()==='user',p=read();
+ if(isUser){
+  const allowed={overview:true,invoices:true,documents:true,banking:!!(p.banking||p.transactions),'working-capital':!!p.workingCapital,intelligence:!!(p.cashForecasts||p.sensitive||p.reports||p.charts),activity:!!(p.reports||p.exports)};
+  document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{
+   const key=button.dataset.financeTab;
+   button.hidden=!allowed[key];
+   button.setAttribute('aria-hidden',String(!allowed[key]));
+  });
+  document.querySelectorAll('#finance-workspace-container .chart-card').forEach(x=>{x.hidden=!p.charts;x.toggleAttribute('data-user-chart-access',p.charts)});
+  const report=document.getElementById('reports-open');if(report)report.hidden=!p.reports;
+  const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=true;
+  const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=true;
+  const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');
+  if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true});
+ }else{
+  document.querySelectorAll('#finance-workspace-container [data-finance-tab],#finance-workspace-container .chart-card').forEach(x=>{x.hidden=false;x.removeAttribute('aria-hidden')});
+  const report=document.getElementById('reports-open');if(report)report.hidden=false;
+  const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=false;
+  const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=false;
+ }
+}
 
 function applyPlanningSettingsVisibility(){
  const user=role()==='user';
@@ -41,6 +63,6 @@ function freezeUserPlanningSettings(){
  const recurring=document.getElementById('recurring-list');if(recurring)recurring.style.opacity='.72';
  const budgets=document.getElementById('budget-targets-list');if(budgets)budgets.style.opacity='.72';
 }
-function init(){styles();buildSettings();apply();applyPlanningSettingsVisibility();freezeUserPlanningSettings();document.getElementById('settings-open')?.addEventListener('click',buildSettings,true);new MutationObserver(()=>{buildSettings();apply();applyPlanningSettingsVisibility();freezeUserPlanningSettings()}).observe(document.body,{attributes:true,attributeFilter:['data-demo-role']});['recurring-list','budget-targets-list'].forEach(id=>{const host=document.getElementById(id);if(host)new MutationObserver(freezeUserPlanningSettings).observe(host,{childList:true,subtree:true})});}
+function init(){styles();buildSettings();apply();applyPlanningSettingsVisibility();freezeUserPlanningSettings();document.getElementById('settings-open')?.addEventListener('click',buildSettings,true);new MutationObserver(()=>{buildSettings();apply();applyPlanningSettingsVisibility();freezeUserPlanningSettings()}).observe(document.body,{attributes:true,attributeFilter:['data-demo-role'],childList:true,subtree:true});['recurring-list','budget-targets-list'].forEach(id=>{const host=document.getElementById(id);if(host)new MutationObserver(freezeUserPlanningSettings).observe(host,{childList:true,subtree:true})});}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
