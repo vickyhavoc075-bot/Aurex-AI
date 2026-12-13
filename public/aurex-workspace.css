@@ -1129,3 +1129,52 @@ body::before{
     max-height:calc(100dvh - 86px)!important;
   }
 }
+
+
+/* Responsive safety layer — CSS only; preserves all existing AUREX elements and behaviour. */
+main,
+#finance-workspace-container,
+#finance-workspace-panels,
+.finance-view-panel{
+  min-width:0;
+  max-width:100%;
+}
+#finance-workspace-tabs{
+  flex-wrap:nowrap!important;
+  min-width:0;
+  max-width:100%;
+  -webkit-overflow-scrolling:touch;
+  touch-action:pan-x;
+}
+#finance-workspace-tabs button{flex:0 0 auto;min-height:40px}
+#finance-workspace-panels .scroll{
+  width:100%;
+  max-width:100%;
+  overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+}
+#finance-workspace-panels input,
+#finance-workspace-panels select,
+#finance-workspace-panels textarea{
+  max-width:100%;
+}
+@media(max-width:560px){
+  .finance-view-intro{align-items:flex-start;flex-wrap:wrap}
+  .finance-user-activity-row{
+    grid-template-columns:28px minmax(0,1fr);
+    align-items:start;
+  }
+  .finance-user-activity-row time{
+    grid-column:2;
+    text-align:left;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+}
+@media(max-width:360px){
+  #finance-workspace-tabs{gap:5px}
+  #finance-workspace-tabs button{padding:8px 10px;font-size:12px}
+  .finance-user-metric{padding:9px}
+  .finance-user-metric span{overflow-wrap:anywhere}
+}
