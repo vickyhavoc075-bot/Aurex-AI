@@ -1345,10 +1345,12 @@ async function loadServerLedgerReports(){
 var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
 if($('ledger-report-refresh'))$('ledger-report-refresh').addEventListener('click',loadServerLedgerReports);
 if($('ledger-summary-refresh'))$('ledger-summary-refresh').addEventListener('click',loadServerLedgerSummary);
-loadServerLedgerSummary();
+window.aurexRefreshServerLedgerSummary=loadServerLedgerSummary;
+window.aurexRefreshServerLedgerReports=loadServerLedgerReports;
+if(window.aurexEmployee)loadServerLedgerSummary();
 if(reportNav&&reportsPanel){
  reportNav.addEventListener('click',function(){
-  if(document.body.dataset.demoRole==='user')return;
+  if(!window.aurexEmployee||(window.aurexEmployee.role!=='developer'&&!(window.aurexEmployee.departments||[]).includes('finance')))return;
   if(!reportsPanel.hidden){refreshReportCompanies();renderReportPreview();reportsPanel.scrollIntoView({behavior:'auto',block:'start'});return}
   document.querySelectorAll('main>section,main>div.grid').forEach(function(el){el.dataset.reportWasHidden=el.hidden?'1':'0';el.hidden=el!==reportsPanel});
   reportsPanel.hidden=false;refreshReportCompanies();renderReportPreview();reportsPanel.scrollIntoView({behavior:'auto',block:'start'});
@@ -1513,13 +1515,13 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed;if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();window.aurexRefreshLedger?.();window.aurexRefreshServerLedgerSummary?.();var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed;if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name}).catch(function(){});var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
       tile.hidden=!allowed;tile.disabled=!allowed;
     });
-    document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"]').forEach(function(item){item.hidden=!financeAllowed&&role!=='admin'&&role!=='developer'});
+    document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"],.sidebar-nav [data-view="today"]').forEach(function(item){item.hidden=!financeAllowed});var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!financeAllowed;
   }
   async function enterWorkspace(value){
     applyUser(value);
@@ -1767,7 +1769,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  }
  refresh.addEventListener('click',load);
  window.addEventListener('aurex-ledger-updated',load);
- load();
+ window.aurexRefreshLedger=load;
+ if(window.aurexEmployee)load();
 })();
 </script>
 <script>
