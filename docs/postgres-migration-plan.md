@@ -124,3 +124,19 @@ The PostgreSQL router intentionally returns HTTP 501 for routes not yet migrated
 - Bank reconciliation validates each selected journal against account, date, currency and signed statement amount, calculates adjusted closing balances, and writes the reconciliation, matched lines and audit event atomically.
 - Supplier/customer advance applications recheck both the unapplied advance and open invoice/bill balances under row locks before writing the application journal, application record and audit event.
 - Added unit tests for these PostgreSQL operations.
+
+### PostgreSQL API route parity audit
+
+A path-and-method audit comparing every `app.get/post/put/patch/delete('/api…')` declaration in `server.js` with the dedicated PostgreSQL router now finds **61 of 61 existing API route/method combinations represented**. This is route registration parity, not proof that every workflow is behaviorally equivalent. The PostgreSQL router's fallback still fails closed for unknown API paths.
+
+### Fresh isolated schema validation
+
+Created a clean Neon validation branch from the untouched target branch and applied all three migration files from an empty public schema:
+
+- Branch: `aurex-schema-clean-validation`
+- Branch ID: `br-noisy-frost-bi8t6qyi`
+- Result: 26 tables, 34 foreign keys, 64 indexes.
+- Verified `app_users.active`, `app_users.email_verified`, and `ledger_accounts.is_active` are all `smallint`, preserving the existing 0/1 application contract.
+- This was a manual SQL application through the Neon validation connection. The production migration runner has not yet been run against the target branch.
+
+Remaining work is end-to-end workflow testing against an isolated Neon database, a complete review of API response parity and concurrency behavior, fresh CI and browser-smoke results, deployment environment setup, production data export/import planning, and rollback verification. The target branch and Render deployment remain untouched.
