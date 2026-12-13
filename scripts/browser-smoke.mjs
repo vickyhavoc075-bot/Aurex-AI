@@ -124,7 +124,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     } else {
       await page.locator('#demo-continue').click();
     }
-    await page.waitForTimeout(150);
+    await page.waitForSelector('body:not(.demo-locked)', { timeout: 15000 });
+    await page.waitForSelector('#department-overlay.open', { timeout: 10000 });
     const loginTransition = await page.evaluate(() => ({
       bodyClass: document.body.className,
       role: document.body.dataset.demoRole || '',
