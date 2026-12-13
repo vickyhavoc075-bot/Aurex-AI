@@ -150,6 +150,7 @@
     button.addEventListener('click',()=>navigate(button.dataset.view));
   });
   byId('sidebar-settings')?.addEventListener('click',()=>navigate('settings'));
+  byId('account-logout')?.addEventListener('click',async()=>{try{await fetch('/api/auth/logout',{method:'POST'})}catch(error){}try{sessionStorage.removeItem('aurex-demo-employee-entry');sessionStorage.removeItem('aurex-demo-user-email');sessionStorage.removeItem('aurex-demo-access-type')}catch(error){}window.aurexEmployee=null;document.body.dataset.demoRole='';location.reload();});
   byId('department-close')?.addEventListener('click',closeDepartment);
   byId('command-close')?.addEventListener('click',closeCommand);
   const departmentProfiles={
