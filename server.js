@@ -411,7 +411,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
   });
   createCompany();
   res.status(201).json({created:true,companyName});
@@ -464,7 +464,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     if (activeCount>=3) return res.status(409).json({error:'The Finance workspace already has 3 active users. Disable an existing user before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
-    db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+    db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
     res.status(201).json({id,email,active:true,emailVerified:true,role,departments,message:'Employee account created and ready to sign in.'});
   } catch (err) {
     if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'An account with that email already exists.'});
