@@ -58,6 +58,17 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   const sessionLimiter=(req,res,next)=>next();
   const userLimiter=(req,res,next)=>next();
 
+
+  router.get('/health',async(_req,res)=>{
+    try { await db.query('SELECT 1');res.json({status:'ok',aiConfigured:Boolean(openai),accessControlConfigured:accessGateEnabled,
+      persistentDatabasePathConfigured:true,backupConfigured:false,backupLastSuccessAt:null,database:'connected',product:'AUREX Finance Intelligence'}); }
+    catch { res.status(503).json({status:'unavailable',database:'disconnected',product:'AUREX Finance Intelligence'}); }
+  });
+  router.get('/autonomy/status',(_req,res)=>res.json({worker:'server-side'}));
+  router.get('/backup/status',(_req,res)=>res.json({enabled:false,lastSuccessAt:null,lastError:'PostgreSQL backup and point-in-time recovery must be managed through Neon. SQLite file backups are disabled in PostgreSQL mode.'}));
+  router.post('/backup/run',(_req,res)=>res.status(503).json({error:'Manual SQLite backup is disabled in PostgreSQL mode. Use Neon backup and point-in-time recovery controls.'}));
+  router.post('/auth/register',(_req,res)=>res.status(403).json({error:'Self-registration is disabled. Ask your company administrator to create your account.'}));
+
   router.get('/health',async(_req,res)=>{
     try { await db.query('SELECT 1'); res.json({ok:true,database:'postgresql'}); }
     catch { res.status(503).json({ok:false,database:'unavailable'}); }
