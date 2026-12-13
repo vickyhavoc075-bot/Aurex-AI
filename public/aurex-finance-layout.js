@@ -139,7 +139,7 @@
     const panels=document.createElement('div');panels.id='finance-workspace-panels';const root=document.createElement('section');root.id='finance-workspace-container';root.className='finance-workspace-container';const panelMap={};
     tabs.forEach(([key,label],index)=>{
       const button=document.createElement('button');button.type='button';button.id='finance-tab-'+key;button.dataset.financeTab=key;
-      button.setAttribute('role','tab');button.setAttribute('aria-controls','finance-panel-'+key);button.setAttribute('aria-selected',String(index===0));button.tabIndex=index===0?0:-1;button.textContent=label;nav.append(button);
+      button.setAttribute('role','tab');button.setAttribute('aria-controls','finance-panel-'+key);button.setAttribute('aria-selected',String(index===0));button.tabIndex=index===0?0:-1;button.textContent=label;button.addEventListener('click',()=>selectTab(key,{keepScroll:true}));nav.append(button);
       const panel=document.createElement('section');panel.className='finance-view-panel';panel.id='finance-panel-'+key;panel.dataset.financePanel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.hidden=index!==0;panels.append(panel);panelMap[key]=panel;
     });
     root.append(nav,panels);header.insertAdjacentElement('afterend',root);
@@ -442,7 +442,7 @@
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
     }
     window.aurexSelectFinanceTab=selectTab;
-    nav.addEventListener('click',event=>{const button=event.target.closest('[data-finance-tab]');if(button)selectTab(button.dataset.financeTab,{keepScroll:true});});
+    
     nav.addEventListener('keydown',event=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;const buttons=Array.from(nav.querySelectorAll('[role=tab]'));const current=buttons.indexOf(document.activeElement);let next=current;
       if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else next=(current+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
