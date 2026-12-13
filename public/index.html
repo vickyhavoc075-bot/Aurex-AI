@@ -602,7 +602,7 @@ function persistDemoState(){
   catch(e){/* The dashboard remains usable if browser storage is unavailable. */}
 }
 var $=function(id){return document.getElementById(id)};
-function currentCurrency(){try{var s=JSON.parse(localStorage.getItem('aurex-settings')||'{}'),c=s.displayCurrency||s.currency||'INR';return /^[A-Z]{3}$/.test(c)?c:'INR'}catch(e){return'INR'}}
+function currentCurrency(){var c=window.aurexFxState&&window.aurexFxState.quote||'INR';return /^[A-Z]{3}$/.test(c)?c:'INR'}
 window.aurexFxState=window.aurexFxState||{base:'INR',quote:'INR',rate:1,rateDate:null,source:'Identity',stale:false,available:true};
 window.aurexFormatMoney=function(value,sourceCurrency,minorUnits){
  var state=window.aurexFxState,source=sourceCurrency||state.base||'INR',target=currentCurrency(),amount=Number(value)||0;
@@ -974,7 +974,9 @@ $('support-back').addEventListener('click',function(){window.returnToAurexHome?.
 $('settings-open').addEventListener('click',function(){
  closeAccountMenu();
  var c={};try{c=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}
- $('cfg-company').value=c.company||'AUREX Demo Company';$('cfg-currency').value=c.displayCurrency||c.currency||'INR';$('cfg-theme').value=c.theme||'system';
+ $('cfg-company').value='';$('cfg-currency').value=window.aurexFxState.quote||'INR';$('cfg-theme').value=c.theme||'system';
+ fetch('/api/settings/company',{cache:'no-store'}).then(async function(r){var d=await r.json();if(r.ok)$('cfg-company').value=d.name}).catch(function(){});
+ fetch('/api/settings/currency',{cache:'no-store'}).then(async function(r){var d=await r.json();if(r.ok)$('cfg-currency').value=d.displayCurrency}).catch(function(){});
  renderRecurringFlows();
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='settings-panel'});
  $('settings-panel').hidden=false;
@@ -999,7 +1001,7 @@ $('cfg-save').addEventListener('click',async function(){
   if(!companyResponse.ok)throw new Error(companyData.error||'Company name could not be saved.');
   const response=await fetch('/api/settings/currency',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayCurrency:c.displayCurrency})}),data=await response.json();
   if(!response.ok)throw new Error(data.error||'Display currency could not be saved.');
-  c.company=companyData.name;c.displayCurrency=data.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(c));window.applyAurexTheme(c.theme);
+  c.company=companyData.name;c.displayCurrency=data.displayCurrency;var themeSettings={};try{themeSettings=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}themeSettings.theme=c.theme;localStorage.setItem('aurex-settings',JSON.stringify(themeSettings));window.applyAurexTheme(c.theme);
   window.aurexFxState.base=data.baseCurrency;window.aurexFxState.quote=data.displayCurrency;
   await window.aurexRefreshFx();$('cfg-status').textContent='Company settings saved. Accounting entries remain in '+data.baseCurrency+'.';
  }catch(e){$('cfg-status').textContent=e.message}
@@ -1932,7 +1934,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   try{
    const settingsResponse=await fetch('/api/settings/currency'),settings=await settingsResponse.json();if(!settingsResponse.ok)throw new Error(settings.error||'Company currency settings unavailable.');
    state.base=settings.baseCurrency;state.quote=settings.displayCurrency;
-   const saved=JSON.parse(localStorage.getItem('aurex-settings')||'{}');saved.displayCurrency=settings.displayCurrency;localStorage.setItem('aurex-settings',JSON.stringify(saved));
+   
    
    const selector=document.getElementById('cfg-currency');if(selector)selector.value=state.quote;
    if(state.base===state.quote){state.rate=1;state.rateDate=new Date().toISOString().slice(0,10);state.source='Identity';state.stale=false;state.available=true}
