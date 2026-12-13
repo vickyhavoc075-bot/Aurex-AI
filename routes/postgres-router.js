@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import { DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','operations','customer_success','risk','strategy']);
@@ -94,7 +95,7 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
         const again=await client.query('SELECT COUNT(*)::int AS count FROM app_users');
         if(Number(again.rows[0]?.count||0)>0)throw new Error('An administrator account was already created. Sign in instead.');
         await client.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,companyName,'INR']);
-        for(const account of (await import('../ledger-engine.js')).DEFAULT_CHART_OF_ACCOUNTS) {
+        for(const account of DEFAULT_CHART_OF_ACCOUNTS) {
           await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5)',
             [companyId,account.code,account.name,account.type,account.normalBalance]);
         }
