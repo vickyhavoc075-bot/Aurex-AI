@@ -479,7 +479,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email}));
   });
   create();res.status(201).json({companyId,name,adminEmail:email});
@@ -501,7 +501,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,id,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true}));
   });
   createCompany();
@@ -519,7 +519,7 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
    let demoUser=db.prepare('SELECT id FROM app_users WHERE email=?').get(demoEmail);
    if(!demoUser){
     const {salt,hash}=await hashAccountPassword(demoPassword),id=crypto.randomUUID();
-    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,TRUE,'demo-company','admin',?)").run(id,demoEmail,hash,salt,JSON.stringify(['finance']));
+    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,TRUE,'demo-company','admin',?)").run(id,demoEmail,hash,salt,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
    }
   }
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
