@@ -61,7 +61,7 @@ function sanitizeFinanceWorkspaceState(input) {
     if(depth>8)return null;
     if(value===null||typeof value==='boolean')return value;
     if(typeof value==='number')return Number.isFinite(value)?value:null;
-    if(typeof value==='string')return value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g,'').slice(0,4000);
+    if(typeof value==='string')return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').slice(0,4000);
     if(Array.isArray(value))return value.slice(0,5000).map(item=>clean(item,depth+1));
     if(typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype){
       return Object.fromEntries(Object.entries(value).slice(0,100).map(([key,item])=>[String(key).slice(0,100),clean(item,depth+1)]));
