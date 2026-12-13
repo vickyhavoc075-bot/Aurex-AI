@@ -67,9 +67,10 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     await page.locator('#demo-login-form').waitFor({ state: 'visible' });
     await page.locator('#demo-access-type').selectOption(accessType);
     if (contextOptions.isMobile) {
-      // Mobile emulation has a known login-overlay hit-test issue; submit the real form event
-      // so the test can reach and physically tap-test the Finance workspace controls.
-      await page.locator('#demo-login-form').evaluate(form => form.requestSubmit());
+      // Fire the actual Login button click handlers (department entry + form submit).
+      // This bypasses only the known Playwright coordinate issue on the fixed desktop viewport;
+      // Finance tab interactions below still use real mobile touch taps.
+      await page.locator('#demo-continue').evaluate(button => button.click());
     } else {
       await page.locator('#demo-continue').click();
     }
