@@ -50,7 +50,7 @@ This is a significant improvement over the previous demo login, but it still req
 
 When `DB_PATH` is configured, AUREX creates a SQLite snapshot at startup and then every 24 hours. The latest 14 snapshots are retained. By default, backups are stored in a `backups` directory beside the database; set `BACKUP_DIR` to select another directory on persistent storage. Administrators can inspect backup status and trigger a manual snapshot in Settings.
 
-Backups are local files, not off-site disaster recovery. Configure a separate protected backup destination and test restoration before relying on them for production recovery. Do not place backup files on an ephemeral filesystem.
+Backups are local files, not off-site disaster recovery. Configure a separate protected backup destination and test restoration before relying on them for production recovery. Do not place backup files on an ephemeral filesystem. To restore, stop the running AUREX service first, then run `DB_PATH=/path/to/aurex.sqlite npm run db:restore -- /path/to/backup.sqlite`. The restore utility checks SQLite integrity and preserves the previous database beside the target before replacing it. Never run a restore while the application is writing to the database.
 
 ### Document extraction
 
