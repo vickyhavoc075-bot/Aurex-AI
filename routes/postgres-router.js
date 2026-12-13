@@ -137,6 +137,27 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try {
       const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
       if(!validEmail(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
+      if(process.env.AUREX_DEMO_MODE==='1'){
+        const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+        const demoPassword=String(process.env.AUREX_DEMO_LOGIN_PASSWORD||'');
+        if(!demoPassword||email!==demoEmail||!constantTimeTextEqual(password,demoPassword))return res.status(401).json({error:'The demo login details are incorrect.'});
+        const {salt,hash}=await hashAccountPassword(demoPassword);
+        await db.transaction(async client=>{
+          await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-demo-company','AUREX Demo','INR') ON CONFLICT(id) DO NOTHING");
+          for(const account of DEFAULT_CHART_OF_ACCOUNTS){
+            await client.query('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,code) DO NOTHING',
+              ['aurex-demo-company',account.code,account.name,account.type,account.normalBalance]);
+          }
+          const existing=await client.query('SELECT id FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[demoEmail]);
+          if(existing.rowCount){
+            await client.query("UPDATE app_users SET password_hash=$1,password_salt=$2,active=1,email_verified=1,company_id='aurex-demo-company',role='admin',departments_json='[\"finance\"]'::jsonb WHERE id=$3",
+              [hash,salt,existing.rows[0].id]);
+          }else{
+            await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,1,'aurex-demo-company','admin','[\"finance\"]'::jsonb)",
+              [crypto.randomUUID(),demoEmail,hash,salt]);
+          }
+        });
+      }
       const result=await db.query('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE lower(email)=lower($1)',[email]);
       const user=result.rows[0];
       if(!user||Number(user.active)!==1)return res.status(401).json({error:'The email or password is incorrect.'});
