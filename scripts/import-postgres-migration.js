@@ -30,8 +30,10 @@ const uploadedObjects=[];
 try {
   const migration=(await pool.query('SELECT version FROM public.aurex_schema_migrations ORDER BY version DESC LIMIT 1')).rows[0]?.version;
   if(migration!=='0003_legacy_flag_compatibility.sql')throw new Error('Target Neon schema migrations are incomplete.');
-  const state=await pool.query('SELECT (SELECT COUNT(*) FROM companies)::int AS companies,(SELECT COUNT(*) FROM app_users)::int AS users,(SELECT COUNT(*) FROM journal_entries)::int AS journals');
-  if(Number(state.rows[0].companies)||Number(state.rows[0].users)||Number(state.rows[0].journals))throw new Error('Target Neon database already contains business data. Import refuses to overwrite or merge into a populated database.');
+  for(const table of tableOrder) {
+    const count=await pool.query('SELECT COUNT(*)::int AS count FROM '+table);
+    if(Number(count.rows[0].count))throw new Error('Target Neon table '+table+' already contains data. Import refuses to overwrite or merge into a populated database.');
+  }
   const tables={};
   for(const table of tableOrder) {
     const descriptor=manifest.tables?.[table];
