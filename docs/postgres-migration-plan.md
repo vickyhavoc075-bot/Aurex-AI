@@ -1,0 +1,47 @@
+# AUREX Finance PostgreSQL Migration
+
+## Decision
+
+Move the Finance application from embedded SQLite (better-sqlite3) to managed PostgreSQL while keeping the Render web service on its Free plan. The target provider for the first deployment is Neon PostgreSQL. The application must not depend on a Render persistent disk.
+
+## Current-state audit (branch: aurex-finance-completion)
+
+- The application opens SQLite synchronously in server.js using better-sqlite3.
+- Schema creation, incremental schema changes, demo-company seeding, and account seeding run during server startup in server.js.
+- Finance engines and background workers receive the SQLite database handle and use synchronous prepare().get/all/run, exec, pragma, and transaction calls.
+- The document worker stores uploaded file bytes in a SQLite BLOB column.
+- The backup engine and restore script use SQLite file snapshots and SQLite integrity checks.
+- The FX, autonomy, ledger, finance reporting, fixed-asset and document-processing paths are coupled to the synchronous SQLite API.
+- SQLite-specific SQL and behavior are present (for example, INSERT OR IGNORE, INSERT OR REPLACE, sqlite_master, PRAGMA, AUTOINCREMENT, datetime('now', ...), and ON CONFLICT).
+
+## Migration approach
+
+This is an application-wide persistence migration, not a connection-string-only change. PostgreSQL drivers are asynchronous; the existing synchronous SQLite interface cannot safely be pointed at PostgreSQL. Refactor database access to an asynchronous PostgreSQL repository/query layer and migrate all callers.
+
+1. Add PostgreSQL schema migrations and a migration runner. Use PostgreSQL-native types, constraints, indexes, identity columns, and explicit transactional migrations.
+2. Introduce a PostgreSQL pool using DATABASE_URL and TLS settings appropriate for the hosted provider. Fail closed in production when the URL is absent; never silently create a local SQLite file.
+3. Move schema creation, upgrades, and demo seed behavior into versioned migrations. Preserve tenant scoping and backend authorization.
+4. Refactor server routes, ledger/finance engines, reporting, FX, fixed assets, autonomy, and document workers to await repository operations. Preserve transaction boundaries and idempotency constraints.
+5. Move uploaded document bytes out of database rows into durable object storage (or a provider-supported durable blob store); retain metadata, checksum, and tenant ownership in PostgreSQL. Do not put uploaded files on Render's ephemeral filesystem.
+6. Replace SQLite file backup/restore with provider-supported PostgreSQL backup/PITR policy and a documented export/restore procedure. Remove the SQLite-only backup startup path from the production PostgreSQL configuration.
+7. Add integration tests against a real PostgreSQL service for migrations, tenant isolation, auth/session flows, ledger posting and rollback, settlement/refund invariants, document metadata, concurrency, and restart persistence.
+8. Update Render environment configuration to use only a secret DATABASE_URL; deploy only after CI passes. Do not change the live service or merge this branch until verified.
+
+## Data safety and rollout
+
+- Keep the existing SQLite branch and deployment untouched as a rollback reference.
+- Do not automatically migrate demo/test data into a live database.
+- If the existing Render instance contains any user-entered data, export and validate it before cutover. Never overwrite a populated PostgreSQL database during startup.
+- Use additive, versioned migrations; do not drop or rewrite user data without a separately verified backup and explicit approval.
+- Verify that a workspace, users, clients, ledger entries, uploaded document metadata, and sessions survive application restarts and redeploys.
+
+## Acceptance criteria
+
+- Render Free deployment works without a persistent disk.
+- No production code path opens or writes a local SQLite database.
+- PostgreSQL migrations run safely and idempotently.
+- All finance integration tests pass against PostgreSQL, including multi-tenant isolation and transactional rollback.
+- Browser smoke tests pass on desktop, iPhone Safari, and Android Chrome.
+- Uploaded documents remain retrievable after restart/redeploy.
+- Backup/restore and operational recovery are documented and tested.
+- No production cutover occurs until all acceptance criteria are met.
