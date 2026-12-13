@@ -1289,3 +1289,26 @@ main,
 .app-header{z-index:10!important}
 #finance-workspace-tabs{position:sticky!important;top:0!important;z-index:30!important;isolation:isolate}
 #finance-workspace-tabs button{position:relative;z-index:1;pointer-events:auto!important;touch-action:manipulation}
+
+
+/* Final Finance navigation hit-testing layer for fixed desktop viewport on phones.
+   Keep the header below the tab rail in the same main stacking context. */
+.app-header{z-index:0!important}
+#finance-workspace-container{position:relative!important;z-index:1!important}
+#finance-workspace-tabs{
+  position:sticky!important;
+  top:0!important;
+  z-index:1001!important;
+  isolation:isolate!important;
+  pointer-events:auto!important;
+}
+#finance-workspace-tabs button{
+  position:relative!important;
+  z-index:1!important;
+  display:inline-flex!important;
+  flex:0 0 auto!important;
+  box-sizing:border-box!important;
+  margin:0 1px!important;
+  pointer-events:auto!important;
+  touch-action:manipulation!important;
+}
