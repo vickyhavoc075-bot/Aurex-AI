@@ -12,7 +12,7 @@ function validISODate(value) {
   return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
 }
 
-async function extract(openai, fileName, mimeType, bytes) {
+export async function extractDocument(openai, fileName, mimeType, bytes) {
   if (!SUPPORTED.has(mimeType)) throw new Error('Automatic reading supports PDF, JPG, PNG, WEBP, XLSX, DOCX and CSV. Legacy XLS and DOC files are not supported.');
   const dataBase64=bytes.toString('base64');
   const signature={
@@ -61,7 +61,7 @@ function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},s
       if(!job)return;
       if(!openai) throw new Error('Document reading is not configured. Set OPENAI_API_KEY on the server.');
       const bytes=await storage.download(job.storage_key);
-      const extracted=await extract(openai,job.file_name,job.mime_type,bytes);
+      const extracted=await extractDocument(openai,job.file_name,job.mime_type,bytes);
       const status=extracted.confidence==='low'||extracted.needs_review.length?'needs_review':'ready_for_review';
       await db.transaction(async client=>{
         if(extracted.document_type==='bank_statement'&&Array.isArray(extracted.bank_transactions)){
