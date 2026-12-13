@@ -27,6 +27,7 @@ if([...manifest.companyIds].sort().join(',')!==requestedIds.join(','))throw new 
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:true},max:2,application_name:'aurex-sqlite-migration'});
 const storage=createDocumentStorage();
 const uploadedObjects=[];
+let committed=false;
 try {
   const migration=(await pool.query('SELECT version FROM public.aurex_schema_migrations ORDER BY version DESC LIMIT 1')).rows[0]?.version;
   if(migration!=='0003_legacy_flag_compatibility.sql')throw new Error('Target Neon schema migrations are incomplete.');
@@ -76,7 +77,13 @@ try {
       const available=(await client.query('SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2',['public',table])).rows.map(row=>row.column_name);
       const allowed=new Set(available);
       for(const row of rows) {
-        const values=Object.entries(row).filter(([column,value])=>allowed.has(column)&&column!=='file_data'&&value!==undefined);
+        const values=Object.entries(row).filter(([column,value])=>allowed.has(column)&&column!=='file_data'&&value!==undefined).map(([column,value])=>{
+          if(jsonbColumns.has(column)&&value!=null) {
+            const parsed=typeof value==='string'?JSON.parse(value):value;
+            return [column,JSON.stringify(parsed)];
+          }
+          return [column,value];
+        });
         const columns=values.map(([column])=>column);
         for(const column of columns)if(!/^[a-z_][a-z0-9_]*$/.test(column))throw new Error('Invalid column name in export: '+column);
         const placeholders=values.map(([column],index)=>'$'+(index+1)+(jsonbColumns.has(column)?'::jsonb':''));
@@ -95,6 +102,7 @@ try {
       if(Number(orphanLines.rows[0].count))throw new Error('Imported journal lines have missing parent entries for company '+companyId+'.');
     }
     await client.query('COMMIT');
+    committed=true;
   } catch(error) {
     try{await client.query('ROLLBACK')}catch{}
     throw error;
@@ -105,7 +113,7 @@ try {
     note:'Existing app_sessions were intentionally excluded; users must sign in again.'
   },null,2));
 } catch(error) {
-  for(const object of uploadedObjects)try{await storage.remove(object.key)}catch(cleanupError){console.error('Failed to clean up migration object:',object.key,cleanupError?.message||cleanupError)}
+  if(!committed)for(const object of uploadedObjects)try{await storage.remove(object.key)}catch(cleanupError){console.error('Failed to clean up migration object:',object.key,cleanupError?.message||cleanupError)}
   throw error;
 } finally {
   storage.close();
