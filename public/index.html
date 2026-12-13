@@ -1555,7 +1555,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   if(!gate||!form||!button)return;
   var nativeFetch=window.fetch.bind(window);
   window.fetch=function(input,options){var opts=options||{},method=String(opts.method||'GET').toUpperCase();if(!['GET','HEAD','OPTIONS'].includes(method)&&window.aurexCsrfToken){var headers=new Headers(opts.headers||{});headers.set('X-AUREX-CSRF',window.aurexCsrfToken);opts=Object.assign({},opts,{headers:headers})}return nativeFetch(input,opts).then(function(response){if(response.status===401&&window.aurexEmployee&&!String(input).includes('/api/auth/')){window.aurexEmployee=null;window.aurexCsrfToken=null;location.reload()}return response})};
-  var user=null;
+  var user=null,loginInProgress=false;
   function showError(message){if(error){error.textContent=message;error.hidden=false}}
   function applyUser(value){
     user=value;window.aurexEmployee=value;if(typeof window.aurexLoadCompanyFinanceState==='function')window.aurexLoadCompanyFinanceState();
@@ -1596,12 +1596,14 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         button.textContent='Sign in';
       }
       var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
-      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}}
+      if(loginInProgress)return;
+      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){if(loginInProgress)return;await enterWorkspace(session.user,session.csrfToken);return;}}
+      if(loginInProgress)return;
       gate.hidden=false;document.body.classList.add('demo-locked');
-    }catch(e){gate.hidden=false;document.body.classList.add('demo-locked');showError('AUREX could not reach the sign-in service. Refresh and try again.');}
+    }catch(e){if(loginInProgress)return;gate.hidden=false;document.body.classList.add('demo-locked');showError('AUREX could not reach the sign-in service. Refresh and try again.');}
   }
   form.addEventListener('submit',async function(event){
-    event.preventDefault();error.hidden=true;button.disabled=true;
+    event.preventDefault();if(loginInProgress)return;loginInProgress=true;error.hidden=true;button.disabled=true;
     var email=document.getElementById('demo-login-email').value.trim();
     var password=document.getElementById('demo-login-password').value;
     try{
@@ -1617,7 +1619,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       }
       await enterWorkspace(result.user,result.csrfToken);
     }catch(e){showError(e.message||'Sign in failed.');}
-    finally{button.disabled=false;}
+    finally{loginInProgress=false;button.disabled=false;}
   });
   initialise();
 })();
