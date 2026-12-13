@@ -435,6 +435,107 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
     }
   });
 
+
+  router.get('/ledger/audit-events',async(req,res)=>{
+    try {
+      const events=(await db.query(`SELECT e.id,e.actor_user_id,u.email AS actor_email,e.event_type,e.entity_id,e.details_json,e.created_at
+        FROM ledger_audit_events e LEFT JOIN app_users u ON u.id=e.actor_user_id
+        WHERE e.company_id=$1 ORDER BY e.id DESC LIMIT 200`,[req.user.company_id])).rows;
+      res.json({events:events.map(event=>({...event,details:event.details_json||{}}))});
+    } catch { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
+  });
+  router.get('/ledger/reconciliations',async(req,res)=>{
+    try {
+      const rows=(await db.query(`SELECT id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,created_at,reconciled_at
+        FROM bank_reconciliations WHERE company_id=$1 ORDER BY statement_end DESC,created_at DESC LIMIT 100`,[req.user.company_id])).rows;
+      res.json({reconciliations:rows.map(row=>({...row,statement_closing_minor:Number(row.statement_closing_minor),book_closing_minor:Number(row.book_closing_minor),difference_minor:Number(row.difference_minor)}))});
+    } catch { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
+  });
+  router.get('/ledger/journals',async(req,res)=>{
+    try {
+      const headers=(await db.query(`SELECT e.id,e.entry_date,e.currency,e.source_type,e.source_id,e.description,e.total_debit_minor,e.total_credit_minor,e.created_at,
+        s.settlement_type,src.source_id AS settled_source_id,src.description AS settled_description,s.amount_minor AS settled_amount_minor
+        FROM journal_entries e LEFT JOIN ledger_settlements s ON s.settlement_journal_entry_id=e.id AND s.company_id=e.company_id
+        LEFT JOIN journal_entries src ON src.id=s.source_journal_entry_id AND src.company_id=e.company_id
+        WHERE e.company_id=$1 ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 100`,[req.user.company_id])).rows;
+      const journals=[];
+      for(const header of headers) {
+        const lines=(await db.query('SELECT line_number,account_code,debit_minor,credit_minor,memo FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2 ORDER BY line_number',[header.id,req.user.company_id])).rows;
+        journals.push({...header,total_debit_minor:Number(header.total_debit_minor),total_credit_minor:Number(header.total_credit_minor),
+          lines:lines.map(line=>({...line,debit_minor:Number(line.debit_minor),credit_minor:Number(line.credit_minor)}))});
+      }
+      res.json({journals});
+    } catch { res.status(500).json({error:'Ledger history could not be loaded.'}); }
+  });
+
+  router.get('/finance/forecast-settings',async(req,res)=>{
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      const row=(await db.query('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=$1',[req.user.company_id])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company?.base_currency||'INR'}).resolvedOptions().maximumFractionDigits;
+      const flows=Array.isArray(row?.recurring_flows_json)?row.recurring_flows_json:[];
+      res.json({configured:Boolean(row),cashBuffer:Number(row?.cash_buffer_minor||0)/scale,collectionSpeedDays:Number(row?.collection_speed_days||0),
+        recurringFlows:flows.map(flow=>({...flow,amount:Number(flow.amountMinor||0)/scale,amountMinor:undefined}))});
+    } catch { res.status(500).json({error:'Finance forecast settings could not be loaded.'}); }
+  });
+  router.put('/finance/forecast-settings',async(req,res)=>{
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company settings were not found.'});
+      if(req.body?.recurringFlows!==undefined&&!Array.isArray(req.body.recurringFlows))return res.status(400).json({error:'Recurring cash-flow assumptions must be provided as a list.'});
+      const cashBuffer=Number(req.body?.cashBuffer??0),collectionSpeedDays=Number(req.body?.collectionSpeedDays??0),flows=Array.isArray(req.body?.recurringFlows)?req.body.recurringFlows:[];
+      if(!Number.isFinite(cashBuffer)||cashBuffer<0||cashBuffer>1e12)return res.status(400).json({error:'Cash buffer must be between 0 and 1,000,000,000,000.'});
+      if(!Number.isInteger(collectionSpeedDays)||collectionSpeedDays<0||collectionSpeedDays>60)return res.status(400).json({error:'Collection speed must be a whole number from 0 to 60 days.'});
+      if(flows.length>100)return res.status(413).json({error:'A maximum of 100 recurring cash-flow assumptions can be saved.'});
+      const safeFlows=flows.map(flow=>{
+        const label=String(flow?.label||'').trim().slice(0,100),direction=String(flow?.direction||''),amount=Number(flow?.amount),startDate=String(flow?.startDate||''),intervalDays=Number(flow?.intervalDays);
+        if(!label||!['inflow','outflow'].includes(direction)||!Number.isFinite(amount)||amount<=0||amount>1e12||!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||Number.isNaN(Date.parse(startDate+'T00:00:00Z'))||new Date(startDate+'T00:00:00Z').toISOString().slice(0,10)!==startDate||![7,14,30,90,365].includes(intervalDays))throw new Error('Each recurring flow needs a label, direction, positive amount, valid start date and supported interval.');
+        return {id:String(flow.id||crypto.randomUUID()).slice(0,80),label,direction,amountMinor:toMinorUnits(amount,company.base_currency),startDate,intervalDays};
+      });
+      const bufferMinor=cashBuffer===0?0:toMinorUnits(cashBuffer,company.base_currency);
+      await db.transaction(async client=>{
+        await client.query(`INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by)
+          VALUES($1,$2,$3,$4::jsonb,$5) ON CONFLICT(company_id) DO UPDATE SET cash_buffer_minor=excluded.cash_buffer_minor,
+          collection_speed_days=excluded.collection_speed_days,recurring_flows_json=excluded.recurring_flows_json,updated_by=excluded.updated_by,updated_at=now()`,
+          [req.user.company_id,bufferMinor,collectionSpeedDays,JSON.stringify(safeFlows),req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'forecast_settings_updated',req.user.company_id,JSON.stringify({cashBufferMinor:bufferMinor,collectionSpeedDays,recurringFlowCount:safeFlows.length})]);
+      });
+      res.json({saved:true});
+    } catch(error) { res.status(400).json({error:error.message||'Finance forecast settings could not be saved.'}); }
+  });
+  router.get('/finance/open-items',async(req,res)=>{
+    try {
+      const companyId=req.user.company_id,company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      const type=String(req.query.type||'all');
+      if(!['all','receivable','payable','tax'].includes(type))return res.status(400).json({error:'Choose all, receivable, payable or tax.'});
+      const defs=[
+        {kind:'receivable',source:'customer_invoice',account:'1100',settlement:'customer_receipt',table:'ledger_customer_advance_applications',column:'invoice_journal_entry_id',refund:'customer_refund',side:'debit'},
+        {kind:'payable',source:'supplier_bill',account:'2000',settlement:'supplier_payment',table:'ledger_supplier_advance_applications',column:'bill_journal_entry_id',refund:'supplier_refund',side:'credit'},
+        {kind:'tax',source:'tax_liability',account:'2100',settlement:'tax_payment',table:null,column:null,refund:null,side:'credit'}
+      ].filter(def=>type==='all'||def.kind===type);
+      const items=[];
+      for(const def of defs) {
+        const rows=(await db.query(`SELECT r.journal_entry_id,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,e.description,
+          COALESCE(SUM(l.${def.side}_minor),0) AS gross_minor FROM ledger_references r
+          JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+          JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=$3
+          WHERE r.company_id=$1 AND r.source_type=$2 GROUP BY r.journal_entry_id,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,e.description
+          ORDER BY e.entry_date DESC,e.created_at DESC`,[companyId,def.source,def.account])).rows;
+        for(const row of rows) {
+          const settled=(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2 AND settlement_type=$3',[companyId,row.journal_entry_id,def.settlement])).rows[0]?.amount||0;
+          const advanced=def.table?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM '+def.table+' WHERE company_id=$1 AND '+def.column+'=$2',[companyId,row.journal_entry_id])).rows[0]?.amount||0:0;
+          const refunded=def.refund?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_movements WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,def.refund,row.party_key,row.external_reference])).rows[0]?.amount||0:0;
+          const gross=Number(row.gross_minor),paid=Number(settled)+Number(advanced)+Number(refunded),balance=Math.max(0,gross-paid);
+          if(balance>0)items.push({type:def.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,
+            dueDate:row.due_date||row.entry_date,expectedDate:row.expected_date||row.due_date||row.entry_date,description:row.description,
+            grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:paid>0?'part-paid':'open'});
+        }
+      }
+      res.json({currency:company?.base_currency||'INR',items:items.sort((a,b)=>String(b.date).localeCompare(String(a.date)))});
+    } catch { res.status(500).json({error:'Outstanding invoices and supplier bills could not be loaded.'}); }
+  });
+
   router.get('/ledger/fixed-assets',async(req,res)=>{
     try {
       const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
