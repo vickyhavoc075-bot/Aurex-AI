@@ -44,6 +44,8 @@ async function auditVisibleButtonHitTargets(page, label) {
       return {
         name: (button.innerText || button.getAttribute('aria-label') || button.id || 'unnamed').trim().slice(0, 70),
         hit: hit === button || button.contains(hit),
+        blocker: hit ? { tag: hit.tagName, id: hit.id || '', className: typeof hit.className === 'string' ? hit.className.slice(0,160) : '', pointerEvents: getComputedStyle(hit).pointerEvents, zIndex: getComputedStyle(hit).zIndex } : null,
+        buttonRect: { left: Math.round(rect.left), top: Math.round(rect.top), right: Math.round(rect.right), bottom: Math.round(rect.bottom) },
         width: Math.round(rect.width),
         height: Math.round(rect.height)
       };
