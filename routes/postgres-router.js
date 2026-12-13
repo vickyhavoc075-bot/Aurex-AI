@@ -402,14 +402,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id AND l.status='matched') AS matched_count
         FROM bank_statement_imports i JOIN company_documents d ON d.id=i.document_id
         WHERE i.company_id=$1 ORDER BY i.created_at DESC LIMIT 50`,[req.user.company_id])).rows;
-      res.json({imports});
+      res.json({imports:imports.map(row=>({...row,line_count:Number(row.line_count||0),matched_count:Number(row.matched_count||0),opening_balance:row.opening_balance==null?null:Number(row.opening_balance),closing_balance:row.closing_balance==null?null:Number(row.closing_balance)}))});
     } catch { res.status(500).json({error:'Bank statement imports could not be loaded.'}); }
   });
   router.get('/bank-statement-imports/:id',requirePrivateDocumentStorage,async(req,res)=>{
     const item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
     if(!item)return res.status(404).json({error:'Bank statement import not found.'});
     const lines=(await db.query('SELECT * FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 ORDER BY line_date,id',[item.id,req.user.company_id])).rows;
-    res.json({import:item,lines});
+    res.json({import:{...item,opening_balance:item.opening_balance==null?null:Number(item.opening_balance),closing_balance:item.closing_balance==null?null:Number(item.closing_balance)},lines:lines.map(line=>({...line,amount_minor:Number(line.amount_minor||0),balance_minor:line.balance_minor==null?null:Number(line.balance_minor)}))});
   });
   router.post('/bank-statement-lines/:id/match',requirePrivateDocumentStorage,async(req,res)=>{
     try {
@@ -504,7 +504,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const journals=[];
       for(const header of headers) {
         const lines=(await db.query('SELECT line_number,account_code,debit_minor,credit_minor,memo FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2 ORDER BY line_number',[header.id,req.user.company_id])).rows;
-        journals.push({...header,total_debit_minor:Number(header.total_debit_minor),total_credit_minor:Number(header.total_credit_minor),
+        journals.push({...header,total_debit_minor:Number(header.total_debit_minor),total_credit_minor:Number(header.total_credit_minor),settled_amount_minor:header.settled_amount_minor==null?null:Number(header.settled_amount_minor),
           lines:lines.map(line=>({...line,debit_minor:Number(line.debit_minor),credit_minor:Number(line.credit_minor)}))});
       }
       res.json({journals});
@@ -584,7 +584,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
         JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
         WHERE a.company_id=$1 ORDER BY a.created_at DESC`,[req.user.company_id])).rows;
-      res.json({assets:rows});
+      res.json({assets:rows.map(row=>({...row,cost_minor:Number(row.cost_minor||0),residual_minor:Number(row.residual_minor||0),accumulated_depreciation_minor:Number(row.accumulated_depreciation_minor||0)}))});
     } catch { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
   });
   router.post('/ledger/fixed-assets',async(req,res)=>{
