@@ -39,6 +39,6 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
   assert.equal(transactionCount,1);
   assert.ok(calls.some(call=>call.sql==='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'));
   assert.ok(calls.filter(call=>call.sql!=='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ').every(call => call.values.length > 0));
-  assert.ok(calls.some(call => call.sql.includes('a.is_active=1')));
+  assert.ok(calls.some(call => call.sql.includes('a.is_active=TRUE')));
   assert.ok(calls.every(call => !call.sql.includes('=?')));
 });
