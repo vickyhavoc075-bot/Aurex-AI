@@ -428,12 +428,19 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const journalDate=journal.entry_date instanceof Date?journal.entry_date.toISOString().slice(0,10):journal.entry_date;
       const signed=line.direction==='credit'?Number(line.amount_minor):-Number(line.amount_minor);
       if(journal.currency!==company.base_currency||Number(journal.net_minor)!==signed||journalDate!==lineDate)return res.status(409).json({error:'Date, signed amount or currency does not exactly match. Check the source and ledger; do not force a match.'});
-      const already=await db.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,journalId]);
-      if(already.rowCount)return res.status(409).json({error:'This ledger entry has already been reconciled.'});
-      const updated=await db.query("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=$1 WHERE id=$2 AND company_id=$3 AND status='pending_review'",[journalId,line.id,req.user.company_id]);
-      if(!updated.rowCount)return res.status(409).json({error:'Statement line changed during review. Refresh and retry.'});
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const latest=(await client.query('SELECT * FROM bank_statement_import_lines WHERE id=$1 AND company_id=$2 FOR UPDATE',[line.id,req.user.company_id])).rows[0];
+        if(!latest||latest.status!=='pending_review') { const error=new Error('Statement line changed during review. Refresh and retry.');error.status=409;throw error; }
+        const importRow=(await client.query('SELECT status FROM bank_statement_imports WHERE id=$1 AND company_id=$2 FOR UPDATE',[latest.import_id,req.user.company_id])).rows[0];
+        if(!importRow||importRow.status==='reconciled') { const error=new Error('This statement has already been reconciled.');error.status=409;throw error; }
+        const already=await client.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,journalId]);
+        if(already.rowCount) { const error=new Error('This ledger entry has already been reconciled.');error.status=409;throw error; }
+        const updated=await client.query("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=$1 WHERE id=$2 AND company_id=$3 AND status='pending_review'",[journalId,line.id,req.user.company_id]);
+        if(!updated.rowCount) { const error=new Error('Statement line changed during review. Refresh and retry.');error.status=409;throw error; }
+      });
       res.json({matched:true,lineId:line.id,journalEntryId:journalId});
-    } catch(error) { res.status(400).json({error:error.message||'Statement line could not be matched.'}); }
+    } catch(error) { res.status(error.status||400).json({error:error.message||'Statement line could not be matched.'}); }
   });
   router.post('/bank-statement-imports/:id/reconcile',requirePrivateDocumentStorage,async(req,res)=>{
     try {
