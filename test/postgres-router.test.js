@@ -86,3 +86,22 @@ test('PostgreSQL demo mode provisions the reserved Finance workspace and authent
   assert.ok(String(response.headers.get('set-cookie')).includes('aurex_session='));
   assert.equal(user.company_id, 'aurex-demo-company');
 });
+
+
+test('PostgreSQL router covers every API endpoint used by the Finance frontend', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const uiFiles = await Promise.all([
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8')
+  ]);
+  const ui = uiFiles.join('\n');
+  const router = await readFile(new URL('../routes/postgres-router.js', import.meta.url), 'utf8');
+  const apiBases = new Set([...ui.matchAll(/(?:fetch|apiFetch|requestJson)\s*\(\s*[\x60'"](\/api\/[^\x60'"\s?]+)/g)]
+    .map(match => match[1].replace(/\/+$/, '')));
+  const routes = [...router.matchAll(/router\.(?:get|post|put|patch|delete)\s*\(\s*['"](\/[^'"]+)/g)]
+    .map(match => '/api' + match[1]);
+  const unmatched = [...apiBases].filter(path => !routes.some(route => path === route ||
+    path.startsWith(route.replace(/:[^/]+/g, ''))));
+  assert.deepEqual(unmatched, [], 'Finance UI API calls missing PostgreSQL routes');
+});
