@@ -5,6 +5,7 @@ import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
 import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
 import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 import { postTransactionPostgres } from '../ledger-postgres.js';
+import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance']);
@@ -301,6 +302,87 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
         payablesMinor:report.workingCapital.payablesMinor,netProfitMinor:report.profitAndLoss.netProfitMinor,
         balanceSheetDifferenceMinor:report.balanceSheet.balancingDifferenceMinor});
     } catch(error) { res.status(400).json({error:error.message||'Finance dashboard summary could not be generated.'}); }
+  });
+
+
+  router.get('/ledger/fixed-assets',async(req,res)=>{
+    try {
+      const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
+        JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
+        WHERE a.company_id=$1 ORDER BY a.created_at DESC`,[req.user.company_id])).rows;
+      res.json({assets:rows});
+    } catch { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
+  });
+  router.post('/ledger/fixed-assets',async(req,res)=>{
+    const companyId=req.user.company_id;
+    try {
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      if(!company)return res.status(404).json({error:'Company ledger was not found.'});
+      const asset=normalizeFixedAsset(req.body?.asset,company.base_currency);
+      const journalId=String(req.body?.acquisitionJournalId||'').trim();
+      const journal=(await db.query("SELECT id,entry_date,source_type FROM journal_entries WHERE id=$1 AND company_id=$2",[journalId,companyId])).rows[0];
+      if(!journal||journal.source_type!=='fixed_asset_purchase')return res.status(409).json({error:'Register the asset against a posted fixed-asset acquisition journal.'});
+      const debit=(await db.query("SELECT COALESCE(SUM(debit_minor),0) AS amount FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2 AND account_code='1500'",[journalId,companyId])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
+      const costMinor=Math.round((asset.cost+Number.EPSILON)*scale),residualMinor=Math.round((asset.residualValue+Number.EPSILON)*scale);
+      if(Number(debit?.amount||0)!==costMinor)return res.status(409).json({error:'Asset cost must exactly match the fixed-asset acquisition journal debit.'});
+      const journalDate=journal.entry_date instanceof Date?journal.entry_date.toISOString().slice(0,10):String(journal.entry_date).slice(0,10);
+      if(asset.acquisitionDate!==journalDate)return res.status(400).json({error:'Acquisition date must match the posted acquisition journal date.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+        await client.query(`INSERT INTO fixed_assets(id,company_id,name,reference,cost_minor,residual_minor,useful_life_months,method,acquisition_date,in_service_date,acquisition_journal_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [id,companyId,asset.name,asset.reference,costMinor,residualMinor,asset.usefulLifeMonths,asset.method,asset.acquisitionDate,asset.inServiceDate,journalId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId})]);
+      });
+      res.status(201).json({registered:true,assetId:id});
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Asset reference is already registered or conflicts with the ledger.'});
+      res.status(400).json({error:error?.message||'Fixed asset could not be registered.'});
+    }
+  });
+  router.post('/ledger/fixed-assets/:id/depreciate',async(req,res)=>{
+    const companyId=req.user.company_id;
+    try {
+      const row=(await db.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2',[String(req.params.id||''),companyId])).rows[0];
+      if(!row)return res.status(404).json({error:'Fixed asset was not found.'});
+      if(row.status!=='active')return res.status(409).json({error:'Disposed assets cannot be depreciated.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
+      const amount=n=>Number(n||0)/scale,throughDate=String(req.body?.throughDate||'');
+      const lastDate=row.last_depreciation_date instanceof Date?row.last_depreciation_date.toISOString().slice(0,10):row.last_depreciation_date;
+      if(lastDate&&throughDate<=lastDate)return res.status(409).json({error:'Depreciation date must be later than the last posted depreciation date.'});
+      const asset={name:row.name,reference:row.reference,cost:amount(row.cost_minor),residualValue:amount(row.residual_minor),usefulLifeMonths:Number(row.useful_life_months),method:row.method,
+        acquisitionDate:row.acquisition_date instanceof Date?row.acquisition_date.toISOString().slice(0,10):row.acquisition_date,
+        inServiceDate:row.in_service_date instanceof Date?row.in_service_date.toISOString().slice(0,10):row.in_service_date,currency:company.base_currency};
+      const calc=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:amount(row.accumulated_depreciation_minor)});
+      if(calc.depreciationMinor<=0)return res.status(409).json({error:'No additional depreciation is due for this date; the asset may have reached its residual value or useful life.'});
+      const journalId=crypto.randomUUID(),sourceId=row.id+':'+throughDate,description='Depreciation · '+row.name+' · '+row.reference;
+      await db.transaction(async client=>{
+        const locked=(await client.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2 FOR UPDATE',[row.id,companyId])).rows[0];
+        if(!locked||locked.status!=='active')throw new Error('The asset status changed before depreciation was posted.');
+        const currentAccumulated=amount(locked.accumulated_depreciation_minor);
+        const recalculated=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:currentAccumulated});
+        if(recalculated.depreciationMinor<=0)throw new Error('No additional depreciation is due for this date.');
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,'fixed_asset_depreciation',$5,$6,$7,$7)`,
+          [journalId,companyId,throughDate,company.base_currency,sourceId,description,recalculated.depreciationMinor]);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,$3,$4,0,$5)',
+          [journalId,companyId,'5300',recalculated.depreciationMinor,'Depreciation expense']);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',
+          [journalId,companyId,'1590',recalculated.depreciationMinor,'Accumulated depreciation']);
+        await client.query('UPDATE fixed_assets SET accumulated_depreciation_minor=$1,last_depreciation_date=$2 WHERE id=$3 AND company_id=$4',
+          [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:row.id,throughDate,depreciationMinor:recalculated.depreciationMinor,accumulatedAfterMinor:recalculated.accumulatedAfterMinor})]);
+      });
+      res.status(201).json({posted:true,journalId,depreciationMinor:calc.depreciationMinor,accumulatedDepreciationMinor:calc.accumulatedAfterMinor,remainingDepreciableMinor:calc.remainingDepreciableMinor});
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'Depreciation journal already exists or conflicts with the ledger.'});
+      res.status(400).json({error:error?.message||'Depreciation could not be posted.'});
+    }
   });
 
   router.get('/ledger/trial-balance',async(req,res)=>{
