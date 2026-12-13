@@ -609,8 +609,10 @@ test('department hub uses the Finance white-and-emerald theme and account menu h
   const js = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
   assert.match(css, /AUREX connected business hub/);
   assert.match(css, /\.constellation-dialog\{[^}]*#fbfdfb/s);
-  assert.match(css, /\.account-dropdown\.is-open\{display:block!important/);
-  assert.match(js, /Render the account menu in the document layer/);
+  assert.match(css, /\.account-dropdown\[hidden\]\{display:none!important/);
+  assert.match(css, /\.account-dropdown:not\(\[hidden\]\)\{display:block!important/);
+  assert.match(js, /accountDropdown\.hidden=true/);
+  assert.match(js, /accountDropdown\.hidden=false/);
   assert.match(js, /accountMenu\.classList\.add\('is-open'\)/);
   assert.match(js, /accountMenu\.classList\.remove\('is-open'\)/);
   assert.match(js, /aria-expanded/);
