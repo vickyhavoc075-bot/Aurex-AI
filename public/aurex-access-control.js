@@ -36,7 +36,7 @@ function apply(){
    button.setAttribute('aria-hidden',String(!allowed[key]));
   });
   document.querySelectorAll('#finance-workspace-container .chart-card').forEach(x=>{x.hidden=!p.charts;x.toggleAttribute('data-user-chart-access',p.charts)});
-  const report=document.getElementById('reports-open');if(report)report.hidden=!p.reports;
+  const report=document.getElementById('reports-open');if(report)report.hidden=true;
   const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=true;
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=true;
   const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');
