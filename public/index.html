@@ -264,6 +264,12 @@ body.demo-locked main{display:none}
 <section class="card" id="reports-panel" hidden>
  <div class="company-head"><div><div class="sub">AUREX · MANAGEMENT INFORMATION</div><h2 style="font-size:22px;margin:3px 0">Reports & exports</h2><div class="sub">Generate downloadable business and financial reports from the records currently available in this workspace.</div></div><button class="btn ghost" id="reports-back" type="button">← Back</button></div>
  <div class="company-stat-grid" id="reports-summary"></div>
+ <section class="company-stat" style="padding:14px;margin-top:14px" aria-labelledby="ledger-report-heading">
+  <div class="company-head"><div><h3 id="ledger-report-heading">Server-posted ledger reports</h3><p class="sub">Figures below are calculated from journal entries stored by the AUREX accounting ledger, not browser-only demo records.</p></div><button class="btn ghost" id="ledger-report-refresh" type="button">Refresh ledger figures</button></div>
+  <p class="sub" id="ledger-report-status" role="status" aria-live="polite">Ledger figures have not been loaded yet.</p>
+  <div id="ledger-report-kpis" class="company-stat-grid"></div>
+  <div id="ledger-report-details" style="margin-top:12px"></div>
+ </section>
  <div class="settings-grid" style="margin-top:18px">
   <label for="report-type">1 · Select report
    <select id="report-type">
@@ -1252,7 +1258,33 @@ async function renderReportPreview(){
  tbl.append(body);table.append(tbl);host.append(table);
  if(data.rows.length>8){var note=document.createElement('p');note.className='sub';note.textContent='Showing the first 8 records. The downloaded report contains all '+data.rows.length+' records.';host.append(note)}
 }
+async function loadServerLedgerReports(){
+ var status=$('ledger-report-status'),kpis=$('ledger-report-kpis'),details=$('ledger-report-details'),button=$('ledger-report-refresh');
+ if(!status||!kpis||!details)return;
+ if(button)button.disabled=true;
+ status.textContent='Loading server-posted accounting records…';kpis.replaceChildren();details.replaceChildren();
+ try{
+  var response=await fetch('/api/finance/reports?from='+encodeURIComponent($('report-from')?.value||new Date().toISOString().slice(0,10))+'&to='+encodeURIComponent($('report-to')?.value||new Date().toISOString().slice(0,10))+'&asOf='+encodeURIComponent(new Date().toISOString().slice(0,10)),{headers:{Accept:'application/json'}});
+  var payload=await response.json();if(!response.ok)throw new Error(payload.error||'Ledger reports are unavailable.');
+  var r=payload.report,fmt=new Intl.NumberFormat(undefined,{style:'currency',currency:r.currency||'INR'});
+  var metrics=[['Cash & bank',r.cashPosition.cashMinor],['Receivables',r.workingCapital.receivablesMinor],['Payables',r.workingCapital.payablesMinor],['Period net profit',r.profitAndLoss.netProfitMinor],['Balance-sheet difference',r.balanceSheet.balancingDifferenceMinor]];
+  metrics.forEach(function(item){var card=document.createElement('div');card.className='company-stat';var label=document.createElement('span');label.textContent=item[0];var value=document.createElement('b');value.textContent=fmt.format(item[1]/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits));card.append(label,value);kpis.append(card)});
+  var heading=document.createElement('h4');heading.textContent='Ledger-backed working capital';details.append(heading);
+  [['Receivables',r.workingCapital.receivables],['Payables',r.workingCapital.payables]].forEach(function(group){
+   var h=document.createElement('h5');h.textContent=group[0];details.append(h);
+   var table=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');
+   ['Party','Reference','Date','Outstanding'].forEach(function(label){var th=document.createElement('th');th.textContent=label;tr.append(th)});thead.append(tr);table.append(thead);
+   var body=document.createElement('tbody');
+   group[1].forEach(function(item){var row=document.createElement('tr');[item.party,item.reference,item.invoiceDate||item.billDate,fmt.format(item.outstandingMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))].forEach(function(value){var td=document.createElement('td');td.textContent=value==null?'':String(value);row.append(td)});body.append(row)});
+   if(!group[1].length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='No outstanding ledger records.';row.append(td);body.append(row)}
+   table.append(body);details.append(table);
+  });
+  status.textContent='Loaded from server-posted ledger · '+r.period.from+' to '+r.period.to+' · as of '+r.period.asOf+'.';
+ }catch(error){status.textContent='Ledger report unavailable: '+error.message+' Existing browser-workspace reports remain separate.'}
+ finally{if(button)button.disabled=false}
+}
 var reportsPanel=$('reports-panel'),reportNav=$('reports-open');
+if($('ledger-report-refresh'))$('ledger-report-refresh').addEventListener('click',loadServerLedgerReports);
 if(reportNav&&reportsPanel){
  reportNav.addEventListener('click',function(){
   if(document.body.dataset.demoRole==='user')return;
