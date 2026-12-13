@@ -619,3 +619,11 @@ test('department hub uses the Finance white-and-emerald theme and account menu h
   assert.match(js, /item\[0\]\+' \/ CAPABILITY'/);
   assert.doesNotThrow(() => new Function(js));
 });
+
+test('iOS Safari prevents input focus zoom and sizes overlays to the dynamic viewport', async () => {
+  const css = await readFile(new URL('../public/aurex-workspace.css', import.meta.url), 'utf8');
+  assert.match(css, /@supports \(-webkit-touch-callout:none\)/);
+  assert.match(css, /font-size:16px!important/);
+  assert.match(css, /#demo-login\{min-height:100dvh\}/);
+  assert.match(css, /max-height:min\(88dvh,850px\)/);
+});
