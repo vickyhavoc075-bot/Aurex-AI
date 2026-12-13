@@ -104,7 +104,21 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     } else {
       await page.locator('#select-finance').click();
     }
-    await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
+    try {
+      await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible', timeout: 10000 });
+    } catch (error) {
+      const state = await page.evaluate(() => ({
+        bodyClass: document.body.className,
+        role: document.body.dataset.demoRole || '',
+        departmentOverlay: document.getElementById('department-overlay')?.className || '',
+        financeSelector: (() => { const el=document.getElementById('select-finance'); return el ? {hidden:el.hidden,disabled:el.disabled,connected:el.isConnected} : null; })(),
+        financeRoot: !!document.getElementById('finance-workspace-container'),
+        layoutScriptLoaded: [...document.scripts].some(script=>script.src.includes('aurex-finance-layout.js')),
+        workspaceScriptLoaded: [...document.scripts].some(script=>script.src.includes('aurex-workspace.js')),
+        pageErrors: window.__aurexAuditErrors || []
+      }));
+      throw new Error(`${label}: Finance workspace did not open after department selection: ${error.message}; state=${JSON.stringify(state)}`);
+    }
 
     // Client and Reports panels must be rendered before the Finance graph, not below it.
     assert.equal(await page.locator('#clients-open').isVisible(), true, `${label}: Clients must be available for every access role`);
