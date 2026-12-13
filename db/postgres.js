@@ -83,8 +83,7 @@ export function createPostgresDatabase({
     },
     transaction(work) {
       if (typeof work !== 'function') throw new TypeError('A transaction callback is required.');
-      if (work.length > 0) return database.runTransaction(work);
-      return (...args) => database.runTransaction(() => work(...args));
+      return database.runTransaction(work);
     },
     async runTransaction(work) {
       const client = await pool.connect();
