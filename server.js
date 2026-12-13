@@ -272,6 +272,8 @@ const {accessUsername,accessPassword,accessGateEnabled}=readPreviewAccessConfig(
 function requirePersistentTenantData(_req,res,next){
   if(!accessGateEnabled)return res.status(503).json({error:'Protected preview access credentials are not configured.'});
   if(isPostgresMode)return next();
+  // Explicit prototype mode permits disposable SQLite data on the isolated preview service only.
+  if(process.env.AUREX_DEMO_MODE==='1')return next();
   if(!process.env.DB_PATH)return res.status(503).json({error:'Persistent database storage is not configured.'});
   next();
 }
@@ -435,7 +437,7 @@ function accountManagementRequired(req,res,next) {
   if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   next();
 }
-app.get('/api/auth/status',(req,res)=>res.json({hasUsers:db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count>0}));
+app.get('/api/auth/status',(req,res)=>res.json({hasUsers:process.env.AUREX_DEMO_MODE==='1'||db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count>0}));
 app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
  try{
   const configured=String(process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET||''),provided=String(req.headers['x-aurex-platform-bootstrap']||'');
@@ -457,6 +459,7 @@ app.get('/api/platform/companies',(req,res)=>{
  res.json({companies:rows});
 });
 app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
+ if(process.env.AUREX_DEMO_MODE==='1')return res.status(404).json({error:'Company workspace creation is disabled in prototype demo mode.'});
  try{
   const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
   if(!name)return res.status(400).json({error:'Enter the company name.'});
@@ -476,6 +479,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
 });
 
 app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,async(req,res)=>{
+ if(process.env.AUREX_DEMO_MODE==='1')return res.status(404).json({error:'Workspace creation is disabled in prototype demo mode.'});
  try{
   if(db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count)return res.status(409).json({error:'An employee account already exists.'});
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
@@ -500,6 +504,16 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
  try{
   const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<12||password.length>128)return res.status(400).json({error:'Enter your registered work email and password.'});
+  if(process.env.AUREX_DEMO_MODE==='1'){
+   const demoEmail=String(process.env.AUREX_DEMO_LOGIN_EMAIL||'demo@aurex.local').trim().toLowerCase();
+   const demoPassword=String(process.env.AUREX_DEMO_LOGIN_PASSWORD||'');
+   if(!demoPassword||email!==demoEmail||!constantTimeTextEqual(password,demoPassword))return res.status(401).json({error:'The demo login details are incorrect.'});
+   let demoUser=db.prepare('SELECT id FROM app_users WHERE email=?').get(demoEmail);
+   if(!demoUser){
+    const {salt,hash}=await hashAccountPassword(demoPassword),id=crypto.randomUUID();
+    db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,1,'demo-company','admin',?)").run(id,demoEmail,hash,salt,JSON.stringify(['finance']));
+   }
+  }
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
   if(!user||user.active!==1)return res.status(401).json({error:'The email or password is incorrect.'});
   const actual=await scryptAsync(password,user.password_salt),expected=Buffer.from(user.password_hash,'hex');
