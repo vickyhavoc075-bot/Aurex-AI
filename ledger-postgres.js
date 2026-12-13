@@ -55,6 +55,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     if(num(available?.balance_minor)<required)reject('The tax payment exceeds the recorded general tax liability.');
   }
 
+  let refundContext=null;
   if(['customer_refund','supplier_refund'].includes(journal.sourceType)) {
     if(!reference)reject('A refund must reference the original invoice or supplier bill.');
     const originalType=journal.sourceType==='customer_refund'?'customer_invoice':'supplier_bill';
@@ -80,10 +81,9 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     const originalTaxMinor=originalTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?num(line.credit_minor):num(line.debit_minor)),0);
     const refundTaxMinor=refundTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?line.debitMinor:line.creditMinor),0);
     if(refundTaxMinor>originalTaxMinor-num(prior?.tax_minor))reject('The tax reversal exceeds the original tax amount remaining to be refunded.');
-    if(journal.sourceType==='supplier_refund') {
-      const originalPurchaseAccount=originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&num(line.debit_minor)>0)?.account_code;
-      if(!originalPurchaseAccount||transaction.refundAccountCode!==originalPurchaseAccount)reject('The supplier refund must reverse the same expense, inventory or asset account as the original bill.');
-    }
+    const originalPurchaseAccount=journal.sourceType==='supplier_refund'?originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&num(line.debit_minor)>0)?.account_code:null;
+    if(journal.sourceType==='supplier_refund'&&(!originalPurchaseAccount||transaction.refundAccountCode!==originalPurchaseAccount))reject('The supplier refund must reverse the same expense, inventory or asset account as the original bill.');
+    refundContext={originalJournalId:original.journal_entry_id,originalTaxCodes:[...originalTaxCodes],originalPurchaseAccount};
   }
 
   if(journal.sourceType==='loan_repayment') {
@@ -121,6 +121,30 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const journalId=crypto.randomUUID();
   await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    if(refundContext) {
+      const originalLines=await many(client,'SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2',[refundContext.originalJournalId,companyId]);
+      const originalGross=journal.sourceType==='customer_refund'
+        ?originalLines.filter(line=>line.account_code==='1100').reduce((n,line)=>n+num(line.debit_minor),0)
+        :originalLines.filter(line=>line.account_code==='2000').reduce((n,line)=>n+num(line.credit_minor),0);
+      const cashSql=journal.sourceType==='customer_refund'
+        ?`SELECT COALESCE(SUM(l.debit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.journal_entry_id=s.settlement_journal_entry_id AND l.company_id=s.company_id WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='customer_receipt' AND l.account_code IN ('1000','1010','1020')`
+        :`SELECT COALESCE(SUM(l.credit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.journal_entry_id=s.settlement_journal_entry_id AND l.company_id=s.company_id WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='supplier_payment' AND l.account_code IN ('1000','1010','1020')`;
+      const cash=await one(client,cashSql,[companyId,refundContext.originalJournalId]);
+      const prior=await one(client,'SELECT COALESCE(SUM(amount_minor),0) AS amount_minor,COALESCE(SUM(tax_minor),0) AS tax_minor FROM ledger_movements WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,journal.sourceType,party,reference]);
+      if(journal.totalDebitMinor>originalGross-num(prior?.amount_minor))reject('The refund exceeds the remaining original invoice or bill value.');
+      if(journal.totalDebitMinor>num(cash?.amount_minor)-num(prior?.amount_minor))reject('The refund exceeds the cash actually received from the customer or the net cash actually paid to the supplier.');
+      const refundTaxLines=journal.lines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.includes(line.accountCode)&&line.debitMinor>0:INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0);
+      const originalTaxLines=originalLines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.includes(line.account_code)&&num(line.credit_minor)>0:INPUT_GST_CODES.includes(line.account_code)&&num(line.debit_minor)>0);
+      const originalTaxCodes=new Set(originalTaxLines.map(line=>line.account_code));
+      if(refundTaxLines.some(line=>!originalTaxCodes.has(line.accountCode)))reject('The refund GST treatment does not match the original invoice or bill tax accounts.');
+      const originalTaxMinor=originalTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?num(line.credit_minor):num(line.debit_minor)),0);
+      const refundTaxMinor=refundTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?line.debitMinor:line.creditMinor),0);
+      if(refundTaxMinor>originalTaxMinor-num(prior?.tax_minor))reject('The tax reversal exceeds the original tax amount remaining to be refunded.');
+      if(journal.sourceType==='supplier_refund') {
+        const originalPurchaseAccount=originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&num(line.debit_minor)>0)?.account_code;
+        if(!originalPurchaseAccount||transaction.refundAccountCode!==originalPurchaseAccount)reject('The supplier refund must reverse the same expense, inventory or asset account as the original bill.');
+      }
+    }
     if(needsSourceBalance) {
       const available=await one(client,'SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,sourceAccount]);
       if(num(available?.balance_minor)<cashRequiredMinor)reject('The selected cash or bank account no longer has sufficient posted ledger balance for this payment.');
