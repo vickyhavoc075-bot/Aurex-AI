@@ -27,3 +27,9 @@ test('production HTTPS redirect runs before the HTTP Basic authentication challe
   const basicAuth=source.indexOf("if (!accessGateEnabled) return next();");
   assert.ok(trust>=0&&redirect>trust&&authLimiter>redirect&&basicAuth>authLimiter,'TLS redirect and failed-login limiter must precede the Basic Auth challenge');
 });
+
+test('hosted production APIs fail closed when persistent database storage is not configured',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(source, /if \(process\.env\.NODE_ENV === 'production' \|\| process\.env\.RENDER_SERVICE_ID\) \{\s*app\.use\('\/api', \(req,res,next\) => \{\s*if \(req\.path === '\/health'\) return next\(\);\s*return requirePersistentTenantData\(req,res,next\);/);
+});
