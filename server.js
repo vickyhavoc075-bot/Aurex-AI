@@ -461,7 +461,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email}));
   });
   create();res.status(201).json({companyId,name,adminEmail:email});
@@ -483,7 +483,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,id,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true}));
   });
   createCompany();
@@ -499,7 +499,7 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
    const demoPassword=String(process.env.AUREX_DEMO_LOGIN_PASSWORD||'');
    if(!demoPassword||email!==demoEmail||!constantTimeTextEqual(password,demoPassword))return res.status(401).json({error:'The demo login details are incorrect.'});
    const {salt,hash}=await hashAccountPassword(demoPassword);
-   const departments=JSON.stringify(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
+   const departments=JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
    let demoUser=db.prepare('SELECT id FROM app_users WHERE email=?').get(demoEmail);
    if(!demoUser){
     const id=crypto.randomUUID();
@@ -542,7 +542,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     const password=String(req.body?.password||'');
     const role=String(req.body?.role||'user');
     const departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:['finance'];
-    const allowedDepartments=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
+    const allowedDepartments=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
     if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
     if(!departments.length||departments.some(value=>!allowedDepartments.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
@@ -565,7 +565,7 @@ app.put('/api/account/users/:id/permissions',accountManagementRequired,userManag
  const id=String(req.params.id||'');
  if(id===req.user.id)return res.status(400).json({error:'You cannot change your own administrator permissions.'});
  const role=String(req.body?.role||'user'),departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:[];
- const allowed=new Set(['finance','human_resources','sales','marketing','inventory_operations','procurement','projects_tasks','customer_support','business_intelligence']);
+ const allowed=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
  if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
  if(!departments.length||departments.some(value=>!allowed.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
  const update=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET role=?,departments_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=?').run(role,JSON.stringify(departments),id,req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(id);db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_permissions_changed',id,JSON.stringify({role,departments,sessionsRevoked:true}));}return result;});
