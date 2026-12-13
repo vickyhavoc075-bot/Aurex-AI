@@ -138,6 +138,7 @@
       departmentOpenedFromLogin=false;
       try{sessionStorage.removeItem('aurex-demo-employee-entry');}catch(error){}
       fetch('/api/auth/logout',{method:'POST'}).catch(()=>{});
+      window.aurexEmployee=null;document.body.dataset.demoRole='';
       document.body.classList.add('demo-locked');
       const login=byId('demo-login');
       if(login)login.hidden=false;
