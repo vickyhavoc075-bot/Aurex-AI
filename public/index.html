@@ -1012,6 +1012,8 @@ window.returnToAurexHome=returnToAurexHome;
 var aurexHomeLink=$("aurex-home-link");if(aurexHomeLink){aurexHomeLink.style.cursor="pointer";aurexHomeLink.addEventListener("click",returnToAurexHome);aurexHomeLink.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();returnToAurexHome();}});}
 
 $('client-search').addEventListener('input',renderClientDirectory);
+$('client-add-toggle').addEventListener('click',function(){$('client-add-form').hidden=!$('client-add-form').hidden;if(!$('client-add-form').hidden)$('client-add-name').focus()});
+$('client-add-form').addEventListener('submit',function(event){event.preventDefault();var name=$('client-add-name').value.trim();if(!name)return;var existing=Object.keys(companyProfiles).find(function(key){return key.toLowerCase()===name.toLowerCase()});if(existing){$('client-add-status').textContent='A profile with this company name already exists.';return;}companyProfiles[name]={name:name,type:$('client-add-type').value,industry:$('client-add-industry').value.trim(),contact:'',email:'',phone:'',website:'',taxId:'',address:'',notes:'',tasks:'',activity:[{text:'Company profile created',at:new Date().toLocaleString()}]};saveCompanyProfiles();event.target.reset();event.target.hidden=true;$('client-add-status').textContent='';renderClientDirectory();openCompany(name)});
 
 function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
 try{companyProfiles=JSON.parse(localStorage.getItem(clientProfileStorageKey())||'{}')||{}}catch(e){companyProfiles={}}
@@ -1508,7 +1510,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;
-    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;
+    if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';var changeEmail=document.getElementById('account-change-email');if(changeEmail)changeEmail.value=value.email;if(typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));
