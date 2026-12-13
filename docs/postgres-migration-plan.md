@@ -165,3 +165,13 @@ On 2026-12-13, the three versioned migrations were applied to the requested targ
 - `0003_legacy_flag_compatibility.sql`: `e957d724bf2472e2e9d5feeeea641ef1283d53fe6a27cf8c00e79ff744b743f3`
 
 Target branch verification: 27 public tables total (26 Finance tables plus migration metadata), 34 foreign keys, 65 indexes, 3 recorded migrations, 0 companies, and 0 users. The three legacy flag columns remain `smallint`. No customer/business data was imported and no Render configuration was changed. The target branch now has its schema and private document bucket, but AUREX is not yet switched to it.
+
+Export bundle security and operator workflow:
+
+1. Review the source SQLite database and identify the exact tenant IDs to move. Do not assume the demo tenant is production data.
+2. Run `AUREX_MIGRATION_COMPANY_IDS='company-id-1,company-id-2' SQLITE_SOURCE_PATH='/secure/path/aurex.sqlite' npm run db:export:sqlite`. The bundle is written outside the repository by default, with directory mode `0700` and file mode `0600`.
+3. Inspect the manifest, table counts, company IDs and document object checksums. Store the bundle securely; it contains personal information, password hashes and financial records.
+4. Back up the target Neon branch and verify the exact target branch connection string. Then set `AUREX_MIGRATION_ALLOW_IMPORT=1`, `AUREX_MIGRATION_EXPECT_COMPANY_IDS`, `AUREX_MIGRATION_EXPORT_DIR`, `DATABASE_URL`, and the private Object Storage credentials before running `npm run db:import:pg`.
+5. The importer maps user departments to Finance only (developers retain no department assignment), excludes sessions, and requires all target business tables to be empty. Do not run it on a populated target.
+
+Neither command has been run on production data. No SQLite file was available in this repository context, so source tenant selection and actual import remain outstanding.
