@@ -317,7 +317,7 @@ function clearSessionCookie(res){
  res.setHeader('Set-Cookie',`aurex_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0;${secure}`);
 }
 function requireEmployeeSession(req,res,next){
- if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session'].includes(req.path))return next();
+ if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session','/auth/status'].includes(req.path))return next();
  const token=readCookie(req,'aurex_session');
  if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
  const hash=crypto.createHash('sha256').update(token).digest('hex');
@@ -378,9 +378,14 @@ async function hashAccountPassword(password,salt=crypto.randomBytes(16).toString
   return {salt,hash:hash.toString('hex')};
 }
 function accountManagementRequired(req,res,next) {
-  if (!accessGateEnabled) return res.status(503).json({error:'User management is locked until both AUREX_ACCESS_USERNAME and AUREX_ACCESS_PASSWORD are configured in the protected preview environment.'});
+  if(req.path.endsWith('/auth/bootstrap-admin')){
+    if(process.env.NODE_ENV==='production'&&!accessGateEnabled)return res.status(503).json({error:'Protected preview access must be configured before the first administrator can be created.'});
+    return next();
+  }
+  if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   next();
 }
+app.get('/api/auth/status',(req,res)=>res.json({hasUsers:db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count>0}));
 app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,async(req,res)=>{
  try{
   if(db.prepare('SELECT COUNT(*) AS count FROM app_users').get().count)return res.status(409).json({error:'An employee account already exists.'});
