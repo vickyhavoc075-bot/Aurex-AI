@@ -1310,6 +1310,16 @@ async function loadServerLedgerReports(){
    if(!group[1].length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='No posted balances in this period.';row.append(td);body.append(row)}
    table.append(body);details.append(table);
   });
+  if(r.trialBalance){
+   var tbHeading=document.createElement('h5');tbHeading.textContent='Trial balance · as of '+r.trialBalance.asOf;details.append(tbHeading);
+   var tbSummary=document.createElement('p');tbSummary.className='sub';tbSummary.textContent='Debits: '+fmt.format(r.trialBalance.totalDebitsMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))+' · Credits: '+fmt.format(r.trialBalance.totalCreditsMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))+' · '+(r.trialBalance.balanced?'Balanced':'Out of balance');details.append(tbSummary);
+   var tbTable=document.createElement('table'),tbHead=document.createElement('thead'),tbHeadRow=document.createElement('tr');
+   ['Code','Account','Type','Debits','Credits','Net debit/(credit)'].forEach(function(label){var th=document.createElement('th');th.textContent=label;tbHeadRow.append(th)});tbHead.append(tbHeadRow);tbTable.append(tbHead);
+   var tbBody=document.createElement('tbody');
+   (r.trialBalance.accounts||[]).forEach(function(item){var row=document.createElement('tr');[item.accountCode,item.account,item.type,fmt.format(item.debitsMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits)),fmt.format(item.creditsMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits)),fmt.format(item.balanceMinor/(10**new Intl.NumberFormat('en',{style:'currency',currency:r.currency||'INR'}).resolvedOptions().maximumFractionDigits))].forEach(function(value){var td=document.createElement('td');td.textContent=String(value);row.append(td)});tbBody.append(row)});
+   if(!(r.trialBalance.accounts||[]).length){var row=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;td.textContent='No active ledger accounts.';row.append(td);tbBody.append(row)}
+   tbTable.append(tbBody);details.append(tbTable);
+  }
   var cashHeading=document.createElement('h5');cashHeading.textContent='Monthly net cash movement';details.append(cashHeading);
   var cashTable=document.createElement('table'),cashHead=document.createElement('thead'),cashHeadRow=document.createElement('tr');
   ['Month','Net movement'].forEach(function(label){var th=document.createElement('th');th.textContent=label;cashHeadRow.append(th)});cashHead.append(cashHeadRow);cashTable.append(cashHead);
