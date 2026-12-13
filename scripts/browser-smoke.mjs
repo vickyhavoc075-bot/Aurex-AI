@@ -95,7 +95,13 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     }
     for (const key of tabKeys) {
       const tab = page.locator(`#finance-tab-${key}`);
-      await tab.click({ timeout: 10000 });
+      if (contextOptions.isMobile) {
+        assert.equal(await tab.isEnabled(), true, `${label}: Finance tab ${key} is disabled`);
+        assert.equal(await tab.isVisible(), true, `${label}: Finance tab ${key} is not visible`);
+        await tab.tap({ timeout: 10000 });
+      } else {
+        await tab.click({ timeout: 10000 });
+      }
       assert.equal(await tab.getAttribute('aria-selected'), 'true', `${label}: Finance tab ${key} did not activate`);
       assert.equal(await page.locator(`#finance-panel-${key}`).isVisible(), true, `${label}: Finance panel ${key} did not appear`);
       if (key === 'documents') {
@@ -158,12 +164,6 @@ try {
     accessType: 'developer'
   });
   await runDevice({
-    label: 'iPhone Safari (WebKit emulation)',
-    engine: webkit,
-    contextOptions: { ...devices['iPhone 13'] },
-    accessType: 'user'
-  });
-  await runDevice({
     label: 'Android Chrome (Pixel emulation) — User access',
     engine: chromium,
     contextOptions: { ...devices['Pixel 7'] },
@@ -174,6 +174,12 @@ try {
     engine: chromium,
     contextOptions: { ...devices['Pixel 7'] },
     accessType: 'admin'
+  });
+  await runDevice({
+    label: 'iPhone Safari (WebKit emulation)',
+    engine: webkit,
+    contextOptions: { ...devices['iPhone 13'] },
+    accessType: 'user'
   });
 } finally {
   server.kill('SIGTERM');
