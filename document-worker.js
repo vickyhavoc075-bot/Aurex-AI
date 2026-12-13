@@ -34,10 +34,12 @@ async function extract(openai, fileName, mimeType, bytes) {
 
 function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},storage:providedStorage=null}={}) {
   const storage=providedStorage||createDocumentStorage();
-  let busy=false,stopped=false;
-  const tick=async()=>{
-    if(busy||stopped)return;
+  let busy=false,stopped=false,currentTick=null;
+  const tick=()=>{
+    if(stopped)return Promise.resolve();
+    if(busy)return currentTick;
     busy=true;
+    currentTick=(async()=>{
     let job=null;
     try {
       job=await db.transaction(async client=>{
@@ -93,7 +95,9 @@ function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},s
         } catch(updateError) { onError(updateError,job.id); }
       }
       onError(error,job?.id);
-    } finally {busy=false}
+    }
+    })().finally(()=>{busy=false;currentTick=null});
+    return currentTick;
   };
   tick().catch(onError);
   const timer=setInterval(()=>tick().catch(onError),Math.max(500,intervalMs));timer.unref?.();
