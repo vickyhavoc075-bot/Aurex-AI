@@ -859,8 +859,17 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const model=String(process.env.OPENAI_DOCUMENT_MODEL||'gpt-4.1-nano');
       res.json({extracted,model,durationMs:Date.now()-startedAt});
     } catch(error) {
-      console.error('AUREX document extraction failed:',error?.message||error);
-      res.status(422).json({error:error?.message||'AUREX could not read this file.'});
+      const status=Number(error?.status||error?.statusCode||0),code=String(error?.code||''),type=String(error?.type||''),message=String(error?.message||'');
+      console.error('AUREX document extraction failed:',{status,code,type,message,durationMs:Date.now()-startedAt});
+      if(message.startsWith('The document reader returned')||message.includes('file content does not match')||message.includes('Automatic reading supports'))return res.status(422).json({error:message});
+      if(code==='ETIMEDOUT'||code==='ECONNABORTED'||/timed out/i.test(message))return res.status(504).json({error:'Document reading timed out. Try a smaller file or a clearer PDF.'});
+      const quota=['insufficient_quota','billing_hard_limit_reached'].includes(code)||['insufficient_quota','billing_hard_limit_reached'].includes(type)||/exceeded your current quota|billing hard limit|insufficient quota|no remaining credits/i.test(message);
+      if(status===401||status===403)return res.status(503).json({error:'AUREX cannot access the document-reading API. Check OPENAI_API_KEY and its permissions.'});
+      if(status===402||(status===429&&quota))return res.status(503).json({error:'Document reading is unavailable because the OpenAI API account has no available credits or has reached its billing limit. Your document has not been saved and no financial records were changed.'});
+      if(status===429)return res.status(503).json({error:'Document reading is temporarily rate-limited. Wait a minute and try again.'});
+      if(status===400||status===404)return res.status(422).json({error:'The document-reading model rejected this file or model setting. Check OPENAI_DOCUMENT_MODEL.'});
+      if(status>=500)return res.status(502).json({error:'The document-reading service is temporarily unavailable. Please retry shortly.'});
+      res.status(500).json({error:'AUREX could not read this file. Check server logs for the extraction error.'});
     }
   });
 
