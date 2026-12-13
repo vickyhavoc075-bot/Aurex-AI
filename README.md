@@ -20,7 +20,7 @@ The server uses SQLite and supports the `DB_PATH` environment variable. On Rende
 DB_PATH=/var/data/aurex.sqlite
 ```
 
-Do not use the default application-directory database for business records on an ephemeral filesystem. Without a persistent disk, database changes can be lost when the service restarts or redeploys. A persistent disk is not automatically created by this repository.
+Do not use the default application-directory database for business records on an ephemeral filesystem. Without a persistent disk, database changes can be lost when the service restarts or redeploys. A persistent disk is not automatically created by this repository. Set `BACKUP_DIR=/var/data/backups` to place scheduled local backups in a dedicated directory on the mounted disk. These are not off-site backups.
 
 ### Preview access gate
 
@@ -31,7 +31,7 @@ AUREX_ACCESS_USERNAME=<choose a private username>
 AUREX_ACCESS_PASSWORD=<choose a long unique password>
 ```
 
-The browser will request these credentials when opening the preview. Leave neither variable unset in a shared preview. This is a single shared preview gate, not employee accounts, role permissions, or tenant isolation. Do not reuse an important personal password.
+The browser will request these credentials when opening the preview. Leave neither variable unset in a shared hosted environment. This shared gate is an additional perimeter layer; individual employee authentication, roles and company-scoped Finance APIs are handled separately by AUREX. Do not reuse an important personal password.
 
 ### Employee authentication and company workspaces
 
