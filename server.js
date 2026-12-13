@@ -750,7 +750,7 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
 });
 
 const fixedAssetLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
-app.get('/api/ledger/fixed-assets', (_req,res) => {
+app.get('/api/ledger/fixed-assets', (req,res) => {
   try {
     const rows=db.prepare(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
       JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
@@ -1011,7 +1011,7 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
   }
 });
 
-app.get('/api/bank-statement-imports',requirePersistentTenantData,(_req,res)=>{
+app.get('/api/bank-statement-imports',requirePersistentTenantData,(req,res)=>{
   try{
     const imports=db.prepare(`SELECT i.*,d.client_name,d.file_name,
       (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id) AS line_count,
@@ -1093,7 +1093,7 @@ app.get('/api/ledger/reconciliations', (req,res) => {
   } catch(err) { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
 });
 
-app.get('/api/ledger/journals', (_req,res) => {
+app.get('/api/ledger/journals', (req,res) => {
   try {
     const headers = db.prepare(`SELECT e.id,e.entry_date,e.currency,e.source_type,e.source_id,e.description,e.total_debit_minor,e.total_credit_minor,e.created_at,
       s.settlement_type,src.source_id AS settled_source_id,src.description AS settled_description,s.amount_minor AS settled_amount_minor
@@ -1109,7 +1109,7 @@ app.get('/api/ledger/journals', (_req,res) => {
   }
 });
 
-app.get('/api/ledger/trial-balance', (_req,res) => {
+app.get('/api/ledger/trial-balance', (req,res) => {
   try {
     const rows = db.prepare(`SELECT a.code,a.name,a.account_type,a.normal_balance,
       COALESCE(SUM(l.debit_minor),0) AS debit_minor,
