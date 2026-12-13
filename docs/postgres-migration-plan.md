@@ -83,3 +83,12 @@ On 2026-12-13, both committed SQL migrations were applied successfully in a sepa
 - The validation branch is retained for further integration testing. It is separate from the target branch and contains no AUREX business records.
 
 This validates SQL execution and object creation only. It does not validate the application runtime, tenant-level request paths, document storage integration, or production readiness.
+
+### First engine-level PostgreSQL refactor
+
+- `fx-engine.js` now supports the asynchronous PostgreSQL query interface as well as the existing SQLite test/runtime interface.
+- PostgreSQL FX cache reads use parameterized `$1` placeholders and normalize PostgreSQL numeric/date/timestamp values to the existing API response types.
+- PostgreSQL FX cache writes use an `INSERT ... ON CONFLICT DO UPDATE` query.
+- Added unit tests for PostgreSQL FX cache reads, writes, and migration-owned schema behavior.
+
+This is a limited first engine port. Other finance engines, workers, server routes, session/auth code, and server startup still depend on synchronous SQLite APIs and must be refactored before PostgreSQL can be selected by the app.
