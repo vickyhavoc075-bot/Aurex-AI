@@ -640,3 +640,15 @@ test('ledger controls initialise with a local element lookup helper', async () =
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /\(function\(\)\{\s*const \$=id=>document\.getElementById\(id\);\s*const status=document\.getElementById\('ledger-status'\)/);
 });
+
+
+test('Clients and Reports workspaces are placed above the Finance graph and respect role access', async () => {
+  const layout = await readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8');
+  const access = await readFile(new URL('../public/aurex-access-control.js', import.meta.url), 'utf8');
+  assert.match(layout, /const clientDirectory=byId\('client-directory'\),reportsPanel=byId\('reports-panel'\)/);
+  assert.match(layout, /if\(clientDirectory\)root\.before\(clientDirectory\)/);
+  assert.match(layout, /if\(reportsPanel\)root\.before\(reportsPanel\)/);
+  assert.match(access, /if\(report\)report\.hidden=true/);
+  assert.match(html, /if\(document\.body\.dataset\.demoRole==='user'\)return/);
+  assert.match(html, /\$\('clients-open'\)\.addEventListener\('click',showClientDirectory\)/);
+});
