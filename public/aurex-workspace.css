@@ -1243,3 +1243,32 @@ main,
     textarea{font-size:16px!important}
   }
 }
+
+
+/* Mobile horizontal gesture containment: keep the page fixed while the tab rail scrolls. */
+@media(max-width:760px){
+  html,body{
+    max-width:100%;
+    overflow-x:hidden!important;
+    overscroll-behavior-x:none;
+  }
+  main,#finance-workspace-container,#finance-workspace-panels{
+    min-width:0;
+    max-width:100%;
+  }
+  #finance-workspace-tabs{
+    width:100%;
+    max-width:100%;
+    overflow-x:auto!important;
+    overflow-y:hidden!important;
+    overscroll-behavior-x:contain!important;
+    -webkit-overflow-scrolling:touch!important;
+    touch-action:pan-x!important;
+    scroll-behavior:auto;
+  }
+  #finance-workspace-tabs button{
+    flex:0 0 auto!important;
+    touch-action:pan-x!important;
+    -webkit-tap-highlight-color:transparent;
+  }
+}
