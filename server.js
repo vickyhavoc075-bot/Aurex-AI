@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { readPreviewAccessConfig } from './preview-security.js';
+import { startDatabaseBackup } from './backup-engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -228,6 +229,7 @@ if(!appUserColumns.has('departments_json'))db.exec("ALTER TABLE app_users ADD CO
 db.exec("CREATE INDEX IF NOT EXISTS idx_app_users_company ON app_users(company_id,active)");
 ensureAutonomySchema(db);
 ensureFxSchema(db);
+const databaseBackup=startDatabaseBackup(db,{databasePath:process.env.DB_PATH,backupDirectory:process.env.BACKUP_DIR,onError:error=>console.error('AUREX database backup failed:',error?.message||error)});
 
 // Render terminates HTTPS at its edge proxy. Trust only the first proxy hop.
 app.set('trust proxy', 1);
@@ -341,6 +343,7 @@ function requireEmployeeSession(req,res,next){
   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
  }
  if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+ if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
  if(/^\/(ledger|finance|bank-statement|company-documents|budgets|settings|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
  db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
  next();
@@ -359,8 +362,8 @@ const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legac
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
 const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
 const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
-process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop()});
-process.once('SIGINT',()=>{autonomyMonitor.stop();documentWorker.stop()});
+process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop();databaseBackup.stop()});
+process.once('SIGINT',()=>{autonomyMonitor.stop();documentWorker.stop();databaseBackup.stop()});
 
 const supportLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
 const supportMailerReady = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
@@ -1115,11 +1118,15 @@ app.get('/api/finance/dashboard-summary', (req,res) => {
   }
 });
 
+app.get('/api/backup/status',(req,res)=>res.json(databaseBackup.getStatus()));
+app.post('/api/backup/run',async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({started:true,status})});
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
   accessControlConfigured:accessGateEnabled,
   persistentDatabasePathConfigured:Boolean(process.env.DB_PATH),
+  backupConfigured:databaseBackup.getStatus().enabled,
+  backupLastSuccessAt:databaseBackup.getStatus().lastSuccessAt,
   database:'connected',
   product:'AUREX Finance Intelligence'
 }));
