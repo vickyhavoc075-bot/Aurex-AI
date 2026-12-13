@@ -18,6 +18,7 @@ import { readPreviewAccessConfig } from './preview-security.js';
 import { startDatabaseBackup } from './backup-engine.js';
 import { createPostgresDatabase } from './db/postgres.js';
 import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
+import { createPostgresRouter } from './routes/postgres-router.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -353,29 +354,33 @@ function clearSessionCookie(res){
 }
 function requireEmployeeSession(req,res,next){
  if(['/health','/auth/login','/auth/bootstrap-admin','/auth/logout','/auth/session','/auth/status','/auth/bootstrap-developer'].includes(req.path))return next();
- const token=readCookie(req,'aurex_session');
- if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
- const hash=crypto.createHash('sha256').update(token).digest('hex');
- const row=db.prepare(`SELECT s.id AS session_id,s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
- FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(hash);
- if(!row||Date.parse(row.expires_at)<=Date.now()){
-  if(row)db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
-  clearSessionCookie(res);return res.status(401).json({error:'Your session expired. Please sign in again.'});
- }
- req.user={id:row.id,email:row.email,company_id:row.company_id,role:row.role,departments:(()=>{try{return JSON.parse(row.departments_json)}catch{return []}})(),sessionId:row.session_id};
- if(!['GET','HEAD','OPTIONS'].includes(req.method)){
-  const suppliedCsrf=String(req.get('x-aurex-csrf')||'');
-  if(!constantTimeTextEqual(suppliedCsrf,row.csrf_token))return res.status(403).json({error:'The request security token is missing or expired. Refresh the page and try again.'});
-  const origin=req.get('origin');
-  if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
- }
- if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
- if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
- if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
- if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
- db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
- next();
+ const run=async()=>{
+  const token=readCookie(req,'aurex_session');
+  if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
+  const hash=crypto.createHash('sha256').update(token).digest('hex');
+  const row=await db.prepare(`SELECT s.id AS session_id,s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
+   FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(hash);
+  if(!row||Date.parse(row.expires_at)<=Date.now()){
+   if(row)await db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
+   clearSessionCookie(res);return res.status(401).json({error:'Your session expired. Please sign in again.'});
+  }
+  const departments=Array.isArray(row.departments_json)?row.departments_json:(()=>{try{return JSON.parse(row.departments_json||'[]')}catch{return []}})();
+  req.user={id:row.id,email:row.email,company_id:row.company_id,role:row.role,departments,sessionId:row.session_id};
+  if(!['GET','HEAD','OPTIONS'].includes(req.method)){
+   const suppliedCsrf=String(req.get('x-aurex-csrf')||'');
+   if(!constantTimeTextEqual(suppliedCsrf,row.csrf_token))return res.status(403).json({error:'The request security token is missing or expired. Refresh the page and try again.'});
+   const origin=req.get('origin');
+   if(origin&&origin!==`${req.protocol}://${req.get('host')}`)return res.status(403).json({error:'Cross-origin request blocked.'});
+  }
+  if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+  if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
+  if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
+  if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+  if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
+  await db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
+  next();
+ };
+ run().catch(next);
 }
 app.use('/api',requireEmployeeSession);
 // Never accept business-data writes against an ephemeral deployment filesystem.
@@ -385,6 +390,8 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
     return requirePersistentTenantData(req,res,next);
   });
 }
+if (isPostgresMode) app.use('/api', createPostgresRouter({db,accessGateEnabled}));
+
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
