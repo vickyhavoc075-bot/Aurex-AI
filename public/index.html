@@ -153,6 +153,13 @@ body.demo-locked main{display:none}
       <label class="demo-login-field" id="demo-login-password-label" for="demo-login-password">Password
         <input id="demo-login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required minlength="12" maxlength="128">
       </label>
+      <label class="demo-login-field" id="demo-login-role-wrap" for="demo-login-role" hidden>Account role
+        <select id="demo-login-role" name="role">
+          <option value="developer">Developer</option>
+          <option value="admin">Admin</option>
+          <option value="user">User</option>
+        </select>
+      </label>
       <button class="btn" id="demo-continue" type="submit">Sign in</button>
       <p class="demo-login-error" id="demo-login-error" role="alert" hidden></p>
       <p class="demo-login-notice" id="demo-login-notice" role="status" aria-live="polite" hidden></p>
@@ -1592,9 +1599,10 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   var error=document.getElementById('demo-login-error'),notice=document.getElementById('demo-login-notice');
   var companyWrap=document.getElementById('demo-login-company-wrap'),companyInput=document.getElementById('demo-login-company');
   var emailInput=document.getElementById('demo-login-email'),passwordInput=document.getElementById('demo-login-password');
+  var roleWrap=document.getElementById('demo-login-role-wrap'),roleInput=document.getElementById('demo-login-role');
   var emailLabel=document.getElementById('demo-login-email-label'),passwordLabel=document.getElementById('demo-login-password-label');
   if(!gate||!form||!button)return;
-  var mode='login';
+  var mode='login',setupComplete=true;
   var nativeFetch=window.fetch.bind(window);
   window.fetch=function(input,options){
     var opts=options||{},method=String(opts.method||'GET').toUpperCase();
@@ -1609,19 +1617,27 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   function showError(message){if(error){error.textContent=message;error.hidden=false;}if(notice)notice.hidden=true;}
   function showNotice(message){if(notice){notice.textContent=message;notice.hidden=false;}if(error)error.hidden=true;}
   function setMode(next){
-    mode=next==='create'?'create':'login';var creating=mode==='create';
-    title.textContent=creating?'Create your AUREX workspace':'Employee sign in';
-    description.textContent=creating?'Create the first company workspace and its administrator account. Use a strong password of at least 12 characters.':'Sign in with the work email and password issued by your company administrator.';
-    companyWrap.hidden=!creating;companyInput.required=creating;
-    emailLabel.childNodes[0].textContent=creating?'Administrator work email':'Work email';
+    mode=next==='create'?'create':'login';var creating=mode==='create',firstSetup=creating&&!setupComplete;
+    title.textContent=creating?(firstSetup?'Create your AUREX workspace':'Create an AUREX account'):'Employee sign in';
+    description.textContent=creating?(firstSetup?'Create the first company workspace and its administrator account. Use a strong password of at least 12 characters.':'Choose Developer, Admin or User. Account roles are saved permanently in PostgreSQL. Sign in first; only an authorized administrator can create accounts.'):'Sign in with your registered work email and password.';
+    companyWrap.hidden=!firstSetup;companyInput.required=firstSetup;
+    if(roleWrap)roleWrap.hidden=!creating;
+    emailLabel.childNodes[0].textContent=creating?(firstSetup?'Administrator work email':'New account email'):'Work email';
     passwordLabel.childNodes[0].textContent=creating?'Create password':'Password';
     passwordInput.autocomplete=creating?'new-password':'current-password';
-    button.textContent=creating?'Create workspace':'Sign in';
+    button.textContent=creating?(firstSetup?'Create workspace':'Create account'):'Sign in';
     toggle.textContent=creating?'Already have an account? Sign in':'Create your company workspace';
+    if(window.aurexEmployee)toggle.textContent='Return to workspace';
     if(error)error.hidden=true;if(notice)notice.hidden=true;
   }
   async function applyUser(value){
     window.aurexEmployee=value;
+    var addAccount=document.getElementById('aurex-add-account');
+    if(['admin','developer'].includes(value.role)){
+      if(!addAccount){addAccount=document.createElement('button');addAccount.id='aurex-add-account';addAccount.type='button';addAccount.textContent='Create account';addAccount.style.cssText='position:fixed;right:22px;bottom:22px;z-index:10001;padding:12px 18px;border:0;border-radius:10px;background:#14201b;color:#fff;font-weight:700;box-shadow:0 8px 28px #0002;cursor:pointer';document.body.appendChild(addAccount);}
+      addAccount.hidden=false;
+      addAccount.onclick=function(){setMode('create');gate.hidden=false;document.body.classList.add('demo-locked');emailInput.value='';passwordInput.value='';if(roleInput)roleInput.value='developer';};
+    }else if(addAccount){addAccount.hidden=true;}
     if(typeof window.aurexLoadCompanyFinanceState==='function')await window.aurexLoadCompanyFinanceState();
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
     var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
@@ -1663,20 +1679,31 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}}
       var statusResponse=await fetch('/api/auth/status',{cache:'no-store'});
       if(!statusResponse.ok)throw new Error('The sign-in service could not check workspace setup.');
-      var status=await statusResponse.json();setMode(status.hasUsers?'login':'create');
+      var status=await statusResponse.json();setupComplete=Boolean(status.hasUsers);setMode(status.hasUsers?'login':'create');
       gate.hidden=false;document.body.classList.add('demo-locked');
     }catch(e){setMode('login');gate.hidden=false;document.body.classList.add('demo-locked');showError(e.message||'AUREX could not reach the sign-in service. Refresh and try again.');}
   }
-  toggle.addEventListener('click',function(){setMode(mode==='create'?'login':'create');});
+  toggle.addEventListener('click',function(){
+    if(window.aurexEmployee){gate.hidden=true;document.body.classList.remove('demo-locked');return;}
+    setMode(mode==='create'?'login':'create');
+  });
   form.addEventListener('submit',async function(event){
     event.preventDefault();if(error)error.hidden=true;if(notice)notice.hidden=true;button.disabled=true;
     var email=emailInput.value.trim(),password=passwordInput.value;
     try{
-      var creating=mode==='create',endpoint=creating?'/api/auth/bootstrap-admin':'/api/auth/login';
-      var payload={email:email,password:password};if(creating)payload.companyName=companyInput.value.trim();
+      var creating=mode==='create',firstSetup=creating&&!setupComplete;
+      var endpoint=firstSetup?'/api/auth/bootstrap-admin':creating?'/api/auth/create-account':'/api/auth/login';
+      var payload={email:email,password:password};if(firstSetup)payload.companyName=companyInput.value.trim();if(creating&&!firstSetup)payload.role=roleInput.value;
       var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       var result=await response.json();if(!response.ok)throw new Error(result.error||(creating?'Workspace creation failed.':'Sign in failed.'));
-      if(creating){emailInput.value=email;passwordInput.value='';companyInput.value='';setMode('login');showNotice('Your company workspace has been created. Sign in with the administrator email and password you just set.');return;}
+      if(creating){
+        emailInput.value='';passwordInput.value='';companyInput.value='';
+        if(firstSetup){setupComplete=true;setMode('login');showNotice('Your company workspace has been created. Sign in with the administrator email and password you just set.');return;}
+        gate.hidden=true;document.body.classList.remove('demo-locked');
+        var createdRole=String(result.role||roleInput.value).toUpperCase();
+        window.alert(createdRole+' account created and saved. It can now sign in with its own email and password.');
+        return;
+      }
       await enterWorkspace(result.user,result.csrfToken);
     }catch(e){showError(e.message||'The request could not be completed.');}
     finally{button.disabled=false;}

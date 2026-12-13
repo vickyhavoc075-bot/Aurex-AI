@@ -147,6 +147,48 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { res.status(pgError(error)).json({error:error.message==='An administrator account was already created. Sign in instead.'?error.message:'Administrator account could not be created.'}); }
   });
 
+  router.post('/auth/create-account',sessionLimiter,requireAdmin,async(req,res)=>{
+    try {
+      const email=String(req.body?.email||'').trim().toLowerCase();
+      const password=String(req.body?.password||'');
+      const role=String(req.body?.role||'').trim().toLowerCase();
+      if(!validEmail(email))return res.status(400).json({error:'Enter a valid account email.'});
+      if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
+      if(!['developer','admin','user'].includes(role))return res.status(400).json({error:'Choose Developer, Admin or User.'});
+      if(role==='admin')return res.status(409).json({error:'The existing Admin account is already configured and will remain unchanged.'});
+      if(role==='developer'&&req.user.role!=='admin')return res.status(403).json({error:'Only the existing Admin account can create the Developer account.'});
+      const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT pg_advisory_xact_lock(724190342)');
+        const duplicate=await client.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
+        if(duplicate.rowCount)throw new Error('EMAIL_EXISTS');
+        const existingRole=await client.query('SELECT 1 FROM app_users WHERE role=$1 LIMIT 1',[role]);
+        if(existingRole.rowCount)throw new Error(role.toUpperCase()+'_EXISTS');
+        let companyId;
+        if(role==='developer'){
+          await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
+          companyId='aurex-platform';
+        }else{
+          const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
+          if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
+          companyId=owner.rows[0].company_id;
+        }
+        await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
+          [id,email,hash,salt,companyId,role,JSON.stringify(role==='user'?['finance']:[])]);
+        if(role==='user')await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [companyId,req.user.id,'employee_created',id,JSON.stringify({email,role,departments:['finance']})]);
+      });
+      res.status(201).json({created:true,id,email,role,message:'Account created and saved in PostgreSQL.'});
+    } catch(error) {
+      if(error.message==='EMAIL_EXISTS'||error?.code==='23505')return res.status(409).json({error:'That email address already has an AUREX account.'});
+      if(error.message==='ADMIN_EXISTS')return res.status(409).json({error:'The existing Admin account is already configured.'});
+      if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A Developer account already exists.'});
+      if(error.message==='USER_EXISTS')return res.status(409).json({error:'A User account already exists.'});
+      if(error.message==='ADMIN_COMPANY_MISSING')return res.status(409).json({error:'The existing Admin workspace could not be found.'});
+      res.status(pgError(error)).json({error:'The account could not be created.'});
+    }
+  });
+
   router.post('/auth/login',sessionLimiter,async(req,res)=>{
     try {
       const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||'');
