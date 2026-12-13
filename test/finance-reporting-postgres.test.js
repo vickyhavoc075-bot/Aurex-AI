@@ -10,7 +10,8 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
       if (sql.includes('SELECT base_currency FROM companies')) return { rows: [{ base_currency: 'INR' }] };
       if (sql.includes('FROM ledger_accounts a')) return { rows: [
         { code: '1000', name: 'Cash', account_type: 'asset', normal_balance: 'debit', debit_minor: '100000', credit_minor: '0' },
-        { code: '4000', name: 'Sales', account_type: 'income', normal_balance: 'credit', debit_minor: '0', credit_minor: '100000' }
+        { code: '4000', name: 'Sales', account_type: 'income', normal_balance: 'credit', debit_minor: '0', credit_minor: '100000' },
+        { code: '1590', name: 'Accumulated depreciation', account_type: 'contra_asset', normal_balance: 'credit', debit_minor: '0', credit_minor: '5000' }
       ] };
       if (sql.includes('FROM ledger_references r') && sql.includes("customer_invoice")) return { rows: [
         { party_key: 'Client A', external_reference: 'INV-1', entry_date: '2026-12-01', original_minor: '50000', settled_minor: '10000', advance_minor: '5000' }
@@ -30,6 +31,8 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
   assert.equal(report.currency, 'INR');
   assert.equal(report.profitAndLoss.revenueMinor, 100000);
   assert.equal(report.cashPosition.cashMinor, 100000);
+  assert.equal(report.balanceSheet.assetsMinor, 95000);
+  assert.equal(report.balanceSheet.accounts.find(account=>account.accountCode==='1590').balanceMinor, -5000);
   assert.equal(report.workingCapital.receivablesMinor, 35000);
   assert.equal(report.cashFlowStatement.netOperatingMinor, 100000);
   assert.ok(calls.every(call => call.values.length > 0));
