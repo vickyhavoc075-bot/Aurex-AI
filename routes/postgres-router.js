@@ -1,4 +1,5 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { cleanSnapshot, calculateSnapshot } from '../finance-engine.js';
 import crypto from 'node:crypto';
 import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
@@ -56,8 +57,11 @@ function pgError(error) {
 
 export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null,supportTransport=null,supportEmail='support@example.invalid'}) {
   const router=express.Router();
-  const sessionLimiter=(req,res,next)=>next();
-  const userLimiter=(req,res,next)=>next();
+  const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false});
+  const userLimiter=rateLimit({windowMs:60_000,limit:12,standardHeaders:true,legacyHeaders:false});
+  const supportLimiter=rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
+  const documentLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+  const aiLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
 
 
   router.get('/health',async(_req,res)=>{
@@ -168,13 +172,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
 
-  router.get('/platform/companies',async(_req,res)=>{
+  router.get('/platform/companies',userLimiter,async(_req,res)=>{
     const rows=(await db.query(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
       (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
-      FROM companies c WHERE c.id<>'aurex-platform' ORDER BY c.created_at DESC`)).rows;
+      FROM companies c WHERE c.id NOT IN ('aurex-platform','demo-company') ORDER BY c.created_at DESC`)).rows;
     res.json({companies:rows.map(row=>({...row,active_users:Number(row.active_users||0)}))});
   });
-  router.post('/platform/companies',async(req,res)=>{
+  router.post('/platform/companies',userLimiter,async(req,res)=>{
     try {
       const name=String(req.body?.name||'').trim().slice(0,140),email=String(req.body?.adminEmail||'').trim().toLowerCase(),password=String(req.body?.adminPassword||'');
       if(!name)return res.status(400).json({error:'Enter the company name.'});
@@ -202,11 +206,11 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }
   });
 
-  router.get('/account/config',requireAdmin,(_req,res)=>{
+  router.get('/account/config',requireAdmin,userLimiter,(_req,res)=>{
     res.json({maxActiveUsers:3,selfRegistrationEnabled:false,emailVerificationEnabled:false,signInEnabled:true});
   });
 
-  router.get('/account/users',requireAdmin,async(req,res)=>{
+  router.get('/account/users',requireAdmin,userLimiter,async(req,res)=>{
     const result=await db.query('SELECT id,email,active,email_verified,role,departments_json,created_at FROM app_users WHERE company_id=$1 ORDER BY created_at,id',[req.user.company_id]);
     const users=result.rows;
     res.json({activeCount:users.filter(user=>Number(user.active)===1).length,users:users.map(user=>({
@@ -293,7 +297,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({enabled:true});
   });
 
-  router.post('/account/change-password',async(req,res)=>{
+  router.post('/account/change-password',userLimiter,async(req,res)=>{
     try {
       const email=String(req.body?.email||'').trim().toLowerCase(),currentPassword=String(req.body?.currentPassword||''),newPassword=String(req.body?.newPassword||'');
       if(!validEmail(email)||!currentPassword)return res.status(400).json({error:'Enter the company email and current password.'});
@@ -743,7 +747,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     if(!documentStorage)return res.status(503).json({error:'Neon Object Storage is not configured.'});
     next();
   }
-  const documentUploadLimiter=(req,res,next)=>next();
+  const documentUploadLimiter=documentLimiter;
   const supportedDocumentTypes=new Set(['application/pdf','image/jpeg','image/png','image/webp',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv']);
@@ -858,7 +862,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
 
 
-  router.post('/documents/extract',async(req,res)=>{
+  router.post('/documents/extract',documentLimiter,async(req,res)=>{
     const startedAt=Date.now();
     try {
       if(!openai)return res.status(503).json({error:'Document reading is not configured on this server. Set OPENAI_API_KEY.'});
@@ -885,7 +889,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }
   });
 
-  router.post('/support/tickets',async(req,res)=>{
+  router.post('/support/tickets',supportLimiter,async(req,res)=>{
     try {
       const body=req.body||{},category=String(body.category||'').trim().slice(0,100),issue=String(body.issue||'').trim().slice(0,160);
       const subject=String(body.subject||'').trim().slice(0,140),description=String(body.description||'').trim().slice(0,5000);
@@ -922,7 +926,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { console.error('AUREX support ticket error:',error?.message||error);res.status(500).json({error:'Support request could not be completed. Please retry.'}); }
   });
 
-  router.post('/ai/ask',async(req,res)=>{
+  router.post('/ai/ask',aiLimiter,async(req,res)=>{
     try {
       if(!openai)return res.status(503).json({error:'AI is not configured. Add OPENAI_API_KEY to the server environment.'});
       const question=String(req.body?.question||'').trim();
