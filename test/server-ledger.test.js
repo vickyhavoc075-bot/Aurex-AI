@@ -27,6 +27,44 @@ delete process.env.AUREX_ACCESS_PASSWORD;
 const { server, db } = await import('../server.js');
 await new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve));
 const baseUrl = 'http://127.0.0.1:' + server.address().port;
+
+// Exercise the real employee authentication flow in integration tests. Never bypass
+// the production session or CSRF middleware just to reach financial endpoints.
+const bootstrap = await apiFetch('/api/auth/bootstrap-admin', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'aurex-integration@example.test',
+    password: 'Aurex-Integration-Password-2026!',
+    companyName: 'AUREX Integration Test'
+  })
+});
+assert.equal(bootstrap.status, 201, await bootstrap.clone().text());
+const login = await fetch(baseUrl + '/api/auth/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'aurex-integration@example.test',
+    password: 'Aurex-Integration-Password-2026!'
+  })
+});
+assert.equal(login.status, 200, await login.clone().text());
+const loginData = await login.json();
+const sessionCookie = String(login.headers.get('set-cookie') || '').split(';')[0];
+assert.ok(sessionCookie.startsWith('aurex_session='), 'login must issue an HttpOnly employee session');
+assert.ok(loginData.csrfToken, 'login must issue a CSRF token');
+// Keep the integration fixture on the legacy tenant whose opening account was
+// deliberately created above, while still authenticating through the real login route.
+db.prepare("UPDATE app_users SET company_id='demo-company' WHERE id=?").run(loginData.user.id);
+async function apiFetch(path, options = {}) {
+  const headers = {
+    ...(options.headers || {}),
+    Cookie: sessionCookie,
+    'X-AUREX-CSRF': loginData.csrfToken,
+    Origin: baseUrl
+  };
+  return fetch(baseUrl + path, { ...options, headers });
+}
 assert.deepEqual(db.prepare("SELECT name,account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='1000'").get(),{name:'Legacy cash account',account_type:'asset'});
 assert.equal(db.prepare("SELECT account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='4050'").get()?.account_type,'contra_income');
 
@@ -48,7 +86,7 @@ async function post(transaction) {
 }
 
 test('server enforces refund, loan, GST, TDS and tax settlement controls end to end', async () => {
-  let unbalancedOpening=await fetch(baseUrl+'/api/ledger/opening-balances',{
+  let unbalancedOpening=await apiFetch('/api/ledger/opening-balances',{
     method:'POST',headers:{'Content-Type':'application/json','Origin':baseUrl},
     body:JSON.stringify({date:'2026-12-01',lines:[{accountCode:'1000',debit:100},{accountCode:'3000',credit:90}]})
   });
