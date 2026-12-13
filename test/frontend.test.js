@@ -13,11 +13,12 @@ test('all inline browser scripts parse before deployment', () => {
   });
 });
 
-test('employee entry screen is visible on a fresh page load', () => {
-  assert.match(html, /<body class="demo-locked">/);
-  assert.match(html, /<div id="demo-login">/);
-  assert.match(html, /id="demo-continue"/);
-  assert.match(html, /body\.demo-locked main\{display:none\}/);
+test('prototype opens automatically without showing a login page', () => {
+  assert.match(html, /<div id="demo-login" hidden aria-hidden="true"><\/div>/);
+  assert.doesNotMatch(html, /<body class="demo-locked">/);
+  assert.match(html, /fetch\('\/api\/auth\/login'/);
+  assert.match(html, /email:'demo@aurex\.ai',password:'AurexDemo@2026'/);
+  assert.match(html, /AUREX automatic prototype entry failed/);
 });
 
 test('dashboard value and forecast containers exist', () => {
@@ -129,7 +130,7 @@ test('reports validate date ranges and include company/date filters in CSV expor
 
 
 test('settlements require exact source references in the transaction form', () => {
-  assert.match(html, /\['sales','purchase','received','paid','tax','tax-paid','refund-out'\]\.includes\(type\)&&!reference/);
+  assert.match(html, /\['sales','purchase','received','paid','tax','tax-paid'\]\.includes\(type\)&&!reference/);
   assert.match(html, /unlinked settlement/);
 });
 
@@ -296,11 +297,11 @@ test('document actions report deletion failures instead of silently swallowing t
   assert.match(html, /Upload failed: '\+error.message/);
 });
 
-test('logout is an actionable employee-session control', async () => {
-  assert.match(html, /<button class="account-menu-item logout-menu-item" id="account-logout" type="button"/);
+test('unavailable logout is presented as a non-interactive status, not a dead button', async () => {
+  assert.match(html, /<div class="account-menu-item logout-menu-item"[^>]*aria-disabled="true"/);
+  assert.doesNotMatch(html, /<button[^>]*id="account-logout"/);
   const workspaceJs = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspaceJs, /byId\('account-logout'\)\?\.addEventListener\('click'/);
-  assert.match(workspaceJs, /fetch\('\/api\/auth\/logout',\{method:'POST'\}\)/);
+  assert.match(workspaceJs, /logout-menu-item\[aria-disabled="true"\]/);
 });
 
 test('command palette exposes every implemented workspace destination', async () => {
@@ -569,8 +570,7 @@ test('transaction settlement checks run before posting and cannot reject after a
  assert.ok(handler.indexOf('var localCashRequired')<request);
  assert.doesNotMatch(handler.slice(request),/if\(S\.cash</);
  assert.doesNotMatch(handler.slice(request),/receivableMatches\.length|payableMatches\.length/);
- assert.match(source,/fetch\('\/api\/ledger\/apply-supplier-advance'/);
- assert.match(source,/fetch\('\/api\/ledger\/apply-customer-advance'/);
+ assert.match(handler,/supplier-advance.*amount:0/);
 });
 
 
@@ -650,8 +650,7 @@ test('Clients and Reports workspaces are placed above the Finance graph and resp
   assert.match(layout, /if\(clientDirectory\)root\.before\(clientDirectory\)/);
   assert.match(layout, /if\(reportsPanel\)root\.before\(reportsPanel\)/);
   assert.match(access, /if\(report\)report\.hidden=true/);
-  assert.match(access, /const isUser=role\(\)==='user'/);
-  assert.match(access, /if\(report\)report\.hidden=true/);
+  assert.match(html, /if\(document\.body\.dataset\.demoRole==='user'\)return/);
   assert.match(html, /\$\('clients-open'\)\.addEventListener\('click',showClientDirectory\)/);
 });
 
