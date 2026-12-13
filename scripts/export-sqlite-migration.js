@@ -45,7 +45,10 @@ try {
           const copy={...row};
           const bytes=copy.file_data?Buffer.from(copy.file_data):Buffer.alloc(0);
           delete copy.file_data;
-          const objectPath=bytes.length?'objects/'+copy.id+'.bin':null;
+          if(!bytes.length)throw new Error('Document '+copy.id+' has no file bytes. Refusing to create an incomplete migration bundle.');
+          if(Number(copy.size_bytes)!==bytes.length)throw new Error('Document '+copy.id+' size does not match its stored BLOB.');
+          if(copy.sha256&&copy.sha256!==sha256(bytes))throw new Error('Document '+copy.id+' SHA-256 does not match its stored BLOB.');
+          const objectPath='objects/'+copy.id+'.bin';
           if(objectPath) {
             await fs.writeFile(path.join(outputDir,objectPath),bytes,{flag:'wx',mode:0o600});
             manifest.objects[copy.id]={path:objectPath,sizeBytes:bytes.length,sha256:sha256(bytes),companyId:copy.company_id};
