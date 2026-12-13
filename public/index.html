@@ -224,7 +224,7 @@ body.demo-locked main{display:none}
       <div class="account-dropdown" id="aurex-account-dropdown" hidden>
         <div class="account-dropdown-head"><b>Demo account</b><span>Authenticated employee session</span></div>
         <button class="account-menu-item" id="platform-companies-open" type="button" hidden><span>⌘</span><span><b>Platform companies</b><small>Provision and view company workspaces</small></span></button>
-        <button class="account-menu-item" id="account-users-open" type="button"><span>♙</span><span><b>User management</b><small>Add users and manage Finance access (3 maximum)</small></span></button>
+        <button class="account-menu-item" id="account-users-open" type="button"><span>♙</span><span><b>User management</b><small>Add employees and assign department permissions (3 maximum)</small></span></button>
         <button class="account-menu-item" id="account-password-open" type="button"><span>⌑</span><span><b>Change password</b><small>Update a provisioned account password</small></span></button>
         <button class="account-menu-item" id="settings-open" type="button"><span>⚙</span><span><b>Settings</b><small>Company, preferences & autonomy</small></span></button>
         <button class="account-menu-item" id="account-support" type="button"><span aria-hidden="true">?</span><span><b>Help & support</b><small>Browse help topics or contact our support team</small></span></button>
@@ -250,7 +250,7 @@ body.demo-locked main{display:none}
   <div class="settings-grid"><label>Company email address<input id="account-new-email" type="email" maxlength="180" autocomplete="off" placeholder="name@yourcompany.com" required></label><label>Create temporary account password<input id="account-new-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label><label>Employee role<select id="account-new-role"><option value="user">Department User</option><option value="admin">Company Admin</option></select></label><label>Authorized departments<select id="account-new-departments" multiple size="5"><option value="finance" selected>Finance</option><option value="sales">Sales & Revenue</option><option value="inventory">Inventory</option><option value="workforce">Workforce / HR</option><option value="procurement">Procurement</option><option value="customer_success">Customer</option><option value="operations">Operations</option><option value="risk">Risk & Compliance</option><option value="strategy">Projects & Strategy</option></select></label></div>
   <div class="company-action-row"><button class="btn" id="account-add-user-submit" type="submit">Add user</button><span class="sub" id="account-add-user-status" role="status" aria-live="polite"></span></div>
  </form>
- <h2 style="margin-top:22px">Finance users</h2><div id="account-user-list" class="company-empty">Loading user accounts…</div>
+ <h2 style="margin-top:22px">Company employees</h2><div id="account-user-list" class="company-empty">Loading user accounts…</div>
  <p class="sub">Passwords are securely hashed. Employees receive their own authenticated sessions, and department permissions are enforced by the server.</p>
 </section>
 
@@ -1829,7 +1829,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     if(user.active){
      const disable=document.createElement('button');disable.type='button';disable.className='btn ghost';disable.textContent='Disable access';
      disable.addEventListener('click',async()=>{
-      if(!confirm('Disable access for '+user.email+'? This frees one of the 3 Finance user seats.'))return;
+      if(!confirm('Disable access for '+user.email+'? This frees one of the 3 active employee seats.'))return;
       disable.disabled=true;
       try{await api('/api/account/users/'+encodeURIComponent(user.id)+'/disable',{method:'POST',body:JSON.stringify({})});await loadUsers()}
       catch(err){alert(err.message);disable.disabled=false}
