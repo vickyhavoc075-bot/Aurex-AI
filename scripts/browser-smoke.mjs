@@ -96,9 +96,9 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     await page.locator('#select-finance').click();
     await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
 
-    const tabKeys = accessType === 'user' ? ['overview', 'invoices', 'documents'] : ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'activity'];
+    const tabKeys = accessType === 'user' ? ['overview', 'invoices', 'documents'] : ['overview', 'invoices', 'documents', 'banking', 'working-capital', 'intelligence', 'activity'];
     if (accessType === 'user') {
-      for (const restricted of ['banking', 'working-capital', 'activity']) {
+      for (const restricted of ['banking', 'working-capital', 'intelligence', 'activity']) {
         assert.equal(await page.locator('#finance-tab-' + restricted).isVisible(), false, `${label}: restricted User tab ${restricted} is visible`);
       }
     }
@@ -107,7 +107,16 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       if (contextOptions.isMobile) {
         assert.equal(await tab.isEnabled(), true, `${label}: Finance tab ${key} is disabled`);
         assert.equal(await tab.isVisible(), true, `${label}: Finance tab ${key} is not visible`);
-        await tab.tap({ timeout: 10000 });
+        await tab.scrollIntoViewIfNeeded();
+        try { await tab.tap({ timeout: 10000 }); } catch (error) {
+          const diagnostic = await page.evaluate(key => {
+            const button=document.getElementById('finance-tab-'+key),header=document.querySelector('.app-header'),rail=document.getElementById('finance-workspace-tabs');
+            const box=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {left:Math.round(r.left),top:Math.round(r.top),right:Math.round(r.right),bottom:Math.round(r.bottom),position:getComputedStyle(el).position,zIndex:getComputedStyle(el).zIndex}};
+            const r=button?.getBoundingClientRect(),hit=r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2):null;
+            return {viewport:{width:innerWidth,height:innerHeight,visualWidth:visualViewport?.width,scale:visualViewport?.scale},header:box(header),rail:box(rail),button:box(button),hit:hit?{tag:hit.tagName,id:hit.id,className:typeof hit.className==='string'?hit.className:''}:null};
+          },key);
+          throw new Error(`${label}: Finance tab ${key} tap failed: ${error.message}; hit-test=${JSON.stringify(diagnostic)}`);
+        }
       } else {
         await tab.click({ timeout: 10000 });
       }
@@ -163,7 +172,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     assert.equal(horizontalOverflow, false, `${label}: page has horizontal viewport overflow`);
     assert.deepEqual(pageErrors, [], `${label}: uncaught browser errors`);
 
-    process.stdout.write(`PASS ${label}: login, department entry, all 6 Finance tabs, account menu, settings, visible button hit targets, and viewport width.\n`);
+    process.stdout.write(`PASS ${label}: login, department entry, all 7 Finance tabs, account menu, settings, visible button hit targets, and viewport width.\n`);
   } finally {
     await context.close();
     await browser.close();
@@ -179,16 +188,16 @@ try {
     accessType: 'admin'
   });
   await runDevice({
-    label: 'Android Chrome (Pixel emulation) — User access',
-    engine: chromium,
-    contextOptions: { ...devices['Pixel 7'] },
-    accessType: 'user'
-  });
-  await runDevice({
     label: 'Android Chrome (Pixel emulation) — Admin tab rail',
     engine: chromium,
     contextOptions: { ...devices['Pixel 7'] },
     accessType: 'admin'
+  });
+  await runDevice({
+    label: 'Android Chrome (Pixel emulation) — User access',
+    engine: chromium,
+    contextOptions: { ...devices['Pixel 7'] },
+    accessType: 'user'
   });
   await runDevice({
     label: 'iPhone Safari (WebKit emulation)',
