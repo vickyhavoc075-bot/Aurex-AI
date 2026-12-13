@@ -63,6 +63,13 @@ test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
       WHERE schemaname=$1 AND indexname='app_users_email_lower_uq'
     `, [schema]);
     assert.equal(index.rowCount, 1, 'case-insensitive unique email index must exist');
+    const flags = await client.query(`
+      SELECT table_name,column_name,data_type FROM information_schema.columns
+      WHERE table_schema=$1 AND ((table_name='app_users' AND column_name IN ('active','email_verified'))
+        OR (table_name='ledger_accounts' AND column_name='is_active'))
+    `, [schema]);
+    assert.equal(flags.rows.length, 3);
+    assert.ok(flags.rows.every(row => row.data_type === 'smallint'), 'legacy 0/1 flags must remain compatible');
   } finally {
     try {
       await client.query('RESET search_path');
