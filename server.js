@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { readPreviewAccessConfig } from './preview-security.js';
 import { startDatabaseBackup } from './backup-engine.js';
+import { sanitizeFinanceWorkspaceState } from './finance-workspace-state.js';
 import { createPostgresDatabase } from './db/postgres.js';
 import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
 import { createPostgresRouter } from './routes/postgres-router.js';
@@ -1213,6 +1214,24 @@ app.get('/api/ledger/trial-balance', (req,res) => {
   } catch (err) {
     res.status(500).json({error:'Trial balance could not be loaded.'});
   }
+});
+
+app.get('/api/finance/workspace-state',(req,res)=>{
+  try{
+    const row=db.prepare('SELECT state_json,updated_at FROM finance_workspace_state WHERE company_id=?').get(req.user.company_id);
+    let state=null;
+    if(row?.state_json){try{state=JSON.parse(row.state_json)}catch{}}
+    res.json({state,updatedAt:row?.updated_at||null});
+  }catch{res.status(500).json({error:'Finance workspace state could not be loaded.'})}
+});
+app.put('/api/finance/workspace-state',(req,res)=>{
+  try{
+    const state=sanitizeFinanceWorkspaceState(req.body?.state),serialized=JSON.stringify(state);
+    if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)return res.status(413).json({error:'Finance workspace state exceeds the 2 MB limit.'});
+    db.prepare(`INSERT INTO finance_workspace_state(company_id,state_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(company_id) DO UPDATE SET state_json=excluded.state_json,updated_at=CURRENT_TIMESTAMP`).run(req.user.company_id,serialized);
+    res.json({saved:true,updatedAt:new Date().toISOString()});
+  }catch(error){res.status(400).json({error:error.message||'Finance workspace state could not be saved.'})}
 });
 
 app.get('/api/finance/reports', (req,res) => {
