@@ -229,7 +229,21 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
         assert.equal(await tab.isEnabled(), true, `${label}: Finance tab ${key} is disabled`);
         assert.equal(await tab.isVisible(), true, `${label}: Finance tab ${key} is not visible`);
         await tab.scrollIntoViewIfNeeded();
-        try { await tab.tap({ timeout: 10000 }); } catch (error) {
+        try {
+          if (engine === webkit) {
+            // iPhone Safari uses a scaled 1280px layout viewport. Send the
+            // touch at its physical visual-viewport coordinate, not the
+            // unscaled layout-viewport coordinate used by locator.tap().
+            const point = await tab.evaluate(button => {
+              const rect = button.getBoundingClientRect();
+              const scale = window.visualViewport?.scale || 1;
+              return { x: (rect.left + rect.width / 2) * scale, y: (rect.top + rect.height / 2) * scale };
+            });
+            await page.touchscreen.tap(point.x, point.y);
+          } else {
+            await tab.tap({ timeout: 10000 });
+          }
+        } catch (error) {
           const diagnostic = await page.evaluate(key => {
             const button=document.getElementById('finance-tab-'+key),header=document.querySelector('.app-header'),rail=document.getElementById('finance-workspace-tabs');
             const box=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {left:Math.round(r.left),top:Math.round(r.top),right:Math.round(r.right),bottom:Math.round(r.bottom),position:getComputedStyle(el).position,zIndex:getComputedStyle(el).zIndex}};
