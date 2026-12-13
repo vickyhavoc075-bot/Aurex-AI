@@ -32,7 +32,7 @@ async function auditVisibleButtonHitTargets(page, label) {
   const result = await page.locator('button:visible:not(:disabled)').evaluateAll(buttons => {
     return buttons.map(button => {
       const rect = button.getBoundingClientRect();
-      const activeOverlay = document.querySelector('.department-overlay.open,.command-overlay.open,.department-workspace-preview');
+      const activeOverlay = document.querySelector('.department-overlay.open,.command-overlay.open,.department-workspace-preview,#settings-panel:not([hidden]),#account-users-panel:not([hidden]),#account-password-panel:not([hidden]),#reports-panel:not([hidden]),#support-panel:not([hidden])');
       if (activeOverlay && !activeOverlay.contains(button)) return null;
       const inViewport = rect.width > 0 && rect.height > 0 &&
         rect.right > 0 && rect.bottom > 0 &&
