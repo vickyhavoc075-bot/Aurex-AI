@@ -1035,7 +1035,7 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
 });
 app.get('/api/ledger/audit-events', (req,res) => {
   try {
-    const events=db.prepare('SELECT id,actor_user_id,event_type,entity_id,details_json,created_at FROM ledger_audit_events WHERE company_id=? ORDER BY id DESC LIMIT 200').all(req.user.company_id);
+    const events=db.prepare('SELECT e.id,e.actor_user_id,u.email AS actor_email,e.event_type,e.entity_id,e.details_json,e.created_at FROM ledger_audit_events e LEFT JOIN app_users u ON u.id=e.actor_user_id WHERE e.company_id=? ORDER BY e.id DESC LIMIT 200').all(req.user.company_id);
     res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.details_json)}catch{return {}}})()}))});
   } catch(err) { res.status(500).json({error:'Ledger audit history could not be loaded.'}); }
 });
