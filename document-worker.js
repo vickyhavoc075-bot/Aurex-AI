@@ -32,7 +32,7 @@ async function extract(openai, fileName, mimeType, bytes) {
   return extracted;
 }
 
-async function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},storage:providedStorage=null}={}) {
+function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},storage:providedStorage=null}={}) {
   const storage=providedStorage||createDocumentStorage();
   let busy=false,stopped=false;
   const tick=async()=>{
