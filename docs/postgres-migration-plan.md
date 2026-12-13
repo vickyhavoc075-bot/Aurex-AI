@@ -140,3 +140,14 @@ Created a clean Neon validation branch from the untouched target branch and appl
 - This was a manual SQL application through the Neon validation connection. The production migration runner has not yet been run against the target branch.
 
 Remaining work is end-to-end workflow testing against an isolated Neon database, a complete review of API response parity and concurrency behavior, fresh CI and browser-smoke results, deployment environment setup, production data export/import planning, and rollback verification. The target branch and Render deployment remain untouched.
+
+### Controlled SQLite data export/import tooling
+
+Added two operator-run scripts:
+
+- `npm run db:export:sqlite` creates a checksum-verified export bundle for explicitly selected tenant IDs. It exports the finance tables and AI history, excludes `app_sessions`, and writes document BLOBs as separate objects.
+- `npm run db:import:pg` refuses to run without `AUREX_MIGRATION_ALLOW_IMPORT=1`, an exact approved company-ID allowlist, a fully migrated PostgreSQL target, and a completely empty set of target business tables. It uploads document bytes to private Neon Object Storage, imports JSONB/bytea data in FK order, restores identity sequences, checks journal header balance and rolls back/cleans uploaded objects if the database transaction fails.
+- `demo-company` is excluded unless an operator explicitly sets `AUREX_MIGRATION_INCLUDE_DEMO=1`.
+- Existing sessions are deliberately not imported; users must sign in again after cutover.
+
+These scripts have been added but have **not** been run against the live SQLite database or the target Neon branch. The actual source database path, company IDs and data classification must be reviewed before export; do not import until a separate verified backup and cutover plan are approved.
