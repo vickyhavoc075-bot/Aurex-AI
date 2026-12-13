@@ -351,6 +351,90 @@ export function createPostgresRouter({db,accessGateEnabled=false}) {
     }
   });
 
+
+  router.get('/bank-statement-imports',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const imports=(await db.query(`SELECT i.*,d.client_name,d.file_name,
+        (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id) AS line_count,
+        (SELECT COUNT(*) FROM bank_statement_import_lines l WHERE l.import_id=i.id AND l.status='matched') AS matched_count
+        FROM bank_statement_imports i JOIN company_documents d ON d.id=i.document_id
+        WHERE i.company_id=$1 ORDER BY i.created_at DESC LIMIT 50`,[req.user.company_id])).rows;
+      res.json({imports});
+    } catch { res.status(500).json({error:'Bank statement imports could not be loaded.'}); }
+  });
+  router.get('/bank-statement-imports/:id',requirePrivateDocumentStorage,async(req,res)=>{
+    const item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+    if(!item)return res.status(404).json({error:'Bank statement import not found.'});
+    const lines=(await db.query('SELECT * FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 ORDER BY line_date,id',[item.id,req.user.company_id])).rows;
+    res.json({import:item,lines});
+  });
+  router.post('/bank-statement-lines/:id/match',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const line=(await db.query('SELECT * FROM bank_statement_import_lines WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!line)return res.status(404).json({error:'Statement line not found.'});
+      if(line.status==='matched')return res.status(409).json({error:'This statement line is already matched.'});
+      const accountCode=String(req.body?.accountCode||'1010');
+      if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid cash or bank account.'});
+      const journalId=String(req.body?.journalEntryId||'');
+      const journal=(await db.query(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
+        FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+        WHERE e.id=$1 AND e.company_id=$2 AND l.account_code=$3 GROUP BY e.id`,[journalId,req.user.company_id,accountCode])).rows[0];
+      if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      const lineDate=line.line_date instanceof Date?line.line_date.toISOString().slice(0,10):line.line_date;
+      const journalDate=journal.entry_date instanceof Date?journal.entry_date.toISOString().slice(0,10):journal.entry_date;
+      const signed=line.direction==='credit'?Number(line.amount_minor):-Number(line.amount_minor);
+      if(journal.currency!==company.base_currency||Number(journal.net_minor)!==signed||journalDate!==lineDate)return res.status(409).json({error:'Date, signed amount or currency does not exactly match. Check the source and ledger; do not force a match.'});
+      const already=await db.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,journalId]);
+      if(already.rowCount)return res.status(409).json({error:'This ledger entry has already been reconciled.'});
+      const updated=await db.query("UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=$1 WHERE id=$2 AND company_id=$3 AND status='pending_review'",[journalId,line.id,req.user.company_id]);
+      if(!updated.rowCount)return res.status(409).json({error:'Statement line changed during review. Refresh and retry.'});
+      res.json({matched:true,lineId:line.id,journalEntryId:journalId});
+    } catch(error) { res.status(400).json({error:error.message||'Statement line could not be matched.'}); }
+  });
+  router.post('/bank-statement-imports/:id/reconcile',requirePrivateDocumentStorage,async(req,res)=>{
+    try {
+      const companyId=req.user.company_id,item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,companyId])).rows[0];
+      if(!item)return res.status(404).json({error:'Bank statement import not found.'});
+      if(item.status==='reconciled')return res.status(409).json({error:'This statement has already been reconciled.'});
+      const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||'');
+      const closingBalance=Number(req.body?.closingBalance??item.closing_balance);
+      const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});
+      const accountCode=String(req.body?.accountCode||'1010');
+      if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+      if(item.currency!==company.base_currency)return res.status(409).json({error:'Statement currency differs from accounting currency. No ledger values were changed.'});
+      const lines=(await db.query('SELECT * FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 ORDER BY line_date',[item.id,companyId])).rows;
+      if(!lines.length||lines.some(line=>line.status!=='matched'||!line.matched_journal_id))return res.status(409).json({error:'Every statement line must be matched to a posted ledger entry. Missing transactions are not posted automatically.'});
+      const matched=lines.map(line=>({journalId:line.matched_journal_id,amountMinor:line.direction==='credit'?Number(line.amount_minor):-Number(line.amount_minor)}));
+      if(new Set(matched.map(line=>line.journalId)).size!==matched.length)return res.status(409).json({error:'A ledger entry cannot be matched more than once.'});
+      const book=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
+      const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
+      const outstanding=Number(period?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
+      const closingMinor=toMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
+      if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+        const locked=(await client.query('SELECT status FROM bank_statement_imports WHERE id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows[0];
+        if(!locked||locked.status==='reconciled')throw new Error('This statement was reconciled by another request. Refresh and retry.');
+        const latest=(await client.query('SELECT id,status,matched_journal_id FROM bank_statement_import_lines WHERE import_id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows;
+        if(latest.length!==matched.length||latest.some(line=>line.status!=='matched'||!line.matched_journal_id))throw new Error('Statement lines changed during review. Refresh and retry.');
+        for(const match of matched)if((await client.query('SELECT 1 FROM bank_reconciliation_lines WHERE company_id=$1 AND journal_entry_id=$2',[companyId,match.journalId])).rowCount)throw new Error('A ledger entry has already been reconciled.');
+        await client.query(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,0,'reconciled',now())`,[id,companyId,accountCode,statementStart,statementEnd,closingMinor,bookClosing]);
+        for(const match of matched)await client.query('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES($1,$2,$3,$4)',[id,companyId,match.journalId,match.amountMinor]);
+        await client.query("UPDATE bank_statement_imports SET statement_start=$1,statement_end=$2,closing_balance=$3,status='reconciled',updated_at=now() WHERE id=$4 AND company_id=$5",[statementStart,statementEnd,closingBalance,item.id,companyId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[companyId,req.user.id,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length})]);
+      });
+      res.status(201).json({reconciled:true,reconciliationId:id,matchedCount:matched.length,differenceMinor:0});
+    } catch(error) {
+      if(error?.code==='23505')return res.status(409).json({error:'A ledger entry has already been reconciled or this statement conflicts with an existing record.'});
+      res.status(400).json({error:error.message||'Statement reconciliation failed.'});
+    }
+  });
+
   router.get('/ledger/fixed-assets',async(req,res)=>{
     try {
       const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
