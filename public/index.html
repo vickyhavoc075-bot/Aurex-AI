@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AUREX Finance Intelligence</title>
-<meta name="claude:search" content="A cash and working-capital dashboard prototype called AUREX. It forecasts 60 days of cash from invoices, bills and payroll, flags cash dips, late payers and early supplier payments, and lets you approve actions that update the forecast. Similar to a treasury or cash-flow forecasting tool. Uses sample data.">
+<title>BUSINEST Finance Intelligence</title>
+<meta name="claude:search" content="A cash and working-capital dashboard prototype called BUSINEST. It forecasts 60 days of cash from invoices, bills and payroll, flags cash dips, late payers and early supplier payments, and lets you approve actions that update the forecast. Similar to a treasury or cash-flow forecasting tool. Uses sample data.">
 <meta name="viewport" content="width=1280, initial-scale=0.3, viewport-fit=cover">
 <style>
 :root{--bg:#ffffff;--surface:#ffffff;--ink:#14201b;--mute:#5d6b64;--line:#e2e8f0;--accent:#0f766e;--chart:#15803d;--link:#0f766e;--accent-ink:#ffffff;--warn:#a16207;--bad:#b42318;--good:#15803d;--band:rgba(15,118,110,.12);
@@ -122,7 +122,7 @@ body.demo-locked main{display:none}
     else document.documentElement.removeAttribute('data-theme');
     document.documentElement.style.colorScheme=dark?'dark':'light';
   }
-  window.applyAurexTheme=applyTheme;
+  window.applyBusinestTheme=applyTheme;
   applyTheme();
   if(window.matchMedia){
     var media=window.matchMedia('(prefers-color-scheme: dark)');
@@ -140,7 +140,7 @@ body.demo-locked main{display:none}
 
 <div id="demo-login">
   <section class="demo-login-card" aria-labelledby="demo-login-title">
-    <div class="demo-kicker">Business operating intelligence</div><div class="demo-brand">AUREX</div><p>The Intelligence That Runs Business</p>
+    <div class="demo-kicker">Business operating intelligence</div><div class="demo-brand">BUSINEST</div><p>The Intelligence That Runs Business</p>
     <h1 id="demo-login-title">Employee sign in</h1>
     <p id="demo-login-description">Sign in with the work email and password issued by your company administrator.</p>
     <form id="demo-login-form" novalidate>
@@ -170,8 +170,8 @@ body.demo-locked main{display:none}
 </div>
 
 <canvas id="globe" aria-hidden="true"></canvas>
-<aside class="app-sidebar" aria-label="AUREX primary navigation">
- <div class="sidebar-brand"><span class="brand-mark">A</span><span><strong>AUREX</strong><small>BUSINESS INTELLIGENCE</small></span></div>
+<aside class="app-sidebar" aria-label="BUSINEST primary navigation">
+ <div class="sidebar-brand"><span class="brand-mark">A</span><span><strong>BUSINEST</strong><small>BUSINESS INTELLIGENCE</small></span></div>
  <div class="sidebar-label">Workspace</div><nav class="sidebar-nav">
  <button type="button" class="active" data-view="today"><span class="nav-icon">⌂</span><span class="nav-text">Today</span></button>
  <button type="button" data-view="departments"><span class="nav-icon">▦</span><span class="nav-text">Departments</span></button>
@@ -184,19 +184,19 @@ body.demo-locked main{display:none}
 <section class="department-overlay" id="department-overlay" role="dialog" aria-modal="true" aria-labelledby="department-title">
  <div class="department-dialog constellation-dialog">
   <header class="constellation-topbar">
-   <div class="constellation-brand"><span class="constellation-mark">A</span><span><b>AUREX</b><small>BUSINESS INTELLIGENCE OPERATING SYSTEM</small></span></div>
+   <div class="constellation-brand"><span class="constellation-mark">A</span><span><b>BUSINEST</b><small>BUSINESS INTELLIGENCE OPERATING SYSTEM</small></span></div>
    <div class="constellation-top-actions"><span class="constellation-preview"><i></i> PREVIEW ENVIRONMENT · DEMO DATA</span><button class="dialog-close" id="department-close" type="button" aria-label="Close department selector">×</button></div>
   </header>
   <div class="constellation-hero">
    <div class="constellation-copy">
     <div class="constellation-kicker"><span></span> THE COMPANY, CONNECTED</div>
     <h2 id="department-title">One business.<br><em>One connected intelligence.</em></h2>
-    <p>Every department creates signals. AUREX connects them into one living view of your business — so decisions are made with context, not in silos.</p>
+    <p>Every department creates signals. BUSINEST connects them into one living view of your business — so decisions are made with context, not in silos.</p>
     <div class="constellation-proof"><span><b>SEE</b><small>THE FULL PICTURE</small></span><span><b>THINK</b><small>WITH SHARED CONTEXT</small></span><span><b>ACT</b><small>WITH CONFIDENCE</small></span></div>
    </div>
    <div class="constellation-visual" aria-hidden="true">
     <div class="constellation-halo"></div><div class="constellation-orbit orbit-one"></div><div class="constellation-orbit orbit-two"></div><div class="constellation-orbit orbit-three"></div>
-    <div class="constellation-core"><span class="core-glyph">A</span><b>AUREX</b><small>INTELLIGENCE CORE</small></div>
+    <div class="constellation-core"><span class="core-glyph">A</span><b>BUSINEST</b><small>INTELLIGENCE CORE</small></div>
     <span class="constellation-node node-one">FIN</span><span class="constellation-node node-two">REV</span><span class="constellation-node node-three">INV</span><span class="constellation-node node-four">HR</span><span class="constellation-node node-five">SUP</span><span class="constellation-node node-six">CRM</span><span class="constellation-node node-seven">OPS</span><span class="constellation-node node-eight">RISK</span><span class="constellation-node node-nine">STR</span>
    </div>
   </div>
@@ -215,14 +215,14 @@ body.demo-locked main{display:none}
   <footer class="constellation-footer"><span>BEYOND NUMBERS. INTO INTELLIGENCE.</span><span>PREVIEW DATA ONLY · DEPARTMENT ACCESS POLICIES REQUIRE PRODUCTION AUTHENTICATION</span></footer>
  </div>
 </section>
-<section class="command-overlay" id="command-overlay" role="dialog" aria-modal="true" aria-label="AUREX command"><div class="command-dialog">
+<section class="command-overlay" id="command-overlay" role="dialog" aria-modal="true" aria-label="BUSINEST command"><div class="command-dialog">
  <div class="command-top"><input class="command-search" id="command-search" placeholder="Search pages and actions…" autocomplete="off"><button class="dialog-close" id="command-close" type="button" aria-label="Close command search">×</button></div><div class="command-results" id="command-results"></div><div class="command-hint">Enter to open · Esc to close · Ctrl/⌘ K</div>
  </div></section>
 
 <div class="ambient-backdrop" aria-hidden="true"></div>
 <main>
 <header class="app-header">
-  <div class="brand-block" id="aurex-home-link" role="link" tabindex="0" aria-label="AUREX Financial Intelligence home" title="Go to home"><h1>AUREX Finance Intelligence</h1><div class="sub aurex-brand-motto">Beyond Numbers. Into Intelligence.</div></div>
+  <div class="brand-block" id="aurex-home-link" role="link" tabindex="0" aria-label="BUSINEST Financial Intelligence home" title="Go to home"><h1>BUSINEST Finance Intelligence</h1><div class="sub aurex-brand-motto">Beyond Numbers. Into Intelligence.</div></div>
   <div class="header-actions">
     <button class="btn ghost" id="clients-open" type="button">Clients</button>
     <button class="btn ghost" id="reports-open" type="button">Reports & exports</button>
@@ -244,13 +244,13 @@ body.demo-locked main{display:none}
 </header>
 
 <section class="card" id="platform-companies-panel" hidden>
- <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · PLATFORM ADMINISTRATION</div><h2>Company workspaces</h2></div><button class="btn ghost" id="platform-companies-back" type="button">Back to dashboard</button></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">BUSINEST · PLATFORM ADMINISTRATION</div><h2>Company workspaces</h2></div><button class="btn ghost" id="platform-companies-back" type="button">Back to dashboard</button></div>
  <p class="sub">Create a separate company tenant and its first administrator. Each company receives its own ledger accounts, employees, documents, clients and finance records.</p>
  <form id="platform-company-form"><div class="settings-grid"><label>Company name<input id="platform-company-name" maxlength="140" required></label><label>Administrator email<input id="platform-admin-email" type="email" maxlength="180" required></label><label>Temporary administrator password<input id="platform-admin-password" type="password" minlength="12" maxlength="128" required></label></div><button class="btn" id="platform-company-submit" type="submit">Create company workspace</button><span class="sub" id="platform-company-status" role="status"></span></form>
  <h2 style="margin-top:22px">Registered companies</h2><div id="platform-company-list" class="company-empty">Loading company workspaces…</div>
 </section>
 <section class="card" id="account-users-panel" hidden>
- <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · FINANCE ACCESS</div><h2>User management</h2></div><button class="btn ghost" id="account-users-back" type="button">Back to dashboard</button></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">BUSINEST · FINANCE ACCESS</div><h2>User management</h2></div><button class="btn ghost" id="account-users-back" type="button">Back to dashboard</button></div>
  <p class="sub">Up to 3 active employee accounts for this company. Administrators assign each employee a role and the departments they are permitted to access.</p>
  <div class="company-stat-grid" id="account-user-summary"><div class="company-stat"><span>Active users</span><b id="account-user-count">— / 3</b></div><div class="company-stat"><span>Self-registration</span><b>Disabled</b></div><div class="company-stat"><span>Email verification</span><b>Not enabled</b></div></div>
  <h2 style="margin-top:18px">Add a user</h2>
@@ -263,7 +263,7 @@ body.demo-locked main{display:none}
 </section>
 
 <section class="card" id="account-password-panel" hidden>
- <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX · ACCOUNT SECURITY</div><h2>Change password</h2></div><button class="btn ghost" id="account-password-back" type="button">Back to dashboard</button></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">BUSINEST · ACCOUNT SECURITY</div><h2>Change password</h2></div><button class="btn ghost" id="account-password-back" type="button">Back to dashboard</button></div>
  <p class="sub">Update your own employee account password. You will be signed out after the change and must sign in again.</p>
  <form id="account-change-password-form">
   <div class="settings-grid"><label>Company email address<input id="account-change-email" type="email" maxlength="180" autocomplete="username" required></label><label>Current password<input id="account-current-password" type="password" autocomplete="current-password" required></label><label>New password<input id="account-next-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><label>Confirm new password<input id="account-confirm-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label></div>
@@ -272,10 +272,10 @@ body.demo-locked main{display:none}
 </section>
 
 <section class="card" id="reports-panel" hidden>
- <div class="company-head"><div><div class="sub">AUREX · MANAGEMENT INFORMATION</div><h2 style="font-size:22px;margin:3px 0">Reports & exports</h2><div class="sub">Generate downloadable business and financial reports from the records currently available in this workspace.</div></div><button class="btn ghost" id="reports-back" type="button">← Back</button></div>
+ <div class="company-head"><div><div class="sub">BUSINEST · MANAGEMENT INFORMATION</div><h2 style="font-size:22px;margin:3px 0">Reports & exports</h2><div class="sub">Generate downloadable business and financial reports from the records currently available in this workspace.</div></div><button class="btn ghost" id="reports-back" type="button">← Back</button></div>
  <div class="company-stat-grid" id="reports-summary"></div>
  <section class="company-stat" style="padding:14px;margin-top:14px" aria-labelledby="ledger-report-heading">
-  <div class="company-head"><div><h3 id="ledger-report-heading">Server-posted ledger reports</h3><p class="sub">Figures below are calculated from journal entries stored by the AUREX accounting ledger, not browser-only demo records.</p></div><button class="btn ghost" id="ledger-report-refresh" type="button">Refresh ledger figures</button></div>
+  <div class="company-head"><div><h3 id="ledger-report-heading">Server-posted ledger reports</h3><p class="sub">Figures below are calculated from journal entries stored by the BUSINEST accounting ledger, not browser-only demo records.</p></div><button class="btn ghost" id="ledger-report-refresh" type="button">Refresh ledger figures</button></div>
   <p class="sub" id="ledger-report-status" role="status" aria-live="polite">Ledger figures have not been loaded yet.</p>
   <div id="ledger-report-kpis" class="company-stat-grid"></div>
   <div id="ledger-report-details" style="margin-top:12px"></div>
@@ -311,7 +311,7 @@ body.demo-locked main{display:none}
 </section>
 
 <section class="company-workspace" id="client-directory" hidden>
- <div class="company-head"><div><div class="sub">AUREX · RELATIONSHIP DIRECTORY</div><h2 style="font-size:22px;margin:3px 0">Clients & business partners</h2><div class="sub">All customer and supplier profiles in one place.</div></div><span class="sub" id="client-count"></span></div>
+ <div class="company-head"><div><div class="sub">BUSINEST · RELATIONSHIP DIRECTORY</div><h2 style="font-size:22px;margin:3px 0">Clients & business partners</h2><div class="sub">All customer and supplier profiles in one place.</div></div><span class="sub" id="client-count"></span></div>
  <div class="company-action-row"><input id="client-search" type="search" placeholder="Search client or supplier" aria-label="Search clients" style="max-width:360px;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"><button class="btn" id="client-add-toggle" type="button">+ Add client / supplier</button></div>
   <form id="client-add-form" hidden><div class="settings-grid"><label>Company name<input id="client-add-name" maxlength="120" required></label><label>Relationship<select id="client-add-type"><option>Customer</option><option>Supplier</option><option>Customer & Supplier</option></select></label><label>Industry<input id="client-add-industry" maxlength="120"></label></div><button class="btn" type="submit">Create company profile</button><span class="sub" id="client-add-status" role="status"></span></form>
   <div id="client-list" class="company-stat-grid"></div>
@@ -319,12 +319,12 @@ body.demo-locked main{display:none}
 
 
 <section class="card" id="support-panel" hidden>
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">AUREX CUSTOMER CARE</div><h2>Help & support</h2></div><button class="btn ghost" id="support-back" type="button">Back to dashboard</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><div class="sub">BUSINEST CUSTOMER CARE</div><h2>Help & support</h2></div><button class="btn ghost" id="support-back" type="button">Back to dashboard</button></div>
   <p class="sub">Choose the area you need help with. Select a common issue to see guidance, or send our team a support request.</p>
   <div class="settings-grid">
     <label>What do you need help with?
       <select id="support-category"><option value="">Choose a category</option>
-        <option value="Login & account">Login & account</option><option value="Dashboard & figures">Dashboard & figures</option><option value="Cash flow & forecast">Cash flow & forecast</option><option value="Transactions & payments">Transactions & payments</option><option value="Invoices, bills & balances">Invoices, bills & balances</option><option value="Documents & OCR">Documents & OCR</option><option value="Customers & suppliers">Customers & suppliers</option><option value="AUREX Intelligence">AUREX Intelligence</option><option value="Settings & appearance">Settings & appearance</option><option value="Data, privacy & security">Data, privacy & security</option><option value="Performance & technical errors">Performance & technical errors</option><option value="Other">Other</option>
+        <option value="Login & account">Login & account</option><option value="Dashboard & figures">Dashboard & figures</option><option value="Cash flow & forecast">Cash flow & forecast</option><option value="Transactions & payments">Transactions & payments</option><option value="Invoices, bills & balances">Invoices, bills & balances</option><option value="Documents & OCR">Documents & OCR</option><option value="Customers & suppliers">Customers & suppliers</option><option value="BUSINEST Intelligence">BUSINEST Intelligence</option><option value="Settings & appearance">Settings & appearance</option><option value="Data, privacy & security">Data, privacy & security</option><option value="Performance & technical errors">Performance & technical errors</option><option value="Other">Other</option>
       </select>
     </label>
     <label id="support-issue-wrap" hidden>Choose the issue
@@ -345,10 +345,10 @@ body.demo-locked main{display:none}
   </form>
   <div id="support-ticket-result" class="company-empty" hidden></div>
 </section>
-<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="AUREX Demo Company"></label><label>Dashboard display currency<select id="cfg-currency"><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div><p class="sub">Changing display currency converts displayed values using a dated exchange rate. Original accounting entries remain in the company base currency.</p><p class="sub" id="fx-rate-status" role="status">Loading exchange-rate information…</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
+<section class="card" id="settings-panel" hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h2>Settings</h2></div><button class="btn ghost" id="settings-back" type="button">Back to dashboard</button></div><div class="settings-grid"><label>Company name<input id="cfg-company" maxlength="80" value="BUSINEST Demo Company"></label><label>Dashboard display currency<select id="cfg-currency"><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></label><label>Appearance<select id="cfg-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div><p class="sub">Changing display currency converts displayed values using a dated exchange rate. Original accounting entries remain in the company base currency.</p><p class="sub" id="fx-rate-status" role="status">Loading exchange-rate information…</p><button class="btn" id="cfg-save" type="button">Save settings</button><span id="cfg-status" class="sub"></span>
  <section id="backup-settings" style="border-top:1px solid var(--line);margin-top:22px;padding-top:16px">
   <h2>Database backup & recovery</h2>
-  <p class="sub">AUREX creates a scheduled daily SQLite snapshot and retains the latest 14 local backups. Configure DB_PATH on persistent storage; set BACKUP_DIR to choose the backup directory.</p>
+  <p class="sub">BUSINEST creates a scheduled daily SQLite snapshot and retains the latest 14 local backups. Configure DB_PATH on persistent storage; set BACKUP_DIR to choose the backup directory.</p>
   <div class="company-action-row"><button class="btn ghost" id="backup-refresh" type="button">Refresh backup status</button><button class="btn" id="backup-run" type="button">Create backup now</button><span class="sub" id="backup-status" role="status" aria-live="polite">Loading backup status…</span></div>
  </section>
 <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px">
@@ -363,7 +363,7 @@ body.demo-locked main{display:none}
 <div class="company-action-row"><button class="btn" id="recurring-add" type="button">Add recurring flow</button><span class="sub" id="recurring-status" role="status"></span></div>
 <div id="recurring-list" class="company-empty">No recurring cash-flow assumptions added.</div><div id="forecast-save-status" class="sub" role="status"></div>
 </div><div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px">
-<h2>Annual budgets & company targets</h2><p class="sub">Set the company's own financial goals and limits. AUREX checks these continuously against posted ledger records. Amounts use the company's accounting base currency.</p>
+<h2>Annual budgets & company targets</h2><p class="sub">Set the company's own financial goals and limits. BUSINEST checks these continuously against posted ledger records. Amounts use the company's accounting base currency.</p>
 <form id="budget-target-form"><div class="settings-grid">
 <label>Target name<input id="budget-label" maxlength="100" required placeholder="e.g. Minimum operating cash"></label>
 <label>Target type<select id="budget-metric"><option value="revenue_target">Revenue target</option><option value="expense_limit">Maximum expenses</option><option value="cash_minimum">Minimum cash reserve</option><option value="receivables_limit">Maximum receivables</option><option value="payables_limit">Maximum payables</option></select></label>
@@ -386,7 +386,7 @@ body.demo-locked main{display:none}
   </section>
   <section class="card"><h2>AI insights</h2><div id="ins"></div></section>
 </div>
-<section class="card" id="autonomy-monitor-card"><h2>AUREX continuous monitoring</h2><p class="sub" id="autonomy-status">Connecting to the server-side monitoring engine…</p><div id="autonomy-insights" class="company-empty">Checking company records…</div></section>
+<section class="card" id="autonomy-monitor-card"><h2>BUSINEST continuous monitoring</h2><p class="sub" id="autonomy-status">Connecting to the server-side monitoring engine…</p><div id="autonomy-insights" class="company-empty">Checking company records…</div></section>
 
 <div class="grid">
   <section class="card"><h2>Accounts Receivable</h2><div class="scroll"><table id="recv"></table></div></section>
@@ -395,13 +395,13 @@ body.demo-locked main{display:none}
 
 
 <section class="card" id="document-reader">
-  <h2>AUREX Document Intelligence</h2>
-  <p class="sub">Upload an invoice, bill, receipt or supported business document. AUREX reads it and prepares the details for your review. Nothing is saved to your records or financial dashboard at this stage.</p>
+  <h2>BUSINEST Document Intelligence</h2>
+  <p class="sub">Upload an invoice, bill, receipt or supported business document. BUSINEST reads it and prepares the details for your review. Nothing is saved to your records or financial dashboard at this stage.</p>
   <div class="settings-grid">
     <label>Choose a document (PDF, JPG, PNG or WEBP · max 15 MB)<input id="ocr-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"></label>
     <div style="display:flex;align-items:end"><button class="btn" id="ocr-read" type="button">Read document</button></div>
   </div>
-  <div class="sub" id="ocr-status" role="status" aria-live="polite">Your document is sent securely to the configured AUREX AI service for extraction. It is not stored by this extraction endpoint.</div>
+  <div class="sub" id="ocr-status" role="status" aria-live="polite">Your document is sent securely to the configured BUSINEST AI service for extraction. It is not stored by this extraction endpoint.</div>
   <section id="ocr-review" hidden style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:14px">
     <h2>Extracted details — review required</h2>
     <p class="sub">Check every field against the original document. AI extraction can make mistakes, especially with scans, handwriting and unclear tax details.</p>
@@ -489,7 +489,7 @@ body.demo-locked main{display:none}
         <button class="btn" type="submit">Reconcile statement</button>
       </form>
       <p class="sub" id="ledger-bank-status" role="status"></p><div id="ledger-reconciliation-history"></div>
-<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"><h3>AI-read bank statements · human verification</h3><p class="sub">AUREX extracts statement rows and suggests exact matches. Every row must be matched to an existing posted ledger entry. Missing transactions must first be reviewed and posted through the transaction form. Importing a statement never changes cash by itself.</p><div id="bank-statement-import-list" class="company-empty">Loading bank statement imports…</div><div id="bank-statement-review" style="margin-top:12px"></div><template id="bank-statement-review-fields"><div class="settings-grid"><label>Statement start<input id="bank-import-start" type="date"></label><label>Statement end<input id="bank-import-end" type="date"></label><label>Closing balance<input id="bank-import-closing" type="number" min="0" step="0.01"></label></div></template></div>
+<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"><h3>AI-read bank statements · human verification</h3><p class="sub">BUSINEST extracts statement rows and suggests exact matches. Every row must be matched to an existing posted ledger entry. Missing transactions must first be reviewed and posted through the transaction form. Importing a statement never changes cash by itself.</p><div id="bank-statement-import-list" class="company-empty">Loading bank statement imports…</div><div id="bank-statement-review" style="margin-top:12px"></div><template id="bank-statement-review-fields"><div class="settings-grid"><label>Statement start<input id="bank-import-start" type="date"></label><label>Statement end<input id="bank-import-end" type="date"></label><label>Closing balance<input id="bank-import-closing" type="number" min="0" step="0.01"></label></div></template></div>
     </section>
   </div>
   <section class="company-stat" style="padding:14px;margin-top:14px">
@@ -553,15 +553,15 @@ body.demo-locked main{display:none}
 
 <section class="card" id="aurex-ai">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <div><h2 style="margin-bottom:3px">AUREX Intelligence</h2><div class="sub">Ask questions about the financial data shown above</div></div>
+    <div><h2 style="margin-bottom:3px">BUSINEST Intelligence</h2><div class="sub">Ask questions about the financial data shown above</div></div>
     <span class="tag good">AI connected through secure server</span>
   </div>
   <div id="ai-thread" aria-live="polite" style="display:grid;gap:10px;margin:16px 0;max-height:340px;overflow:auto">
-    <div class="ins"><b>AUREX Financial Analyst</b><p>Ask me to explain your cash position, identify risks, compare scenarios or suggest actions. I will distinguish calculated figures from estimates.</p></div>
+    <div class="ins"><b>BUSINEST Financial Analyst</b><p>Ask me to explain your cash position, identify risks, compare scenarios or suggest actions. I will distinguish calculated figures from estimates.</p></div>
   </div>
   <form id="ai-form" style="display:flex;gap:8px;flex-wrap:wrap">
     <input id="ai-question" type="text" required maxlength="1500" placeholder="e.g. Why is my cash position at risk?" style="flex:1;min-width:220px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
-    <button class="btn" id="ai-send" type="submit">Ask AUREX</button>
+    <button class="btn" id="ai-send" type="submit">Ask BUSINEST</button>
   </form>
   <p class="sub" id="ai-status" style="margin-top:8px">AI responses are advisory. Verify figures and approve all real-world actions separately.</p>
 </section>
@@ -598,7 +598,7 @@ window.aurexLoadCompanyFinanceState=async function(){
           try{localStorage.setItem(companyStateKey(),JSON.stringify(defaults))}catch(error){}
         }
       }
-    }catch(error){console.warn('AUREX Finance state could not be refreshed from the server:',error.message)}
+    }catch(error){console.warn('BUSINEST Finance state could not be refreshed from the server:',error.message)}
   }
   S=defaults;
   (S.transactions||[]).forEach(function(transaction){if(!transaction.category)transaction.category=txCategory(transaction.type)});
@@ -629,7 +629,7 @@ function queueFinanceStateSync(){
       window.aurexFinanceStateSyncStatus='synced';
     }catch(error){
       window.aurexFinanceStateSyncStatus='error';
-      console.warn('AUREX Finance state sync failed:',error.message);
+      console.warn('BUSINEST Finance state sync failed:',error.message);
     }finally{
       financeStateSyncInFlight=false;
       if(financeStateSyncDirty)queueFinanceStateSync();
@@ -740,7 +740,7 @@ function analyse(f){
     var collectible=S.recv.reduce(function(total,r){return total+r.amt},0);
     ins.push({t:'warn',group:'benefit',h:'Collection opportunity',p:money(collectible)+' in customer receivables could improve liquidity when collected. Confirm expected payment dates and follow up on overdue invoices.'});
   }else{
-    ins.push({t:'neutral',group:'benefit',h:'Benefits not yet quantifiable',p:'Add dated customer receipts, supplier payments and operating cash-flow assumptions. AUREX will then identify measurable cash headroom and timing opportunities without inventing gains.'});
+    ins.push({t:'neutral',group:'benefit',h:'Benefits not yet quantifiable',p:'Add dated customer receipts, supplier payments and operating cash-flow assumptions. BUSINEST will then identify measurable cash headroom and timing opportunities without inventing gains.'});
   }
   var late=S.recv.filter(function(r){return r.delay>7});
   if(late.length){
@@ -890,9 +890,9 @@ if(type==='tds-paid'&&amount<=0){$('tx-status').textContent='Enter the TDS depos
 if(type==='loan-out'&&(!Number.isFinite(interestAmount)||interestAmount<0||interestAmount>=amount)){$('tx-status').textContent='Enter a valid interest amount below the total repayment. Nothing was saved.';return}
 
 var category=txCategory(type);if(!category){$('tx-status').textContent='This transaction type is not supported safely yet. Nothing was saved or changed.';return}if(['sales','purchase','tax','received','paid','tax-paid','tds-paid','gst-paid','advance','supplier-advance','investor','capital','loan-in','loan-out','income','asset-buy','refund-in','refund-out','asset-sale','investment','transfer','adjustment'].indexOf(type)<0){$('tx-status').textContent='This transaction type is temporarily unavailable until its accounting treatment is mapped and tested in the ledger. No document or financial figures were saved or changed.';return}if(['sales','purchase','tax'].includes(type)&&status==='completed'){$('tx-status').textContent='An invoice, supplier bill or tax liability creates an outstanding balance; it does not mean payment was made. Record it as Pending, then enter a separate verified receipt or payment.';return}if(status==='part-paid'){$('tx-status').textContent='Partial settlements are not supported yet. Nothing was saved or changed.';return}if(status==='pending'&&['sales','purchase','tax'].indexOf(type)<0){$('tx-status').textContent='Pending status is only supported for sales invoices, supplier bills and tax liabilities. Record a payment or receipt only when it is completed and verified.';return}var categoryName={received:'Money received',paid:'Money paid',tax:'Taxes & compliance',capital:'Loans & capital',assets:'Assets & investments',transfers:'Transfers & adjustments'}[category];
- if(['received','paid','tax-paid'].includes(type)&&!serverOpenItems.loaded){$('tx-status').textContent='AUREX could not verify the latest outstanding ledger balance. Refresh the ledger before recording this settlement.';return}
+ if(['received','paid','tax-paid'].includes(type)&&!serverOpenItems.loaded){$('tx-status').textContent='BUSINEST could not verify the latest outstanding ledger balance. Refresh the ledger before recording this settlement.';return}
  // Server settlement controls require an exact source reference to prevent over-settlement.
- if(['received','paid','tax-paid','supplier-advance','advance'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. AUREX will not post an unlinked settlement.';return}
+ if(['received','paid','tax-paid','supplier-advance','advance'].indexOf(type)>=0&&!reference){$('tx-status').textContent='Enter the exact original invoice, supplier bill or tax-liability reference. BUSINEST will not post an unlinked settlement.';return}
  // Validate settlement targets and local cash BEFORE the server posts the journal.
  if(type==='received'){
   var preReceivableMatches=(serverOpenItems.receivables||[]).filter(function(x){return String(x.party||'').toLowerCase()===party.toLowerCase()&&Number(x.amt||0)+0.005>=amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});
@@ -902,7 +902,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
   var payableSource=type==='tax-paid'?serverOpenItems.tax:serverOpenItems.payables;var prePayableMatches=(payableSource||[]).filter(function(x){return String(x.party||'').toLowerCase()===party.toLowerCase()&&Number(x.amt||0)+0.005>=amount&&(!reference||String(x.reference||'').toLowerCase()===reference.toLowerCase())});
   if(prePayableMatches.length!==1){$('tx-status').textContent=prePayableMatches.length?'More than one open payable matches. Enter the exact bill or liability reference.':'No matching open payable with sufficient balance was found. Nothing was posted or saved.';return}
  }
- var review='Please verify before AUREX saves the document or updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nTotal amount: '+amount.toFixed(2)+'\nCash / bank account: '+(type==='transfer'?$('tx-transfer-from').value+' to '+$('tx-transfer-to').value:cashAccountCode)+'\nIncluded tax: '+taxAmount.toFixed(2)+'\nGST classification: '+gstType+'\nTDS withheld: '+tdsAmount.toFixed(2)+'\nTDS section: '+(tdsSection||'Not specified')+'\nGST input credit applied: '+gstCreditUsed.toFixed(2)+'\nLoan interest component: '+(type==='loan-out'?interestAmount:0).toFixed(2)+'\nSupplier category: '+(type==='purchase'?({'5100':'Operating expense','1200':'Inventory / stock','1500':'Fixed asset'}[purchaseAccountCode]||'Not selected'):'Not applicable')+'\nTax treatment: '+(type==='purchase'?(taxTreatment==='recoverable'?'Eligible input tax credit':'Not claiming tax credit'):'Not applicable')+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
+ var review='Please verify before BUSINEST saves the document or updates any balances.\n\nSection: '+categoryName+'\nType: '+$('tx-type').selectedOptions[0].text+'\nParty: '+party+'\nTotal amount: '+amount.toFixed(2)+'\nCash / bank account: '+(type==='transfer'?$('tx-transfer-from').value+' to '+$('tx-transfer-to').value:cashAccountCode)+'\nIncluded tax: '+taxAmount.toFixed(2)+'\nGST classification: '+gstType+'\nTDS withheld: '+tdsAmount.toFixed(2)+'\nTDS section: '+(tdsSection||'Not specified')+'\nGST input credit applied: '+gstCreditUsed.toFixed(2)+'\nLoan interest component: '+(type==='loan-out'?interestAmount:0).toFixed(2)+'\nSupplier category: '+(type==='purchase'?({'5100':'Operating expense','1200':'Inventory / stock','1500':'Fixed asset'}[purchaseAccountCode]||'Not selected'):'Not applicable')+'\nTax treatment: '+(type==='purchase'?(taxTreatment==='recoverable'?'Eligible input tax credit':'Not claiming tax credit'):'Not applicable')+'\nDate: '+date+'\nReference: '+(reference||'Not provided')+'\nStatus: '+status+'\nSource document: '+(file?file.name:'Not uploaded')+'\n\nIs all this data correct?';
  if(!window.confirm(review)){$('tx-status').textContent='Not confirmed. The document was not saved and no financial figures or records were changed.';return}
  var id='tx-'+(window.crypto&&window.crypto.randomUUID?window.crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2)),entry={id:id,type:type,category:category,party:party,amount:Math.round(amount*100)/100,taxAmount:Math.round(taxAmount*100)/100,tdsAmount:Math.round(tdsAmount*100)/100,tdsSection:tdsSection,gstType:gstType,gstCreditUsed:Math.round(gstCreditUsed*100)/100,gstOutputAccountCode:gstOutputAccountCode,gstInputAccountCode:gstInputAccountCode,interestAmount:Math.round(interestAmount*100)/100,cashAccountCode:cashAccountCode,purchaseAccountCode:purchaseAccountCode,taxTreatment:taxTreatment,transactionDate:new Date(date+'T12:00:00').toISOString(),recordedAt:new Date().toISOString(),reference:reference,status:status,attachmentName:file?file.name:'',description:type==='advance'?'Customer advance received':type==='supplier-advance'?'Supplier advance paid':type==='investor'?'Investor funding received':type==='capital'?'Owner capital contributed':type==='loan-in'?'Loan received':type==='loan-out'?(interestAmount>0?'Loan principal and interest repaid':'Loan principal repaid'):type==='income'?'Other income received':type==='refund-in'?'Supplier refund received':type==='refund-out'?'Customer refund paid':type==='sales'?'Sales invoice added to receivables':type==='purchase'?'Supplier bill added to payables':type==='tax'?'Tax liability recorded':type==='tax-paid'?'Tax payment made':type==='gst-paid'?'GST payment made':type==='asset-buy'?'Asset purchase recorded':type==='asset-sale'?'Asset sale recorded':type==='investment'?'Investment recorded':type==='transfer'?'Account transfer recorded':type==='adjustment'?'Financial adjustment recorded':type==='received'?'Customer payment received':'Payment made'};
  var completed=status==='completed',incoming=['received','advance','investor','capital','loan-in','income','refund-in','sales','asset-sale'].indexOf(type)>=0,settledRecordId=null;
@@ -992,7 +992,7 @@ $('account-support').addEventListener('click',function(){
  document.querySelectorAll('main>section').forEach(function(x){x.hidden=x.id!=='support-panel'});
  $('support-panel').hidden=false;$('support-panel').scrollIntoView({behavior:'auto',block:'start'});
 });
-$('support-back').addEventListener('click',function(){window.returnToAurexHome?.();});
+$('support-back').addEventListener('click',function(){window.returnToBusinestHome?.();});
 (function(){
  var issueMap={
  'Login & account':[['Cannot access employee page','Check that you are opening the preview URL and try a private tab. The current prototype uses temporary demo entry, not a real account login.'],['Demo entry button not working','Refresh the page and try again. If the issue continues, send us a screenshot.'],['Account menu not opening','Tap the account icon once, then try again after refreshing the page.']],
@@ -1002,7 +1002,7 @@ $('support-back').addEventListener('click',function(){window.returnToAurexHome?.
  'Invoices, bills & balances':[['Receivable or payable is missing','Include the customer or supplier name and invoice reference.'],['Outstanding balance is incorrect','Explain the original amount and any payments already recorded.'],['Settlement history is not showing','Provide the transaction reference and settlement details.']],
  'Documents & OCR':[['Document upload failed','Check the file type and size. Current OCR supports PDF, JPG, PNG and WEBP up to 15 MB.'],['Extracted details are incorrect','Tell us which extracted fields are wrong. Do not submit unverified values.'],['Uploaded document is missing','Tell us the document category and approximate upload time.'],['OCR is stuck or not responding','Include the file type, approximate size and screenshot of the status.']],
  'Customers & suppliers':[['Cannot open a customer or supplier','Tell us the name and where you clicked.'],['Company details are not saving','Check required fields and retry; include any error message.'],['Documents are missing from a company','Tell us the company name and document category.']],
- 'AUREX Intelligence':[['AI is not responding','Tell us the question you asked and the error shown. Do not include confidential financial information.'],['AI answer looks incorrect','Describe the answer and what you believe is incorrect.'],['AI service or API error','Include the exact error text, without sharing API keys.']],
+ 'BUSINEST Intelligence':[['AI is not responding','Tell us the question you asked and the error shown. Do not include confidential financial information.'],['AI answer looks incorrect','Describe the answer and what you believe is incorrect.'],['AI service or API error','Include the exact error text, without sharing API keys.']],
  'Settings & appearance':[['Light or dark mode is not applying','Choose the appearance again and check whether the page changes immediately.'],['Settings are not saving','Tell us which setting you changed and what happened after saving.'],['Currency or company settings look wrong','Include the selected setting and the value you expected.']],
  'Data, privacy & security':[['My data disappeared','Tell us which data or document is missing and when you last saw it.'],['I am concerned about data privacy','Describe your concern. Do not attach passwords, API keys or sensitive identity documents.'],['I want to report a security issue','Share only a safe description. Do not include exploit code or secrets in this form.']],
  'Performance & technical errors':[['Page is slow or frozen','Tell us your browser/device and which page was open.'],['Buttons or menus do not work','Name the button/menu and what happened when you clicked it.'],['Unexpected error message','Copy the exact error text and attach a screenshot.']],
@@ -1051,7 +1051,7 @@ $('settings-open').addEventListener('click',function(){
  $('settings-panel').hidden=false;
  if(typeof loadBackupStatus==='function'&&window.aurexEmployee&&['admin','developer'].includes(window.aurexEmployee.role))loadBackupStatus();
 });
-$('settings-back').addEventListener('click',function(){window.returnToAurexHome?.();});
+$('settings-back').addEventListener('click',function(){window.returnToBusinestHome?.();});
 function loadBackupStatus(){var host=$('backup-status');if(!host)return;fetch('/api/backup/status',{cache:'no-store'}).then(async function(r){var data=await r.json();if(!r.ok)throw new Error(data.error||'Backup status unavailable');host.textContent=data.enabled?'Last backup: '+(data.lastSuccessAt||'not completed yet')+' · Directory: '+data.directory+(data.lastError?' · Error: '+data.lastError:''):'Disabled · Configure DB_PATH on persistent storage.'}).catch(function(error){host.textContent=error.message})}
 $('backup-refresh').addEventListener('click',loadBackupStatus);
 $('backup-run').addEventListener('click',async function(){var button=this;button.disabled=true;$('backup-status').textContent='Creating database snapshot…';try{var response=await fetch('/api/backup/run',{method:'POST'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Backup failed');loadBackupStatus()}catch(error){$('backup-status').textContent=error.message}finally{button.disabled=false}});
@@ -1059,18 +1059,18 @@ $('backup-run').addEventListener('click',async function(){var button=this;button
 // Apply the appearance immediately when the user changes the selector, not only after Save.
 $('cfg-theme').addEventListener('change',function(){
  var choice=this.value;
- window.applyAurexTheme(choice);
+ window.applyBusinestTheme(choice);
  try{var saved=JSON.parse(localStorage.getItem('aurex-settings')||'{}');saved.theme=choice;localStorage.setItem('aurex-settings',JSON.stringify(saved));$('cfg-status').textContent='Appearance changed and saved on this device.'}
  catch(e){$('cfg-status').textContent='Appearance changed for this session, but could not be saved.'}
 });
 $('cfg-save').addEventListener('click',async function(){
- var c={company:$('cfg-company').value.trim()||'AUREX Demo Company',displayCurrency:$('cfg-currency').value,theme:$('cfg-theme').value};
+ var c={company:$('cfg-company').value.trim()||'BUSINEST Demo Company',displayCurrency:$('cfg-currency').value,theme:$('cfg-theme').value};
  try{
   let companyData={name:c.company};
   if(['admin','developer'].includes(window.aurexEmployee?.role)){const companyResponse=await fetch('/api/settings/company',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:c.company})});companyData=await companyResponse.json();if(!companyResponse.ok)throw new Error(companyData.error||'Company name could not be saved.')}
   const response=await fetch('/api/settings/currency',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({displayCurrency:c.displayCurrency})}),data=await response.json();
   if(!response.ok)throw new Error(data.error||'Display currency could not be saved.');
-  c.company=companyData.name;c.displayCurrency=data.displayCurrency;var themeSettings={};try{themeSettings=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}themeSettings.theme=c.theme;localStorage.setItem('aurex-settings',JSON.stringify(themeSettings));window.applyAurexTheme(c.theme);
+  c.company=companyData.name;c.displayCurrency=data.displayCurrency;var themeSettings={};try{themeSettings=JSON.parse(localStorage.getItem('aurex-settings')||'{}')}catch(e){}themeSettings.theme=c.theme;localStorage.setItem('aurex-settings',JSON.stringify(themeSettings));window.applyBusinestTheme(c.theme);
   window.aurexFxState.base=data.baseCurrency;window.aurexFxState.quote=data.displayCurrency;
   await window.aurexRefreshFx();$('cfg-status').textContent='Company settings saved. Accounting entries remain in '+data.baseCurrency+'.';
  }catch(e){$('cfg-status').textContent=e.message}
@@ -1092,7 +1092,7 @@ function showClientDirectory(){
  $('client-directory').hidden=false;companyPanel().hidden=true;renderClientDirectory();$('client-directory').scrollIntoView({behavior:'auto',block:'start'});
 }
 $('clients-open').addEventListener('click',showClientDirectory);
-function returnToAurexHome(){
+function returnToBusinestHome(){
  var panels=["account-users-panel","account-password-panel","reports-panel","client-directory","support-panel","settings-panel","company-panel","platform-companies-panel"];
  document.querySelectorAll("main>section").forEach(function(el){el.hidden=panels.indexOf(el.id)!==-1;});
  document.querySelectorAll("main>div.grid").forEach(function(el){el.hidden=false;});
@@ -1101,8 +1101,8 @@ function returnToAurexHome(){
  var homeLink=$("aurex-home-link");if(homeLink)homeLink.blur();
  window.scrollTo({top:0,behavior:"auto"});
 }
-window.returnToAurexHome=returnToAurexHome;
-var aurexHomeLink=$("aurex-home-link");if(aurexHomeLink){aurexHomeLink.style.cursor="pointer";aurexHomeLink.addEventListener("click",returnToAurexHome);aurexHomeLink.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();returnToAurexHome();}});}
+window.returnToBusinestHome=returnToBusinestHome;
+var aurexHomeLink=$("aurex-home-link");if(aurexHomeLink){aurexHomeLink.style.cursor="pointer";aurexHomeLink.addEventListener("click",returnToBusinestHome);aurexHomeLink.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();returnToBusinestHome();}});}
 
 $('client-search').addEventListener('input',renderClientDirectory);
 $('client-add-toggle').addEventListener('click',function(){$('client-add-form').hidden=!$('client-add-form').hidden;if(!$('client-add-form').hidden)$('client-add-name').focus()});
@@ -1111,7 +1111,7 @@ $('client-add-form').addEventListener('submit',function(event){event.preventDefa
 function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
 try{companyProfiles=JSON.parse(localStorage.getItem(clientProfileStorageKey())||'{}')||{}}catch(e){companyProfiles={}}
 function saveCompanyProfiles(){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){alert('Could not save company profile in this browser. Storage may be full.')};fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).catch(function(){});}
-window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory()}catch(error){console.warn('AUREX client directory sync unavailable:',error.message)}};
+window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory()}catch(error){console.warn('BUSINEST client directory sync unavailable:',error.message)}};
 function profileFor(name,type){if(!companyProfiles[name])companyProfiles[name]={name:name,type:type||'Customer / Supplier',contact:'',email:'',phone:'',website:'',industry:'',taxId:'',address:'',notes:'',tasks:'',activity:[]};if(type)companyProfiles[name].type=type;return companyProfiles[name]}
 function ensureInvoiceCompany(name,extracted,kind){
  var key=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===name.trim().toLowerCase()})||name;
@@ -1154,7 +1154,7 @@ function openCompany(name){
 function renderCompany(){
  var name=activeCompany,p=profileFor(name),r=S.recv.find(function(x){return x.who===name}),pay=S.pay.find(function(x){return x.who===name}),v=r||pay,panel=companyPanel();
  var tabs=[['overview','Overview'],['documents','Documents'],['finance','Financials & invoices'],['notes','Notes & activity']];
- var html='<div class="company-head"><div><div class="sub">AUREX · COMPANY WORKSPACE</div><h2 style="font-size:22px;margin:3px 0">'+escHTML(name)+'</h2><div class="sub">'+escHTML(p.type||'Company profile')+'</div></div><button class="btn ghost" id="company-back" type="button">← Back to clients</button></div><nav class="company-tabs">'+tabs.map(function(t){return'<button type="button" class="btn ghost '+(activeCompanyTab===t[0]?'active':'')+'" data-company-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav><div id="company-tab-content">';
+ var html='<div class="company-head"><div><div class="sub">BUSINEST · COMPANY WORKSPACE</div><h2 style="font-size:22px;margin:3px 0">'+escHTML(name)+'</h2><div class="sub">'+escHTML(p.type||'Company profile')+'</div></div><button class="btn ghost" id="company-back" type="button">← Back to clients</button></div><nav class="company-tabs">'+tabs.map(function(t){return'<button type="button" class="btn ghost '+(activeCompanyTab===t[0]?'active':'')+'" data-company-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav><div id="company-tab-content">';
  if(activeCompanyTab==='overview'){
  html+='<div class="company-stat-grid"><div class="company-stat"><span>Open receivable</span><b>'+(r?money(r.amt):'—')+'</b></div><div class="company-stat"><span>Open payable</span><b>'+(pay?money(pay.amt):'—')+'</b></div><div class="company-stat"><span>Account relationship</span><b style="font-size:15px">'+escHTML(p.type)+'</b></div></div><h2>Company information</h2><form id="company-profile-form"><div class="company-fields"><label>Legal / company name<input name="name" value="'+escHTML(p.name)+'" maxlength="120"></label><label>Primary contact<input name="contact" value="'+escHTML(p.contact)+'" maxlength="120" placeholder="Contact person"></label><label>Email<input name="email" type="email" value="'+escHTML(p.email)+'" maxlength="180"></label><label>Phone<input name="phone" value="'+escHTML(p.phone)+'" maxlength="50"></label><label>Website<input name="website" value="'+escHTML(p.website)+'" maxlength="180" placeholder="https://"></label><label>Industry<input name="industry" value="'+escHTML(p.industry)+'" maxlength="120"></label><label>Tax / registration ID<input name="taxId" value="'+escHTML(p.taxId)+'" maxlength="100"></label><label>Address<textarea name="address" maxlength="1000">'+escHTML(p.address)+'</textarea></label></div><button class="btn" type="submit">Save company details</button><span class="sub" id="company-save-status" style="margin-left:10px"></span></form>';
  }
@@ -1194,13 +1194,13 @@ function loadCompanyDocuments(){
   if(activeCompany!==requestedCompany||activeCompanyTab!=='documents'||companyPanel().hidden)return;
   categories.forEach(function(cat){var items=docs.filter(function(d){return(d.category||'other')===cat}),target=$('docs-'+cat),count=document.querySelector('[data-doc-count="'+cat+'"]');if(!target)return;
    if(count)count.textContent=items.length+' file(s) uploaded';
-   target.innerHTML=items.length?items.map(function(d){var extraction=d.extracted||{},invoice=['sales_invoice','supplier_bill'].includes(extraction.document_type);var summary=extraction.party_name?(' · '+escHTML(extraction.party_name)):'';var amount=extraction.total_amount!=null?(' · '+escHTML(extraction.currency||'')+' '+escHTML(extraction.total_amount)):'';var state=d.extractionStatus==='ready_for_review'?'Read · ready for review':d.extractionStatus==='needs_review'?'Read · needs verification':d.extractionStatus==='queued'?'Queued for AI reading':d.extractionStatus==='processing'?'AUREX is reading':d.extractionStatus==='unsupported'?'Stored · reading format not supported':d.extractionStatus==='failed'?'Reading failed: '+escHTML(d.extractionError||'Check server configuration'):'Status: '+escHTML(d.extractionStatus||'unknown');return'<div class="company-doc-row"><div><b>'+escHTML(d.name)+'</b><div class="sub">'+escHTML(d.type)+' · '+(d.size/1024).toFixed(1)+' KB · '+escHTML(new Date(d.addedAt).toLocaleString())+'</div><div class="sub">AUREX: '+state+summary+amount+'</div>'+(extraction.needs_review&&extraction.needs_review.length?'<div class="sub">Needs checking: '+escHTML(extraction.needs_review.join(' · '))+'</div>':'')+(extraction.bank_transactions&&extraction.bank_transactions.length?'<div class="sub">'+extraction.bank_transactions.length+' bank transaction(s) extracted · reconciliation review required</div>':'')+'</div><div class="company-action-row"><button class="btn ghost" data-doc-download="'+d.id+'" type="button">Download</button>'+(invoice?'<button class="btn" data-doc-use="'+d.id+'" type="button">Review & prepare</button>':'')+(d.extractionStatus==='needs_review'||d.extractionStatus==='ready_for_review'?'<button class="btn ghost" data-doc-reviewed="'+d.id+'" type="button">Mark reviewed</button>':'')+(d.extractionStatus==='failed'?'<button class="btn ghost" data-doc-retry="'+d.id+'" type="button">Retry reading</button>':'')+'<button class="btn ghost" data-doc-delete="'+d.id+'" type="button">Delete</button></div></div>'}).join(''):'<div class="company-empty">No documents uploaded in this category yet.</div>';
+   target.innerHTML=items.length?items.map(function(d){var extraction=d.extracted||{},invoice=['sales_invoice','supplier_bill'].includes(extraction.document_type);var summary=extraction.party_name?(' · '+escHTML(extraction.party_name)):'';var amount=extraction.total_amount!=null?(' · '+escHTML(extraction.currency||'')+' '+escHTML(extraction.total_amount)):'';var state=d.extractionStatus==='ready_for_review'?'Read · ready for review':d.extractionStatus==='needs_review'?'Read · needs verification':d.extractionStatus==='queued'?'Queued for AI reading':d.extractionStatus==='processing'?'BUSINEST is reading':d.extractionStatus==='unsupported'?'Stored · reading format not supported':d.extractionStatus==='failed'?'Reading failed: '+escHTML(d.extractionError||'Check server configuration'):'Status: '+escHTML(d.extractionStatus||'unknown');return'<div class="company-doc-row"><div><b>'+escHTML(d.name)+'</b><div class="sub">'+escHTML(d.type)+' · '+(d.size/1024).toFixed(1)+' KB · '+escHTML(new Date(d.addedAt).toLocaleString())+'</div><div class="sub">BUSINEST: '+state+summary+amount+'</div>'+(extraction.needs_review&&extraction.needs_review.length?'<div class="sub">Needs checking: '+escHTML(extraction.needs_review.join(' · '))+'</div>':'')+(extraction.bank_transactions&&extraction.bank_transactions.length?'<div class="sub">'+extraction.bank_transactions.length+' bank transaction(s) extracted · reconciliation review required</div>':'')+'</div><div class="company-action-row"><button class="btn ghost" data-doc-download="'+d.id+'" type="button">Download</button>'+(invoice?'<button class="btn" data-doc-use="'+d.id+'" type="button">Review & prepare</button>':'')+(d.extractionStatus==='needs_review'||d.extractionStatus==='ready_for_review'?'<button class="btn ghost" data-doc-reviewed="'+d.id+'" type="button">Mark reviewed</button>':'')+(d.extractionStatus==='failed'?'<button class="btn ghost" data-doc-retry="'+d.id+'" type="button">Retry reading</button>':'')+'<button class="btn ghost" data-doc-delete="'+d.id+'" type="button">Delete</button></div></div>'}).join(''):'<div class="company-empty">No documents uploaded in this category yet.</div>';
   });
   box.querySelectorAll('[data-doc-download]').forEach(function(b){b.onclick=async function(){try{var id=b.getAttribute('data-doc-download'),response=await fetch('/api/company-documents/'+encodeURIComponent(id)+'/download');if(!response.ok)throw new Error('Download failed.');var blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=b.closest('.company-doc-row').querySelector('b').textContent;a.click();setTimeout(function(){URL.revokeObjectURL(url)},1000)}catch(error){alert(error.message)}}});
   box.querySelectorAll('[data-doc-use]').forEach(function(b){b.onclick=async function(){try{var id=b.getAttribute('data-doc-use'),docs=await listCompanyDocs(requestedCompany),d=docs.find(function(x){return x.id===id});if(activeCompany!==requestedCompany)return;if(!d||!d.extracted)throw new Error('Document extraction is not ready yet. Refresh in a few seconds.');var x=d.extracted,type=x.document_type==='sales_invoice'?'sales':x.document_type==='supplier_bill'?'purchase':'';if(!type)throw new Error('This document cannot safely create an invoice transaction. Review it manually.');window.aurexPendingCompanyExtraction=x;window.aurexPendingInvoiceFileName=d.name;window.aurexSelectFinanceTab?.('invoices');$('tx-type').value=type;$('tx-party').value=x.party_name||requestedCompany;$('tx-amount').value=x.total_amount==null?'':x.total_amount;$('tx-tax').value=x.tax_amount==null?0:x.tax_amount;$('tx-date').value=x.document_date||new Date().toISOString().slice(0,10);$('tx-reference').value=x.document_number||'';$('tx-status-type').value='pending';$('tx-type').dispatchEvent(new Event('change'));var fileResponse=await fetch('/api/company-documents/'+encodeURIComponent(id)+'/download');if(fileResponse.ok){var fileBlob=await fileResponse.blob(),transfer=new DataTransfer();transfer.items.add(new File([fileBlob],d.name,{type:d.type}));$('tx-file').files=transfer.files}$('transaction-form')?.scrollIntoView({behavior:'auto',block:'start'});$('tx-status').textContent='Extracted information copied for review. This invoice remains pending even if the document says paid. Verify payment against bank records separately, correct all fields, and submit only when ready. No ledger entry has been created yet.'}catch(error){alert(error.message)}}});
   box.querySelectorAll('[data-doc-retry]').forEach(function(b){b.onclick=async function(){try{var r=await fetch('/api/company-documents/'+encodeURIComponent(b.getAttribute('data-doc-retry'))+'/retry',{method:'POST'}),d=await r.json();if(!r.ok)throw new Error(d.error||'Retry failed');loadCompanyDocuments()}catch(error){alert(error.message)}}});
   box.querySelectorAll('[data-doc-reviewed]').forEach(function(b){b.onclick=async function(){try{var r=await fetch('/api/company-documents/'+encodeURIComponent(b.getAttribute('data-doc-reviewed'))+'/mark-reviewed',{method:'POST'}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not mark reviewed');loadCompanyDocuments()}catch(error){alert(error.message)}}});
-  box.querySelectorAll('[data-doc-delete]').forEach(function(b){b.onclick=async function(){if(!confirm('Delete this document from AUREX server storage?'))return;b.disabled=true;try{await deleteCompanyDoc(b.getAttribute('data-doc-delete'));await loadCompanyDocuments()}catch(error){var status=$('company-doc-status');if(status)status.textContent='Document was not deleted: '+error.message}finally{b.disabled=false}}});
+  box.querySelectorAll('[data-doc-delete]').forEach(function(b){b.onclick=async function(){if(!confirm('Delete this document from BUSINEST server storage?'))return;b.disabled=true;try{await deleteCompanyDoc(b.getAttribute('data-doc-delete'));await loadCompanyDocuments()}catch(error){var status=$('company-doc-status');if(status)status.textContent='Document was not deleted: '+error.message}finally{b.disabled=false}}});
  }).catch(function(error){if(activeCompany!==requestedCompany)return;var status=$('company-doc-status');if(status)status.textContent='Server document storage is unavailable: '+error.message});
 }
 document.addEventListener('click',function(e){var b=e.target.closest('[data-category-upload]');if(b){var cat=b.getAttribute('data-category-upload'),input=$('upload-'+cat);if(input)input.click()}});
@@ -1313,7 +1313,7 @@ function reportCsv(rows,filters){
 }
 function reportDownload(name,content,mime,extension){
  var blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download='AUREX_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+extension;
+ a.href=url;a.download='BUSINEST_'+name.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.'+extension;
  document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);
 }
 async function convertReportRowsForDisplay(data){
@@ -1460,7 +1460,7 @@ if(reportNav&&reportsPanel){
   if(format==='print'){
    win=window.open('','_blank');
    if(!win){$('report-status').textContent='Allow pop-ups to print or save this report as PDF.';return}
-   win.document.write('<!doctype html><html><body style="font:14px system-ui;padding:32px">Preparing your AUREX report…</body></html>');
+   win.document.write('<!doctype html><html><body style="font:14px system-ui;padding:32px">Preparing your BUSINEST report…</body></html>');
    win.document.close();
   }
   try{
@@ -1472,7 +1472,7 @@ if(reportNav&&reportsPanel){
    var head=keys.map(function(k){return'<th>'+escHTML(k)+'</th>'}).join('');
    var filterLabel='Company: '+(data.filters.company||'all')+' · From: '+(data.filters.from||'Not set')+' · To: '+(data.filters.to||'Not set');
    win.document.open();
-   win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>AUREX · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this AUREX browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print();};</scr'+'ipt></body></html>');
+   win.document.write('<!doctype html><html><head><title>'+escHTML(data.title)+'</title><style>body{font:12px Arial,sans-serif;padding:28px;color:#18212b}h1{font-size:22px}p{color:#536170}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #d5dce3;padding:7px;text-align:left;vertical-align:top}th{background:#edf1f5} @media print{button{display:none}}</style></head><body><h1>BUSINEST · '+escHTML(data.title)+'</h1><p>Generated '+escHTML(new Date().toLocaleString())+' · '+rows.length+' records · '+escHTML(currentCurrency())+'</p><p>Filters: '+escHTML(filterLabel)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table><p>Source: records currently available in this BUSINEST browser workspace. Verify figures before external distribution.</p><script>window.onload=function(){window.print();};</scr'+'ipt></body></html>');
    win.document.close();$('report-status').textContent='Print dialog opened. Choose Save as PDF to create a PDF report.';
   }catch(error){
    if(win&&!win.closed)win.close();
@@ -1481,7 +1481,7 @@ if(reportNav&&reportsPanel){
  });
  $('report-full-pack').addEventListener('click',function(){
   var selectedReport=reportRows($('report-type').value);if(selectedReport.error){$('report-status').textContent=selectedReport.error;renderReportPreview();return}
-  var pack={product:'AUREX Finance Intelligence',generatedAt:new Date().toISOString(),currency:window.aurexFxState.base||'INR',dataScope:'Current browser workspace records only',filters:{company:$('report-company').value,from:$('report-from').value||null,to:$('report-to').value||null},reports:{}};
+  var pack={product:'BUSINEST Finance Intelligence',generatedAt:new Date().toISOString(),currency:window.aurexFxState.base||'INR',dataScope:'Current browser workspace records only',filters:{company:$('report-company').value,from:$('report-from').value||null,to:$('report-to').value||null},reports:{}};
   ['financial-summary','transactions','receivables','payables','cash-position','companies','recurring'].forEach(function(key){pack.reports[key]=reportRows(key)});
   reportDownload('complete_data_pack',JSON.stringify(pack,null,2),'application/json','json');
   $('report-status').textContent='Complete data pack exported as JSON.';
@@ -1519,13 +1519,13 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    if(file.size>maxBytes){status.textContent='This file is larger than 15 MB. Nothing was uploaded.';return}
    const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[(file.name.split('.').pop()||'').toLowerCase()]);
    if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG or WEBP.';return}
-   readButton.disabled=true;status.textContent='AUREX is reading the document. This may take a little while…';
+   readButton.disabled=true;status.textContent='BUSINEST is reading the document. This may take a little while…';
    try{
      const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(file)});
      const response=await fetch('/api/documents/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileName:file.name,mimeType:mime,dataBase64:base64})});
      const data=await response.json();if(!response.ok)throw new Error(data.error||'Document extraction failed.');
      latestExtraction=data.extracted;latestFile=file;showResult(latestExtraction);review.hidden=false;status.textContent='Extraction complete. Check every field before using it. No document or financial record has been saved.';
-   }catch(err){status.textContent='AUREX could not extract this document: '+err.message}
+   }catch(err){status.textContent='BUSINEST could not extract this document: '+err.message}
    finally{readButton.disabled=false}
  });
  document.getElementById('ocr-use').addEventListener('click',function(){
@@ -1533,7 +1533,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    const d=latestExtraction,formType={sales_invoice:'sales',supplier_bill:'purchase',tax_document:'tax'};
    window.aurexPendingCompanyExtraction=d;window.aurexPendingInvoiceFileName=latestFile.name;
    const type=formType[d.document_type]||'';
-   if(!type){status.textContent='AUREX extracted the document, but its type does not map safely to a transaction. Review it and choose the correct transaction type manually.'}
+   if(!type){status.textContent='BUSINEST extracted the document, but its type does not map safely to a transaction. Review it and choose the correct transaction type manually.'}
    else document.getElementById('tx-type').value=type;
    document.getElementById('tx-party').value=d.party_name||'';
    var postingAmount=d.total_amount;document.getElementById('tx-amount').value=Number.isFinite(Number(postingAmount))&&postingAmount!==null?postingAmount:'';
@@ -1542,7 +1542,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    document.getElementById('tx-reference').value=d.document_number||'';
    document.getElementById('tx-status-type').value=d.payment_status==='paid'?'completed':'pending';
    if(d.payment_status==='paid'&&type){status.textContent='The document appears paid. Verify the payment against your records before submitting; the current transaction workflow may require a separate payment entry.'}
-   if(d.payment_status==='part_paid')status.textContent='Part-paid document detected. AUREX will record the full invoice total as outstanding. After confirming it, record the amount already paid as a separate receipt or payment so the balance is settled correctly.';if(d.payment_status==='unknown')status.textContent='Payment status is unclear. AUREX has set this to Pending. Verify the original document and payment records before recording.';
+   if(d.payment_status==='part_paid')status.textContent='Part-paid document detected. BUSINEST will record the full invoice total as outstanding. After confirming it, record the amount already paid as a separate receipt or payment so the balance is settled correctly.';if(d.payment_status==='unknown')status.textContent='Payment status is unclear. BUSINEST has set this to Pending. Verify the original document and payment records before recording.';
    const target=document.getElementById('tx-file');
    try{const transfer=new DataTransfer();transfer.items.add(latestFile);target.files=transfer.files}catch(e){status.textContent+=' Your browser did not attach the source file automatically; attach it manually in the transaction form.'}
    window.aurexSelectFinanceTab?.(type==='sales'||type==='purchase'?'invoices':'banking');
@@ -1567,7 +1567,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     const wrap=document.createElement('div');
     wrap.className='ins';
     const title=document.createElement('b');
-    title.textContent=role==='user'?'You':'AUREX Financial Analyst';
+    title.textContent=role==='user'?'You':'BUSINEST Financial Analyst';
     const p=document.createElement('p');
     p.style.whiteSpace='pre-wrap';
     p.textContent=text;
@@ -1618,7 +1618,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   function showNotice(message){if(notice){notice.textContent=message;notice.hidden=false;}if(error)error.hidden=true;}
   function setMode(next){
     mode=next==='create'?'create':'login';var creating=mode==='create',firstSetup=creating&&!setupComplete;
-    title.textContent=creating?(firstSetup?'Create your AUREX workspace':'Create an AUREX account'):'Employee sign in';
+    title.textContent=creating?(firstSetup?'Create your BUSINEST workspace':'Create an BUSINEST account'):'Employee sign in';
     description.textContent=creating?(firstSetup?'Create the first company workspace and its administrator account. Use a strong password of at least 12 characters.':'Choose Developer, Admin or User. Account roles are saved permanently in PostgreSQL. Sign in first; only an authorized administrator can create accounts.'):'Sign in with your registered work email and password.';
     companyWrap.hidden=!firstSetup;companyInput.required=firstSetup;
     if(roleWrap)roleWrap.hidden=!creating||firstSetup;
@@ -1682,7 +1682,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       if(!statusResponse.ok)throw new Error('The sign-in service could not check workspace setup.');
       var status=await statusResponse.json();setupComplete=Boolean(status.hasUsers);setMode(status.hasUsers?'login':'create');
       gate.hidden=false;document.body.classList.add('demo-locked');
-    }catch(e){setMode('login');gate.hidden=false;document.body.classList.add('demo-locked');showError(e.message||'AUREX could not reach the sign-in service. Refresh and try again.');}
+    }catch(e){setMode('login');gate.hidden=false;document.body.classList.add('demo-locked');showError(e.message||'BUSINEST could not reach the sign-in service. Refresh and try again.');}
   }
   toggle.addEventListener('click',function(){
     if(window.aurexEmployee){gate.hidden=true;document.body.classList.remove('demo-locked');return;}
@@ -1923,7 +1923,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   document.querySelectorAll('main>section').forEach(el=>{el.hidden=el!==panel});
   closeAccountMenu();panel.hidden=false;panel.scrollIntoView({behavior:'auto',block:'start'});
  }
- function back(){window.returnToAurexHome?.();userPanel.hidden=true;passwordPanel.hidden=true;}
+ function back(){window.returnToBusinestHome?.();userPanel.hidden=true;passwordPanel.hidden=true;}
  $('account-users-open').addEventListener('click',()=>{showPanel(userPanel);loadUsers()});
  $('account-password-open').addEventListener('click',()=>showPanel(passwordPanel));
  $('account-users-back').addEventListener('click',back);
@@ -2016,7 +2016,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   document.querySelectorAll('main>div.grid').forEach(function(grid){grid.hidden=true});
   panel.hidden=false;panel.scrollIntoView({behavior:'auto',block:'start'});loadCompanies();
  });
- document.getElementById('platform-companies-back').addEventListener('click',function(){window.returnToAurexHome?.();panel.hidden=true});
+ document.getElementById('platform-companies-back').addEventListener('click',function(){window.returnToBusinestHome?.();panel.hidden=true});
  form.addEventListener('submit',async function(event){
   event.preventDefault();const submit=document.getElementById('platform-company-submit'),status=document.getElementById('platform-company-status');
   submit.disabled=true;status.textContent='Creating isolated company workspace…';
@@ -2047,7 +2047,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  }catch(e){budgetList.textContent='Could not load company targets: '+e.message}}
  if(budgetForm)budgetForm.addEventListener('submit',async e=>{e.preventDefault();const button=budgetForm.querySelector('button[type=submit]');button.disabled=true;budgetStatus.textContent='Saving target…';try{
   const payload={label:document.getElementById('budget-label').value,metric:document.getElementById('budget-metric').value,targetAmount:Number(document.getElementById('budget-amount').value),periodStart:document.getElementById('budget-start').value,periodEnd:document.getElementById('budget-end').value};
-  const r=await fetch('/api/budgets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save target');budgetStatus.textContent='Company target saved. AUREX will monitor it continuously.';budgetForm.reset();await refreshBudgets();await refreshAutonomy();
+  const r=await fetch('/api/budgets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save target');budgetStatus.textContent='Company target saved. BUSINEST will monitor it continuously.';budgetForm.reset();await refreshBudgets();await refreshAutonomy();
  }catch(err){budgetStatus.textContent=err.message}finally{button.disabled=false}});
  let financePollingTimer=null;
  window.aurexStartFinancePolling=function(){if(financePollingTimer)return;refreshAutonomy();refreshBudgets();financePollingTimer=setInterval(refreshAutonomy,30000)};
@@ -2075,7 +2075,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    if(rateStatus)rateStatus.textContent=message+(state.stale?' Live rate refresh failed; verify before relying on converted figures.':'');
    if(headerStatus)headerStatus.textContent=message;
   }catch(error){
-   if(rateStatus)rateStatus.textContent='Exchange-rate unavailable. Amounts remain displayed in '+(state.base||'INR')+'; AUREX will not relabel unconverted values.';
+   if(rateStatus)rateStatus.textContent='Exchange-rate unavailable. Amounts remain displayed in '+(state.base||'INR')+'; BUSINEST will not relabel unconverted values.';
    if(headerStatus)headerStatus.textContent='Display conversion unavailable · Showing '+(state.base||'INR');
   }
   window.aurexRenderDashboard?.();

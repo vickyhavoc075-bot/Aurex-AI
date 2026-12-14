@@ -184,7 +184,7 @@
     const insightMark=document.createElement('span');insightMark.className='finance-overview-insight-mark';insightMark.setAttribute('aria-hidden','true');insightMark.textContent='✧';
     const insightCopy=document.createElement('div');insightCopy.className='finance-overview-insight-copy';
     const insightLabel=document.createElement('strong');insightLabel.textContent='Liquidity outlook';
-    const insightText=document.createElement('p');insightText.textContent='AUREX is reviewing your cash position and working-capital signals.';
+    const insightText=document.createElement('p');insightText.textContent='BUSINEST is reviewing your cash position and working-capital signals.';
     insightCopy.append(insightLabel,insightText);insightStrip.append(insightMark,insightCopy);overview.append(insightStrip);
     function syncOverviewInsight(){
       const source=byId('ins')?.querySelector('.ins');
@@ -198,11 +198,11 @@
     if(insightSource&&typeof MutationObserver!=='undefined')new MutationObserver(syncOverviewInsight).observe(insightSource,{childList:true,subtree:true,characterData:true});
     const compactAsk=document.createElement('section');compactAsk.className='finance-overview-ask';
     const askCopy=document.createElement('div');askCopy.className='finance-overview-ask-copy';
-    const askHeading=document.createElement('strong');askHeading.textContent='Ask AUREX';
+    const askHeading=document.createElement('strong');askHeading.textContent='Ask BUSINEST';
     const askSub=document.createElement('span');askSub.textContent='Get an explanation or explore what needs attention.';
     askCopy.append(askHeading,askSub);
-    const compactForm=document.createElement('form');compactForm.setAttribute('aria-label','Ask AUREX from overview');
-    const compactInput=document.createElement('input');compactInput.type='text';compactInput.required=true;compactInput.maxLength=1500;compactInput.placeholder='Ask about cash, risk or performance…';compactInput.setAttribute('aria-label','Your question for AUREX');
+    const compactForm=document.createElement('form');compactForm.setAttribute('aria-label','Ask BUSINEST from overview');
+    const compactInput=document.createElement('input');compactInput.type='text';compactInput.required=true;compactInput.maxLength=1500;compactInput.placeholder='Ask about cash, risk or performance…';compactInput.setAttribute('aria-label','Your question for BUSINEST');
     const compactButton=document.createElement('button');compactButton.type='submit';compactButton.textContent='Ask';
     compactForm.append(compactInput,compactButton);compactAsk.append(askCopy,compactForm);overview.append(compactAsk);
     compactForm.addEventListener('submit',event=>{

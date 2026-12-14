@@ -54,7 +54,7 @@
   let lastFocus=null;
   let departmentOpenedFromLogin=false;
 
-  // Never restore a stale deep scroll position when AUREX is opened or reloaded.
+  // Never restore a stale deep scroll position when BUSINEST is opened or reloaded.
   try{if('scrollRestoration' in history)history.scrollRestoration='manual';}catch(error){}
   function resetInitialScroll(){
     if(location.hash)return;
@@ -112,7 +112,7 @@
     if(target!=='settings'&&byId('settings-panel')&&!byId('settings-panel').hidden)byId('settings-back')?.click();
     closeCommand();
     const homeTargets=['today','finance','departments','invoices','documents','banking','working-capital','intelligence','clients','activity','support','users','password'];
-    if(homeTargets.includes(target))window.returnToAurexHome?.();
+    if(homeTargets.includes(target))window.returnToBusinestHome?.();
     const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','clients','support','users','password'].includes(target)?'today':target;
     setActive(activeTarget);
     if(target==='departments'){
@@ -169,7 +169,7 @@
     const profile=departmentProfiles[key];if(!profile)return;
     document.querySelector('.department-workspace-preview')?.remove();
     const view=document.createElement('section');view.className='department-workspace-preview';view.setAttribute('role','dialog');view.setAttribute('aria-modal','true');view.setAttribute('aria-labelledby','department-preview-title');
-    view.innerHTML='<div class="department-preview-top"><div class="department-preview-brand">AUREX<small>BEYOND NUMBERS. INTO INTELLIGENCE.</small></div><button class="department-preview-back" type="button">← ALL DEPARTMENTS</button></div><div class="department-preview-content"><div class="department-preview-kicker">DEPARTMENT WORKSPACE / FOUNDATION PREVIEW</div><h1 id="department-preview-title"></h1><p class="department-preview-summary"></p><div class="department-preview-grid"></div><div class="department-preview-note">This is a workspace foundation preview, not a live operational module. Department-specific data connections, workflows, permissions and actions are not yet implemented. No operational data or business results are being represented here.</div></div>';
+    view.innerHTML='<div class="department-preview-top"><div class="department-preview-brand">BUSINEST<small>BEYOND NUMBERS. INTO INTELLIGENCE.</small></div><button class="department-preview-back" type="button">← ALL DEPARTMENTS</button></div><div class="department-preview-content"><div class="department-preview-kicker">DEPARTMENT WORKSPACE / FOUNDATION PREVIEW</div><h1 id="department-preview-title"></h1><p class="department-preview-summary"></p><div class="department-preview-grid"></div><div class="department-preview-note">This is a workspace foundation preview, not a live operational module. Department-specific data connections, workflows, permissions and actions are not yet implemented. No operational data or business results are being represented here.</div></div>';
     view.querySelector('#department-preview-title').textContent=profile.name;
     view.querySelector('.department-preview-summary').textContent=profile.summary;
     const grid=view.querySelector('.department-preview-grid');
