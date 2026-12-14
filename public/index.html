@@ -1676,8 +1676,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   async function initialise(){
     gate.hidden=false;document.body.classList.add('demo-locked');
     try{
-      var sessionResponse=await fetch('/api/auth/session',{cache:'no-store'});
-      if(sessionResponse.ok){var session=await sessionResponse.json();if(session.authenticated){await enterWorkspace(session.user,session.csrfToken);return;}}
+      // Always show the sign-in screen on a fresh page load.
+      // Do not silently hide it based on a previously stored browser session.
       var statusResponse=await fetch('/api/auth/status',{cache:'no-store'});
       if(!statusResponse.ok)throw new Error('The sign-in service could not check workspace setup.');
       var status=await statusResponse.json();setupComplete=Boolean(status.hasUsers);setMode(status.hasUsers?'login':'create');
