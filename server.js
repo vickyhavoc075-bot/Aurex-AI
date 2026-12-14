@@ -354,7 +354,7 @@ function requireEmployeeSession(req,res,next){
   if(!token)return res.status(401).json({error:'Sign in with your employee account to continue.'});
   const hash=crypto.createHash('sha256').update(token).digest('hex');
   const row=await db.prepare(`SELECT s.id AS session_id,s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json
-   FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=TRUE`).get(hash);
+   FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(hash);
   if(!row||Date.parse(row.expires_at)<=Date.now()){
    if(row)await db.prepare('DELETE FROM app_sessions WHERE id=?').run(row.session_id);
    clearSessionCookie(res);return res.status(401).json({error:'Your session expired. Please sign in again.'});
