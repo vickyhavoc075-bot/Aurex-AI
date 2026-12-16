@@ -7,11 +7,11 @@ const featureDefs=[
  ['workingCapital','Manage working capital','finance.working_capital'],
  ['cashForecasts','View cash-flow forecasts','finance.intelligence'],
  ['sensitive','View sensitive financial documents','finance.documents'],
- ['charts','View financial graphs and charts','finance.overview'],
+ ['charts','View financial graphs and charts','finance.charts'],
  ['clients','View client records','finance.clients'],
  ['settings','Manage Finance settings','finance.settings']
 ];
-const featureKeys=['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.activity','finance.reports','finance.clients','finance.settings'];
+const featureKeys=['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.charts','finance.activity','finance.reports','finance.clients','finance.settings'];
 const role=()=>document.body.dataset.demoRole||'user';
 const defaults=()=>Object.fromEntries(featureKeys.map(k=>[k,['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(k)]));
 let permissionState=defaults(),departmentUsers=[],loading=false,userPermissionLoad=null;
@@ -101,7 +101,7 @@ async function applyUserPermissions(){
   const data=await api('/permissions/me'),p=data.permissions||{};
   const allowed={overview:!!p['finance.overview'],invoices:!!p['finance.invoices'],documents:!!p['finance.documents'],banking:!!p['finance.banking'],'working-capital':!!p['finance.working_capital'],intelligence:!!p['finance.intelligence'],activity:!!p['finance.activity']};
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{const key=button.dataset.financeTab;button.hidden=!allowed[key];button.setAttribute('aria-hidden',String(!allowed[key]));});
-  document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=!p['finance.overview'];card.toggleAttribute('data-user-chart-access',!!p['finance.overview']);});
+  document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=!p['finance.charts'];card.toggleAttribute('data-user-chart-access',!!p['finance.charts']);});
   const report=document.getElementById('reports-open');if(!p['finance.reports']){if(report)report.hidden=true;}else if(report)report.hidden=false;
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=!p['finance.clients'];
   const cashKpis=document.getElementById('kpis');if(cashKpis)cashKpis.hidden=!p['finance.intelligence'];
