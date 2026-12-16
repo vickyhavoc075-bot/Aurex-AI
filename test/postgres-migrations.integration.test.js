@@ -17,7 +17,7 @@ test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
 }, async () => {
   const pool = new pg.Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: true },
+    ssl: process.env.DATABASE_SSL==='disable'?false:{rejectUnauthorized:true},
     max: 1
   });
   const client = await pool.connect();
