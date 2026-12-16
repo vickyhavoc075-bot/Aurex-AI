@@ -4,7 +4,9 @@ import {financeFeatureForRequest} from '../finance-feature-access.js';
 
 test('bank statement review and fixed-asset routes require Banking access',()=>{
   for(const path of [
-    '/bank-statement-lines/line-1/match',\n    '/bank-statement-lines/line-1/post',\n    '/ledger/accounts',
+    '/bank-statement-lines/line-1/match',
+    '/bank-statement-lines/line-1/post',
+    '/ledger/accounts',
     '/bank-statement-imports/import-1/reconcile',
     '/ledger/reconcile-bank',
     '/ledger/opening-balances',
