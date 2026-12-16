@@ -370,6 +370,8 @@ function requireEmployeeSession(req,res,next){
   if(req.path.startsWith('/account/')&&req.path!=='/account/change-password'&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
+  if(req.path.startsWith('/departments/sales/')&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('sales'))return res.status(403).json({error:'Your account is not authorized for Sales.'});
+  if(req.path.startsWith('/departments/workforce/')&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('workforce'))return res.status(403).json({error:'Your account is not authorized for Workforce / HR.'});
   if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
   if(req.user.role!=='developer'&&req.user.role!=='admin'){
    let featureKey=null;
