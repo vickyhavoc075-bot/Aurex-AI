@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { buildTransactionJournal } from './ledger-engine.js';
+import { publishBusinessEvent } from './business-event-engine.js';
 
 const OUTPUT_GST_CODES=['2100','2110','2120','2130','2140'];
 const INPUT_GST_CODES=['1400','1410','1420','1430','1440'];
@@ -264,6 +265,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType]);
     await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
       [companyId,actorUserId,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''})]);
+    await publishBusinessEvent(client,{companyId,actorUserId,sourceType:journal.sourceType,sourceId:journal.sourceId,journalId,date:journal.date,currency:journal.currency,amountMinor:journal.totalDebitMinor,party,reference,transaction});
     if(linkedDocument) {
       const linked=await client.query("UPDATE company_documents SET posted_journal_id=$1,updated_at=now() WHERE id=$2 AND company_id=$3 AND review_status='approved' AND posted_journal_id IS NULL",
         [journalId,linkedDocument.id,companyId]);
