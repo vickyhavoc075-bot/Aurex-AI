@@ -413,7 +413,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',
           [id,req.user.company_id,fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_employee_created',id,JSON.stringify({fullName,email,title,department,employmentType,status,startDate:req.body?.startDate||null})]);
-        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_created',sourceId:id,payload:{employeeId:id,fullName,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_created',sourceId:id,payload:{employeeId:id,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
       });
       res.status(201).json({id,created:true});
     } catch(error) { res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be saved.'}); }
@@ -427,7 +427,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id,id,req.user.company_id]);
         if(!updated.rowCount)return {notFound:true};
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_employee_updated',id,JSON.stringify({fullName,email,title,department,employmentType,status,startDate:req.body?.startDate||null})]);
-        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_updated',sourceId:id+':'+String(updated.rows[0].updated_at),payload:{employeeId:id,fullName,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_updated',sourceId:id+':'+String(updated.rows[0].updated_at),payload:{employeeId:id,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
         return {updated:true};
       });
       if(result.notFound)return res.status(404).json({error:'Employee record not found.'});
