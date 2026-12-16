@@ -1486,3 +1486,28 @@ main,
   .department-tile,.department-workspace-preview *,
   .department-ecosystem .ecosystem-flow-node{transition:none!important}
 }
+
+
+/* Android touch navigation and pinch zoom, scoped only to the department experience. */
+.department-overlay,
+.department-overlay .constellation-dialog,
+.department-workspace-preview{
+  -webkit-overflow-scrolling:touch!important;
+  overscroll-behavior:contain;
+  touch-action:pan-x pan-y pinch-zoom!important;
+}
+.department-overlay{
+  overflow-x:auto!important;
+  overflow-y:auto!important;
+}
+.department-overlay .constellation-dialog{
+  overflow-x:auto!important;
+  overflow-y:auto!important;
+  min-height:100%;
+  max-height:none;
+}
+.department-workspace-preview{
+  overflow-x:auto!important;
+  overflow-y:auto!important;
+  touch-action:pan-x pan-y pinch-zoom!important;
+}
