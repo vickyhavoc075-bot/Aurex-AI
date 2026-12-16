@@ -178,10 +178,10 @@ test('unmatched bank statement line posts one balanced cash journal only after e
   assert.equal(header.values[4],'line-1');
   const lines=calls.filter(x=>x.sql.includes('INSERT INTO journal_lines'));
   assert.equal(lines.length,2);
-  assert.equal(lines[0].values[3],'5100');
-  assert.equal(lines[0].values[4],'12500');
-  assert.equal(lines[1].values[3],'1010');
-  assert.equal(lines[1].values[5],'12500');
+  assert.equal(lines[0].values[2],'5100');
+  assert.equal(lines[0].values[3],'12500');
+  assert.equal(lines[1].values[2],'1010');
+  assert.equal(lines[1].values[4],'12500');
   assert.ok(calls.some(x=>x.values?.includes('bank_statement_line_posted')));
   assert.ok(calls.some(x=>x.sql.includes('UPDATE bank_statement_import_lines')));
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO business_event_outbox')));
