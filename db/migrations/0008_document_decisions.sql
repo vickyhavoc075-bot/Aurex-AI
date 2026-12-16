@@ -1,4 +1,6 @@
 -- Durable document decisions and one-to-one journal linkage.
+ALTER TABLE app_users ADD CONSTRAINT app_users_id_company_uq UNIQUE(id,company_id);
+
 ALTER TABLE company_documents
   ADD COLUMN review_status text NOT NULL DEFAULT 'pending'
     CHECK (review_status IN ('pending','approved','rejected')),
