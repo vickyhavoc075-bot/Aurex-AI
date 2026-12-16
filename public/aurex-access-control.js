@@ -112,9 +112,11 @@ async function applyUserPermissions(){
  }catch(error){
   window.__aurexPermissionLoadError=String(error&&error.message||error);
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{button.hidden=!['overview','invoices','documents'].includes(button.dataset.financeTab);});
+  document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=true;card.removeAttribute('data-user-chart-access')});
+  const cashKpis=document.getElementById('kpis');if(cashKpis)cashKpis.hidden=true;
   const report=document.getElementById('reports-open');if(report)report.hidden=true;
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=false;
-  return {'finance.overview':true,'finance.invoices':true,'finance.documents':true,'finance.clients':true,'finance.banking':false,'finance.working_capital':false,'finance.intelligence':false,'finance.activity':false,'finance.reports':false,'finance.settings':false};
+  return {'finance.overview':true,'finance.invoices':true,'finance.documents':true,'finance.clients':true,'finance.banking':false,'finance.working_capital':false,'finance.intelligence':false,'finance.activity':false,'finance.reports':false,'finance.charts':false,'finance.settings':false};
  }
 }
 window.aurexApplyUserPermissions=()=>{if(!userPermissionLoad)userPermissionLoad=applyUserPermissions().finally(()=>{userPermissionLoad=null;});return userPermissionLoad;};
