@@ -21,6 +21,7 @@ test('finance events route fixed assets and financing outcomes to relevant depar
   assert.deepEqual(eventTargets('investor_funding'),['strategy','risk']);
   assert.deepEqual(eventTargets('owner_contribution'),['strategy','risk']);
   assert.deepEqual(eventTargets('fixed_asset_purchase'),['operations','strategy']);
+  assert.deepEqual(eventTargets('fixed_asset_registered'),['operations','strategy']);
   assert.deepEqual(eventTargets('fixed_asset_disposal'),['operations','strategy']);
 });
 test('bank statement posting is routed to Risk and Strategy',()=>{
