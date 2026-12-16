@@ -7,8 +7,8 @@ test('Finance invoices route verified business events to Sales, Customer and Ope
   assert.deepEqual(eventTargets('customer_receipt'),['sales','customer_success','operations']);
 });
 test('supplier bills route verified business events to Procurement, Inventory and Operations',()=>{
-  assert.deepEqual(eventTargets('supplier_bill'),['procurement','inventory','operations']);
-  assert.deepEqual(eventTargets('supplier_payment'),['procurement','inventory','operations']);
+  assert.deepEqual(eventTargets('supplier_bill'),['procurement','operations']);
+  assert.deepEqual(eventTargets('supplier_payment'),['procurement','operations']);
 });
 test('payroll and statutory events route to Workforce and Risk',()=>{
   assert.deepEqual(eventTargets('payroll_run'),['workforce','risk']);
@@ -29,6 +29,7 @@ test('bank statement posting is routed to Risk and Strategy',()=>{
 
 test('inventory-coded supplier purchases always include Inventory',()=>{
   assert.ok(eventTargets('supplier_bill',{purchaseAccountCode:'1200'}).includes('inventory'));
+  assert.ok(!eventTargets('supplier_bill',{purchaseAccountCode:'5100'}).includes('inventory'));
 });
 test('unknown event types do not broadcast to unrelated departments',()=>{
   assert.deepEqual(eventTargets('unmapped_transaction'),[]);
