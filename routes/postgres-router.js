@@ -16,7 +16,7 @@ import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
-const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.activity','finance.reports','finance.clients','finance.settings']);
+const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.charts','finance.activity','finance.reports','finance.clients','finance.settings']);
 
 function parseJsonArray(value) {
   if(Array.isArray(value))return value;
