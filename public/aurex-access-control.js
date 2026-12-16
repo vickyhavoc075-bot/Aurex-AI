@@ -13,7 +13,7 @@ const featureDefs=[
 ];
 const featureKeys=['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.activity','finance.reports','finance.clients','finance.settings'];
 const role=()=>document.body.dataset.demoRole||'user';
-const defaults=()=>Object.fromEntries(featureKeys.map(k=>[k,['finance.overview','finance.invoices','finance.documents'].includes(k)]));
+const defaults=()=>Object.fromEntries(featureKeys.map(k=>[k,['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(k)]));
 let permissionState=defaults(),departmentUsers=[],loading=false,userPermissionLoad=null;
 function csrf(){return window.aurexCsrfToken||''}
 function headers(){const h={'Content-Type':'application/json'};if(csrf())h['X-AUREX-CSRF']=csrf();return h}
