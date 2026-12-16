@@ -21,7 +21,7 @@ test('transaction posting uses the permission for the actual transaction class',
   for(const type of ['received','paid','tax-paid','tds-paid','gst-paid','payroll','payroll-settlement','loan-in','loan-out','transfer','adjustment','supplier-advance','advance','investor','capital','income','asset-buy','refund-out','refund-in','investment','asset-sale']) {
     assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type}}),'finance.banking',type);
   }
-  assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type:'unknown'}}),'finance.overview');
+  assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type:'unknown'}}),'finance.settings');
 });
 test('finance features map to their intended access keys',()=>{
   assert.equal(financeFeatureForRequest('/company-documents'),'finance.documents');
