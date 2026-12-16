@@ -1641,7 +1641,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     }else if(addAccount){addAccount.hidden=true;}
     if(typeof window.aurexLoadCompanyFinanceState==='function')await window.aurexLoadCompanyFinanceState();
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
-    var financeAllowed=role==='developer'||(value.departments||[]).includes('finance');
+    var featurePermissions=value.featurePermissions||{};var financeDepartmentAllowed=role==='developer'||(value.departments||[]).includes('finance');var canFeature=function(key){return role==='developer'||role==='admin'||(financeDepartmentAllowed&&featurePermissions[key]!==false)};var financeAllowed=financeDepartmentAllowed&&canFeature('finance.overview');
     document.body.dataset.demoRole=role;
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);
@@ -1653,21 +1653,26 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     if(financeAllowed&&typeof window.aurexLoadClientProfiles==='function')window.aurexLoadClientProfiles();
     if(financeAllowed&&typeof window.aurexLoadForecastSettings==='function')window.aurexLoadForecastSettings();
     if(financeAllowed){window.aurexRefreshServerLedgerSummary?.();window.aurexRefreshFx?.();window.aurexStartFinancePolling?.();}
-    var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!financeAllowed;
-    var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!financeAllowed&&!['admin','developer'].includes(role);
+    var clientOpen=document.getElementById('clients-open');if(clientOpen)clientOpen.hidden=!canFeature('finance.clients');
+    var settingsOpen=document.getElementById('settings-open');if(settingsOpen)settingsOpen.hidden=!canFeature('finance.settings')&&!['admin','developer'].includes(role);
     var companyNameInput=document.getElementById('cfg-company');if(companyNameInput)companyNameInput.disabled=!['admin','developer'].includes(role);
     if(financeAllowed)fetch('/api/settings/company',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(data){if(data&&document.getElementById('cfg-company'))document.getElementById('cfg-company').value=data.name;}).catch(function(){});
     var accountHead=document.querySelector('.account-dropdown-head b');if(accountHead)accountHead.textContent=value.email;
     var accountSub=document.querySelector('.account-dropdown-head span');if(accountSub)accountSub.textContent='Authenticated employee';
     document.querySelectorAll('[data-department]').forEach(function(tile){
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
-      var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key));tile.hidden=!allowed;tile.disabled=!allowed;
+      var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key)&&(key!=='finance'||financeAllowed));tile.hidden=!allowed;tile.disabled=!allowed;
     });
     document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"],.sidebar-nav [data-view="today"]').forEach(function(item){item.hidden=!financeAllowed;});
-    var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!financeAllowed;
+    var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!canFeature('finance.reports');
+    [['overview','finance.overview'],['invoices','finance.invoices'],['documents','finance.documents'],['banking','finance.banking'],['working-capital','finance.working_capital'],['intelligence','finance.intelligence'],['activity','finance.activity']].forEach(function(item){var tab=document.getElementById('finance-tab-'+item[0]);if(tab)tab.hidden=!canFeature(item[1])});
+    document.querySelectorAll('.sidebar-nav [data-view="intelligence"]').forEach(function(item){item.hidden=!canFeature('finance.intelligence')});
+    document.querySelectorAll('.sidebar-nav [data-view="activity"]').forEach(function(item){item.hidden=!canFeature('finance.activity')});
   }
   async function enterWorkspace(value,csrfToken){
-    window.aurexCsrfToken=csrfToken||null;await applyUser(value);
+    window.aurexCsrfToken=csrfToken||null;
+    try{var permissionResponse=await fetch('/api/permissions/me',{cache:'no-store'});if(permissionResponse.ok){var permissionData=await permissionResponse.json();value.featurePermissions=permissionData.permissions||{}}}catch(e){}
+    await applyUser(value);
     document.body.classList.remove('demo-locked');gate.hidden=true;
     if(typeof window.aurexOpenAuthorizedDepartments==='function')window.aurexOpenAuthorizedDepartments();
     else{var department=document.getElementById('department-overlay');if(department)department.classList.add('open');}
@@ -1695,7 +1700,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       var creating=mode==='create',firstSetup=creating&&!setupComplete;
       var endpoint=firstSetup?'/api/auth/bootstrap-admin':creating?'/api/auth/create-account':'/api/auth/login';
       var payload={email:email,password:password};if(firstSetup)payload.companyName=companyInput.value.trim();if(creating&&!firstSetup)payload.role=roleInput.value;
-      var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      var requestHeaders={'Content-Type':'application/json'};if(window.aurexCsrfToken)requestHeaders['X-AUREX-CSRF']=window.aurexCsrfToken;var response=await fetch(endpoint,{method:'POST',headers:requestHeaders,body:JSON.stringify(payload)});
       var result=await response.json();if(!response.ok)throw new Error(result.error||(creating?'Workspace creation failed.':'Sign in failed.'));
       if(creating){
         emailInput.value='';passwordInput.value='';companyInput.value='';
@@ -1929,7 +1934,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
  $('account-users-back').addEventListener('click',back);
  $('account-password-back').addEventListener('click',back);
  async function api(url,options){
-  const response=await fetch(url,Object.assign({headers:{'Content-Type':'application/json'}},options||{}));
+  const requestOptions=Object.assign({},options||{}),headers=Object.assign({'Content-Type':'application/json'},requestOptions.headers||{});if(window.aurexCsrfToken)headers['X-AUREX-CSRF']=window.aurexCsrfToken;requestOptions.headers=headers;const response=await fetch(url,requestOptions);
   const data=await response.json().catch(()=>({error:'The server returned an unreadable response.'}));
   if(!response.ok)throw new Error(data.error||'Account request failed.');
   return data;
