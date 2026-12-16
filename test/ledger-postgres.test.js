@@ -16,7 +16,7 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
       return work({async query(sql,values=[]) {
         transactionCalls.push({sql,values});
         if(sql.includes('SELECT id FROM journal_entries'))return {rows:[]};
-        if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',review_status:'approved',posted_journal_id:null}],rowCount:1};
+        if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',review_status:'approved',posted_journal_id:null,extraction_json:JSON.stringify({document_type:'sales_invoice'})}],rowCount:1};
         if(sql.includes('UPDATE company_documents SET posted_journal_id'))return {rows:[],rowCount:1};
         if(sql.includes('SELECT journal_entry_id FROM ledger_references'))return {rows:[]};
         if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
