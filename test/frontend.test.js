@@ -609,10 +609,20 @@ test('department entry exposes all nine selectable workspaces', () => {
   assert.match(selector, /One connected intelligence/i);
   assert.doesNotMatch(selector, /nine intelligence layers/i);
 });
-test('non-finance department previews disclose foundation-only status', async () => {
+test('Sales and Workforce are live operational modules while the other department foundations stay clearly labeled', async () => {
   const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspace, /openDepartmentWorkspace/);
-  assert.match(workspace, /not a live operational module/);
+  const router = await readFile(new URL('../routes/postgres-router.js', import.meta.url), 'utf8');
+  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(workspace, /LIVE DEPARTMENT · SALES & REVENUE/);
+  assert.match(workspace, /LIVE DEPARTMENT · WORKFORCE \/ HR/);
+  assert.match(workspace, /api\/departments\/sales\/opportunities/);
+  assert.match(workspace, /api\/departments\/workforce\/employees/);
+  assert.match(workspace, /This department is still in foundation preview/);
+  assert.match(router, /router\.get\('\/departments\/sales\/opportunities'/);
+  assert.match(router, /router\.get\('\/departments\/workforce\/employees'/);
+  assert.match(server, /not authorized for Sales/);
+  assert.match(server, /not authorized for Workforce \/ HR/);
+  assert.doesNotThrow(() => new Function(workspace));
 });
 
 
