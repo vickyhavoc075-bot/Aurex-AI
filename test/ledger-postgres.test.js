@@ -44,7 +44,7 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO business_event_outbox')));
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO business_event_deliveries')));
   assert.ok(transactionCalls.some(call=>call.sql.includes('UPDATE company_documents SET posted_journal_id')));
-  assert.ok(transactionCalls.some(call=>call.sql.includes('document_posted_to_ledger')));
+  assert.ok(transactionCalls.some(call=>call.values?.includes('document_posted_to_ledger')));
   assert.ok(transactionCalls.every(call=>!call.sql.includes('?')));
   assert.ok(poolCalls.length>=3);
 });
