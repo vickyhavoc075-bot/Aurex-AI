@@ -29,7 +29,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/businest_test
+      MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
       MIGRATION_TEST_DATABASE_SSL: disable
     steps:
       - name: Check out repository
