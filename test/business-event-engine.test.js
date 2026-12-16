@@ -13,10 +13,15 @@ test('supplier bills route verified business events to Procurement, Inventory an
 test('payroll and statutory events route to Workforce and Risk',()=>{
   assert.deepEqual(eventTargets('payroll_run'),['workforce','risk']);
   assert.deepEqual(eventTargets('gst_payment'),['risk']);
+  assert.deepEqual(eventTargets('customer_advance'),['sales','customer_success','operations']);
+  assert.deepEqual(eventTargets('supplier_advance'),['procurement','inventory','operations']);
 });
 test('finance events route fixed assets and financing outcomes to relevant departments',()=>{
   assert.deepEqual(eventTargets('loan_received'),['strategy','risk']);
+  assert.deepEqual(eventTargets('investor_funding'),['strategy','risk']);
+  assert.deepEqual(eventTargets('owner_contribution'),['strategy','risk']);
   assert.deepEqual(eventTargets('fixed_asset_purchase'),['operations','strategy']);
+  assert.deepEqual(eventTargets('fixed_asset_disposal'),['operations','strategy']);
 });
 test('inventory-coded supplier purchases always include Inventory',()=>{
   assert.ok(eventTargets('supplier_bill',{purchaseAccountCode:'1200'}).includes('inventory'));
