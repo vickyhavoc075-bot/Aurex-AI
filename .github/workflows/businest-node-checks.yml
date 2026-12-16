@@ -21,3 +21,25 @@ jobs:
         run: npm install
       - name: Run syntax checks and test suite
         run: npm test
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install
+      - name: Install Playwright browsers
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium webkit
+      - name: Map test hostname for WebKit
+        run: echo '127.0.0.1 aurex.test' | sudo tee -a /etc/hosts
+      - name: Test desktop, Android Chrome and iPhone Safari
+        env:
+          AUREX_BROWSER_SMOKE_HOST: aurex.test
+        run: node scripts/browser-smoke.mjs
