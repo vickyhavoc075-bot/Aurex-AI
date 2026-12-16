@@ -16,6 +16,8 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
       return work({async query(sql,values=[]) {
         transactionCalls.push({sql,values});
         if(sql.includes('SELECT id FROM journal_entries'))return {rows:[]};
+        if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',review_status:'approved',posted_journal_id:null}],rowCount:1};
+        if(sql.includes('UPDATE company_documents SET posted_journal_id'))return {rows:[],rowCount:1};
         if(sql.includes('SELECT journal_entry_id FROM ledger_references'))return {rows:[]};
         if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
         return {rows:[],rowCount:1};
@@ -24,6 +26,7 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
   };
   const result=await postTransactionPostgres(db,{
     companyId:'company-1',actorUserId:'user-1',
+    documentId:'doc-1',
     transaction:{
       id:'invoice-100',type:'sales',status:'pending',date:'2026-12-10',
       dueDate:'2026-12-20',expectedDate:'2026-12-20',
@@ -40,6 +43,8 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO ledger_audit_events')));
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO business_event_outbox')));
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO business_event_deliveries')));
+  assert.ok(transactionCalls.some(call=>call.sql.includes('UPDATE company_documents SET posted_journal_id')));
+  assert.ok(transactionCalls.some(call=>call.sql.includes('document_posted_to_ledger')));
   assert.ok(transactionCalls.every(call=>!call.sql.includes('?')));
   assert.ok(poolCalls.length>=3);
 });
@@ -61,4 +66,18 @@ test('PostgreSQL ledger posting rejects an existing source id before writing', a
     }}),
     error=>error instanceof LedgerPostingError&&error.status===409&&/already been posted/.test(error.message)
   );
+});
+
+
+test('PostgreSQL ledger posting refuses a rejected source document before creating a journal',async()=>{
+  const calls=[];
+  const db={
+    async query(sql){if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};if(sql.includes('FROM ledger_references'))return {rows:[]};if(sql.includes('FROM journal_entries'))return {rows:[]};return {rows:[]};},
+    async transaction(work){return work({async query(sql){calls.push(sql);if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-rejected',review_status:'rejected',posted_journal_id:null}],rowCount:1};return {rows:[],rowCount:1};}});}
+  };
+  await assert.rejects(postTransactionPostgres(db,{companyId:'company-1',actorUserId:'user-1',documentId:'doc-rejected',transaction:{
+    id:'invoice-rejected',type:'sales',status:'pending',date:'2026-12-10',dueDate:'2026-12-20',expectedDate:'2026-12-20',
+    party:'Client A',reference:'INV-REJECTED',amount:100,currency:'INR'
+  }}),error=>error instanceof LedgerPostingError&&error.status===403&&/explicitly approved/.test(error.message));
+  assert.ok(!calls.some(sql=>sql.includes('INSERT INTO journal_entries')));
 });
