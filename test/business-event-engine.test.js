@@ -14,7 +14,7 @@ test('payroll and statutory events route to Workforce and Risk',()=>{
   assert.deepEqual(eventTargets('payroll_run'),['workforce','risk']);
   assert.deepEqual(eventTargets('gst_payment'),['risk']);
   assert.deepEqual(eventTargets('customer_advance'),['sales','customer_success','operations']);
-  assert.deepEqual(eventTargets('supplier_advance'),['procurement','inventory','operations']);
+  assert.deepEqual(eventTargets('supplier_advance'),['procurement','operations']);
 });
 test('finance events route fixed assets and financing outcomes to relevant departments',()=>{
   assert.deepEqual(eventTargets('loan_received'),['strategy','risk']);
