@@ -10,7 +10,7 @@ import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 import { postTransactionPostgres } from '../ledger-postgres.js';
 import { extractDocument } from '../document-worker.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
-import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres } from '../ledger-operations-postgres.js';
+import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres, postBankStatementLinePostgres } from '../ledger-operations-postgres.js';
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
@@ -739,6 +739,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({matched:true,lineId:line.id,journalEntryId:journalId});
     } catch(error) { res.status(error.status||400).json({error:error.message||'Statement line could not be matched.'}); }
   });
+  router.post('/bank-statement-lines/:id/post',requireAdmin,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
+    try {
+      const result=await postBankStatementLinePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,
+        lineId:String(req.params.id||''),counterAccountCode:req.body?.counterAccountCode,cashAccountCode:req.body?.cashAccountCode,memo:req.body?.memo||''});
+      res.status(201).json(result);
+    } catch(error) { res.status(error.status||pgError(error)).json({error:error.message||'The bank statement transaction could not be posted.'}); }
+  });
+
   router.post('/bank-statement-imports/:id/reconcile',requirePrivateDocumentStorage,async(req,res)=>{
     try {
       const companyId=req.user.company_id,item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,companyId])).rows[0];
