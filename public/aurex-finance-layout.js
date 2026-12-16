@@ -491,19 +491,22 @@
     const ledgerWorkingCapital=document.createElement('section');
     ledgerWorkingCapital.className='company-stat';
     ledgerWorkingCapital.style.padding='14px';
-    ledgerWorkingCapital.innerHTML='<div class="company-head"><div><h3>Posted ledger receivables & payables</h3><p class="sub">Outstanding customer invoices and supplier bills calculated from server-posted journals and settlements.</p></div><button class="btn ghost" type="button" data-ledger-wc-refresh>Refresh</button></div><p class="sub" data-ledger-wc-status role="status" aria-live="polite">Loading ledger working capital…</p><div class="company-stat-grid" data-ledger-wc-totals></div><div data-ledger-wc-tables></div>';
+    ledgerWorkingCapital.innerHTML='<div class="company-head"><div><h3>Posted ledger receivables & payables</h3><p class="sub">Outstanding customer invoices and supplier bills calculated from server-posted journals and settlements.</p></div><button class="btn ghost" type="button" data-ledger-wc-refresh>Refresh</button></div><p class="sub" data-ledger-wc-status role="status" aria-live="polite">Loading ledger working capital…</p><div class="company-stat-grid" data-ledger-wc-totals></div><h3>GST &amp; TDS ledger position</h3><p class="sub">Posted ledger balances only. This is a management view, not a statutory return or filing.</p><div class="company-stat-grid" data-ledger-wc-tax></div><div data-ledger-wc-tables></div>';
     panelMap['working-capital'].append(ledgerWorkingCapital);
     async function refreshLedgerWorkingCapital(){
       const status=ledgerWorkingCapital.querySelector('[data-ledger-wc-status]');
       const totals=ledgerWorkingCapital.querySelector('[data-ledger-wc-totals]');
+      const taxTotals=ledgerWorkingCapital.querySelector('[data-ledger-wc-tax]');
       const tables=ledgerWorkingCapital.querySelector('[data-ledger-wc-tables]');
       const refresh=ledgerWorkingCapital.querySelector('[data-ledger-wc-refresh]');
-      refresh.disabled=true;status.textContent='Loading server-posted receivables and payables…';totals.replaceChildren();tables.replaceChildren();
+      refresh.disabled=true;status.textContent='Loading server-posted receivables, payables and tax balances…';totals.replaceChildren();taxTotals.replaceChildren();tables.replaceChildren();
       try{
         const response=await fetch('/api/finance/reports?asOf='+encodeURIComponent(new Date().toISOString().slice(0,10)),{headers:{Accept:'application/json'}});
         const payload=await response.json();if(!response.ok)throw new Error(payload.error||'Ledger working capital is unavailable.');
         const report=payload.report,exponent=new Intl.NumberFormat('en',{style:'currency',currency:report.currency||'INR'}).resolvedOptions().maximumFractionDigits;
         const money=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:report.currency||'INR'}).format(Number(value||0)/(10**exponent));
+        const tax=report.taxSummary||{};
+        [['GST input credits',tax.gstInputCreditMinor],['GST output liabilities',tax.gstOutputLiabilityMinor],['Net GST payable',tax.netGstPayableMinor],['TDS receivable',tax.tdsReceivableMinor],['TDS payable',tax.tdsPayableMinor],['Other tax liabilities',tax.otherTaxLiabilityMinor],['Net tax position',tax.netTaxPositionMinor]].forEach(([label,value])=>{const card=document.createElement('div');card.className='company-stat';const name=document.createElement('span');name.textContent=label;const amount=document.createElement('b');amount.textContent=money(value);card.append(name,amount);taxTotals.append(card)});
         [['Outstanding receivables',report.workingCapital.receivablesMinor],['Outstanding payables',report.workingCapital.payablesMinor]].forEach(([label,value])=>{
           const card=document.createElement('div');card.className='company-stat';const name=document.createElement('span');name.textContent=label;const amount=document.createElement('b');amount.textContent=money(value);card.append(name,amount);totals.append(card);
         });
