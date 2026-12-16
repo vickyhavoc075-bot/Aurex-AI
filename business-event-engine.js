@@ -37,3 +37,38 @@ export async function publishBusinessEvent(client, {companyId,actorUserId,source
 }
 
 export { eventTargets };
+
+export function departmentEventTargets(sourceDepartment,eventType) {
+  const source=String(sourceDepartment||'');
+  const type=String(eventType||'');
+  const routes={
+    sales:['finance','customer_success','operations'],
+    workforce:['finance','operations','risk'],
+    inventory:['finance','procurement','operations','sales'],
+    procurement:['finance','inventory','operations'],
+    customer_success:['finance','sales','operations'],
+    operations:['finance','sales','inventory','procurement'],
+    risk:['finance','operations'],
+    strategy:['finance','sales','operations','risk']
+  };
+  if(!routes[source])return [];
+  if(source==='sales'&&!/^opportunity_(created|updated|deleted)$/.test(type))return [];
+  if(source==='workforce'&&!/^(employee_(created|updated)|leave_(requested|approved|rejected))$/.test(type))return [];
+  return routes[source].filter(key=>DEPARTMENT_KEYS.has(key));
+}
+
+export async function publishDepartmentEvent(client,{companyId,actorUserId,sourceDepartment,eventType,sourceId,payload={}}) {
+  const targets=departmentEventTargets(sourceDepartment,eventType);
+  if(!targets.length)return null;
+  const eventTypeKey=String(sourceDepartment)+'.'+String(eventType);
+  const safePayload=payload&&typeof payload==='object'&&!Array.isArray(payload)?payload:{};
+  const inserted=await client.query(`INSERT INTO business_event_outbox(id,company_id,source_department,event_type,source_id,payload_json)
+    VALUES(gen_random_uuid()::text,$1,$2,$3,$4,$5::jsonb)
+    ON CONFLICT(company_id,source_department,event_type,source_id) DO NOTHING
+    RETURNING id`,[companyId,sourceDepartment,eventTypeKey,String(sourceId),JSON.stringify(safePayload)]);
+  if(!inserted.rowCount)return null;
+  const eventId=inserted.rows[0].id;
+  for(const department of targets)await client.query(`INSERT INTO business_event_deliveries(id,company_id,event_id,target_department)
+    VALUES(gen_random_uuid()::text,$1,$2,$3) ON CONFLICT(event_id,target_department) DO NOTHING`,[companyId,eventId,department]);
+  return {eventId,targets};
+}
