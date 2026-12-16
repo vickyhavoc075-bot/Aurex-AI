@@ -928,7 +928,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
    if(!ledgerResponse.ok)throw new Error(ledgerResult.error||'Ledger posting failed.');
    entry.journalId=ledgerResult.journalId;window.aurexPendingDocumentId=null;
    window.dispatchEvent(new Event('aurex-ledger-updated'));
-  }catch(ledgerError){if(docId)deleteCompanyDoc(docId);$('tx-status').textContent='Ledger posting failed: '+ledgerError.message+' No dashboard balances or transaction history were changed.';return}
+  }catch(ledgerError){if(docId&&docId!==window.aurexPendingDocumentId)deleteCompanyDoc(docId);$('tx-status').textContent='Ledger posting failed: '+ledgerError.message+' No dashboard balances or transaction history were changed.';return}
   if(type==='sales'&&status!=='completed')S.recv.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),delay:Math.max(0,expected-due)});
   else if((type==='purchase'||type==='tax')&&status!=='completed')S.pay.push({id:id,who:party,reference:reference,amt:entry.amount,due:due,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),early:Math.max(0,due-expected)});
   else if(type==='received'&&completed){
