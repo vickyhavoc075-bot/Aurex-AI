@@ -174,15 +174,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(duplicate.rowCount)throw new Error('EMAIL_EXISTS');
         const existingRole=await client.query('SELECT 1 FROM app_users WHERE role=$1 LIMIT 1',[role]);
         if(existingRole.rowCount)throw new Error(role.toUpperCase()+'_EXISTS');
-        let companyId;
-        if(role==='developer'){
-          await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
-          companyId='aurex-platform';
-        }else{
-          const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
-          if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
-          companyId=owner.rows[0].company_id;
-        }
+        const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
+        if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
+        const companyId=owner.rows[0].company_id;
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,companyId,role,JSON.stringify(role==='user'?['finance']:[])]);
         if(role==='user')for(const key of FEATURE_KEYS)await client.query(
