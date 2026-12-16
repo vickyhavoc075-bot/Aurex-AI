@@ -24,7 +24,7 @@ export function financeFeatureForRequest(pathname,body={}) {
     if(INVOICE_TYPES.has(type))return 'finance.invoices';
     if(WORKING_CAPITAL_TYPES.has(type))return 'finance.working_capital';
     if(BANKING_TYPES.has(type))return 'finance.banking';
-    return 'finance.overview';
+    return 'finance.settings';
   }
   if(path.startsWith('/settings/')||path==='/finance/forecast-settings'||path.startsWith('/fx/'))return 'finance.settings';
   if(path==='/ledger/audit-events'||path==='/ledger/journals')return 'finance.activity';
