@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {financeFeatureForRequest} from '../finance-feature-access.js';
+import {financeFeatureForRequest,hasFinanceFeatureAccess} from '../finance-feature-access.js';
 import { readFile } from 'node:fs/promises';
 
 test('bank statement review and fixed-asset routes require Banking access',()=>{
