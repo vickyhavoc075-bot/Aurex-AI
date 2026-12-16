@@ -2,7 +2,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { cleanSnapshot, calculateSnapshot } from '../finance-engine.js';
 import crypto from 'node:crypto';
-import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
+import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits, toSignedMinorUnits } from '../ledger-engine.js';
 import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
 import { buildLedgerCashForecast } from '../finance-cash-forecast.js';
 import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
@@ -723,7 +723,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const book=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
       const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
       const outstanding=Number(period?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
-      const closingMinor=closingBalance===0?0:Math.sign(closingBalance)*toMinorUnits(Math.abs(closingBalance),company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
+      const closingMinor=toSignedMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
       if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
@@ -1011,7 +1011,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.get('/company-documents',requirePrivateDocumentStorage,async(req,res)=>{
     const clientName=String(req.query.clientName||'').trim().slice(0,120);
     if(!clientName)return res.status(400).json({error:'A client name is required.'});
-    const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
+    const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,review_status,reviewed_by,reviewed_at,review_note,posted_journal_id,
       extraction_json,extraction_error,created_at,updated_at FROM company_documents
       WHERE company_id=$1 AND client_name=$2 ORDER BY created_at DESC`,[req.user.company_id,clientName])).rows;
     res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
