@@ -754,6 +754,9 @@ test('Finance outcomes are delivered through a tenant-scoped department event in
   const workspace=await readFile(new URL('../public/aurex-workspace.js',import.meta.url),'utf8');
   const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
   const engine=await readFile(new URL('../business-event-engine.js',import.meta.url),'utf8');
+  const financeLayout=await readFile(new URL('../public/aurex-finance-layout.js',import.meta.url),'utf8');
+  assert.match(financeLayout,/Business impact inbox/);
+  assert.match(financeLayout,/departments\/finance\/business-events/);
   assert.match(workspace,/Business impact inbox/);
   assert.match(workspace,/business-events/);
   assert.match(router,/target_department=\$2/);
