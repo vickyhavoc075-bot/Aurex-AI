@@ -46,3 +46,12 @@ test('every Finance API route is covered by a server-side feature permission map
   const missing=financePaths.filter(path=>financeFeatureForRequest(path)===null);
   assert.deepEqual(missing,[]);
 });
+
+test('explicit NO overrides default basic Finance access while missing settings retain basic access',()=>{
+  const departments=['finance'];
+  assert.equal(hasFinanceFeatureAccess({departments,featureKey:'finance.documents',permission:undefined}),true);
+  assert.equal(hasFinanceFeatureAccess({departments,featureKey:'finance.documents',permission:{allowed:1}}),true);
+  assert.equal(hasFinanceFeatureAccess({departments,featureKey:'finance.documents',permission:{allowed:0}}),false);
+  assert.equal(hasFinanceFeatureAccess({departments,featureKey:'finance.banking',permission:undefined}),false);
+  assert.equal(hasFinanceFeatureAccess({departments:['sales'],featureKey:'finance.invoices',permission:undefined}),false);
+});
