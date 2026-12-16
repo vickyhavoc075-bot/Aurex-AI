@@ -323,3 +323,58 @@ test('normal Admin cannot provision a platform Developer account',async t=>{
   });
   assert.equal(response.status,403,await response.clone().text());
 });
+
+
+test('Admin account creation provisions a Finance User with safe default feature permissions',async t=>{
+  const express=(await import('express')).default;
+  const calls=[];
+  const db={
+    async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){
+      calls.push({sql,values});
+      if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
+      return {rows:[],rowCount:1};
+    }});}
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/create-account',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'finance-user@example.test',password:'StrongPassword123!',role:'user'})
+  });
+  assert.equal(response.status,201,await response.clone().text());
+  const permissionWrites=calls.filter(x=>x.sql.includes('INSERT INTO app_user_feature_permissions'));
+  assert.ok(permissionWrites.some(x=>x.values[2]==='finance.documents'&&x.values[3]===1));
+  assert.ok(permissionWrites.some(x=>x.values[2]==='finance.charts'&&x.values[3]===0));
+  assert.ok(permissionWrites.some(x=>x.values[2]==='finance.banking'&&x.values[3]===0));
+});
+
+test('platform Developer bootstrap requires its secret and binds the account to the existing Admin workspace',async t=>{
+  const express=(await import('express')).default;
+  const original=process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET;
+  process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET='test-platform-bootstrap-secret-value-32-chars';
+  t.after(()=>{if(original===undefined)delete process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET;else process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET=original;});
+  const calls=[];
+  const db={
+    async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){
+      calls.push({sql,values});
+      if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
+      return {rows:[],rowCount:1};
+    }});}
+  };
+  const app=express();app.use(express.json());app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/auth/bootstrap-developer';
+  const denied=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'developer@example.test',password:'StrongPassword123!'})});
+  assert.equal(denied.status,403);
+  const created=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json','X-AUREX-Platform-Bootstrap':process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET},body:JSON.stringify({email:'developer@example.test',password:'StrongPassword123!'})});
+  assert.equal(created.status,201,await created.clone().text());
+  const insert=calls.find(x=>x.sql.includes("INSERT INTO app_users")&&x.sql.includes("'developer'"));
+  assert.ok(insert);
+  assert.ok(insert.values.includes('tenant-a'));
+});
