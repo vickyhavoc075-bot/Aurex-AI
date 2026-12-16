@@ -80,6 +80,8 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '2130', name: 'Output IGST payable', type: 'liability', normalBalance: 'credit' },
   { code: '2140', name: 'Output GST payable - unclassified', type: 'liability', normalBalance: 'credit' },
   { code: '2150', name: 'TDS payable / withholding liability', type: 'liability', normalBalance: 'credit' },
+  { code: '2160', name: 'Employee payroll deductions payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2170', name: 'Employer payroll contributions payable', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Customer advances', type: 'liability', normalBalance: 'credit' },
   { code: '2300', name: 'Loans payable', type: 'liability', normalBalance: 'credit' },
   { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },
@@ -94,7 +96,9 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
   { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },
   { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' },
-  { code: '5500', name: 'Loan interest expense', type: 'expense', normalBalance: 'debit' }
+  { code: '5500', name: 'Loan interest expense', type: 'expense', normalBalance: 'debit' },
+  { code: '5600', name: 'Salaries and wages expense', type: 'expense', normalBalance: 'debit' },
+  { code: '5610', name: 'Employer payroll contributions expense', type: 'expense', normalBalance: 'debit' }
 ]);
 
 
@@ -180,6 +184,30 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     sourceType = 'tax_liability';
     description = 'Tax liability · ' + party + (reference ? ' · ' + reference : '');
     lines = [{accountCode:'5200',debit:normalizedGross},{accountCode:'2100',credit:normalizedGross}];
+  } else if (type === 'payroll') {
+    const deductionsMinor=transaction.employeeDeductions==null||transaction.employeeDeductions===''?0:toMinorUnits(transaction.employeeDeductions,currency);
+    const employerMinor=transaction.employerContributions==null||transaction.employerContributions===''?0:toMinorUnits(transaction.employerContributions,currency);
+    if(!reference)throw new Error('A unique payroll period reference is required.');
+    if(deductionsMinor>=grossMinor)throw new Error('Employee payroll deductions must be less than gross payroll.');
+    sourceType='payroll_run';
+    description='Payroll run · '+party+' · '+reference;
+    lines=[{accountCode:'5600',debit:normalizedGross}];
+    if(employerMinor>0)lines.push({accountCode:'5610',debit:employerMinor/scale});
+    lines.push({accountCode:cashAccountCode,credit:(grossMinor-deductionsMinor)/scale});
+    if(deductionsMinor>0)lines.push({accountCode:'2160',credit:deductionsMinor/scale});
+    if(employerMinor>0)lines.push({accountCode:'2170',credit:employerMinor/scale});
+  } else if (type === 'payroll-settlement') {
+    const employeeMinor=transaction.employeeDeductionPayment==null||transaction.employeeDeductionPayment===''?0:toMinorUnits(transaction.employeeDeductionPayment,currency);
+    const employerMinor=transaction.employerContributionPayment==null||transaction.employerContributionPayment===''?0:toMinorUnits(transaction.employerContributionPayment,currency);
+    if(!reference)throw new Error('Enter the payroll period reference for this statutory remittance.');
+    if(employeeMinor+employerMinor!==grossMinor)throw new Error('The remittance total must equal employee deductions plus employer contributions.');
+    if(employeeMinor+employerMinor<=0)throw new Error('Enter a positive payroll statutory remittance amount.');
+    sourceType='payroll_statutory_payment';
+    description='Payroll statutory remittance · '+party+' · '+reference;
+    lines=[];
+    if(employeeMinor>0)lines.push({accountCode:'2160',debit:employeeMinor/scale});
+    if(employerMinor>0)lines.push({accountCode:'2170',debit:employerMinor/scale});
+    lines.push({accountCode:cashAccountCode,credit:normalizedGross});
   } else if (type === 'received') {
     sourceType = 'customer_receipt';
     description = 'Customer receipt · ' + party + (tdsMinor > 0 && tdsSection ? ' · TDS ' + tdsSection : '') + (reference ? ' · ' + reference : '');

@@ -295,3 +295,28 @@ test('monetary minor units follow ISO currency decimal precision',()=>{
  assert.equal(toMinorUnits(12.34,'USD'),1234);
  assert.throws(()=>toMinorUnits(10,'ZZZ'),/valid ISO 4217/);
 });
+
+test('posts payroll as salary expense, net cash paid and statutory liabilities',()=>{
+ const journal=buildTransactionJournal({id:'payroll-2026-12',type:'payroll',party:'Payroll',amount:100000,employeeDeductions:10000,employerContributions:12000,date:'2026-12-16',dueDate:'2027-01-15',status:'completed',reference:'PAY-2026-12',cashAccountCode:'1010'},'INR');
+ assert.equal(journal.sourceType,'payroll_run');
+ assert.equal(journal.totalDebitMinor,11200000);
+ assert.equal(journal.totalCreditMinor,11200000);
+ assert.equal(journal.lines.find(x=>x.accountCode==='1010').creditMinor,9000000);
+ assert.equal(journal.lines.find(x=>x.accountCode==='2160').creditMinor,1000000);
+ assert.equal(journal.lines.find(x=>x.accountCode==='2170').creditMinor,1200000);
+ assert.equal(journal.lines.find(x=>x.accountCode==='5600').debitMinor,10000000);
+ assert.equal(journal.lines.find(x=>x.accountCode==='5610').debitMinor,1200000);
+});
+test('payroll statutory remittance is split and balanced',()=>{
+ const journal=buildTransactionJournal({id:'payroll-remit-1',type:'payroll-settlement',party:'Payroll',amount:22000,employeeDeductionPayment:10000,employerContributionPayment:12000,date:'2027-01-15',status:'completed',reference:'PAY-2026-12',cashAccountCode:'1010'},'INR');
+ assert.equal(journal.sourceType,'payroll_statutory_payment');
+ assert.equal(journal.totalDebitMinor,2200000);
+ assert.equal(journal.totalCreditMinor,2200000);
+ assert.equal(journal.lines.find(x=>x.accountCode==='1010').creditMinor,2200000);
+});
+test('payroll rejects deductions that consume or exceed gross pay',()=>{
+ assert.throws(()=>buildTransactionJournal({id:'payroll-bad',type:'payroll',party:'Payroll',amount:1000,employeeDeductions:1000,date:'2026-12-16',status:'completed',reference:'PAY-BAD'},'INR'),/less than gross payroll/i);
+});
+test('payroll statutory remittance requires exact allocation to employee and employer balances',()=>{
+ assert.throws(()=>buildTransactionJournal({id:'payroll-remit-bad',type:'payroll-settlement',party:'Payroll',amount:100,employeeDeductionPayment:80,employerContributionPayment:10,date:'2027-01-15',status:'completed',reference:'PAY-2026-12'},'INR'),/must equal employee deductions/i);
+});
