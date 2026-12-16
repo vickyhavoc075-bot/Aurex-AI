@@ -301,7 +301,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try {
       const email=String(req.body?.email||'').trim().toLowerCase(),password=String(req.body?.password||''),role=String(req.body?.role||'user');
       const departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:['finance'];
-      if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
+      if(role!=='user')return res.status(400).json({error:'The existing Admin account is reserved and cannot be duplicated or reassigned here. Only Department User accounts can be created or changed.'});
       if(!departments.length||departments.some(value=>!DEPARTMENTS.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
       if(!validEmail(email))return res.status(400).json({error:'Enter a valid company email address.'});
       if(password.length<12||password.length>128)return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
@@ -327,10 +327,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const id=String(req.params.id||'');
       if(id===req.user.id)return res.status(400).json({error:'You cannot change your own administrator permissions.'});
       const role=String(req.body?.role||'user'),departments=Array.isArray(req.body?.departments)?[...new Set(req.body.departments.map(value=>String(value).toLowerCase()))]:[];
-      if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
+      if(role!=='user')return res.status(400).json({error:'The existing Admin account is reserved and cannot be duplicated or reassigned here. Only Department User accounts can be created or changed.'});
       if(!departments.length||departments.some(value=>!DEPARTMENTS.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
       const result=await db.transaction(async client=>{
-        const updated=await client.query('UPDATE app_users SET role=$1,departments_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4',[role,JSON.stringify(departments),id,req.user.company_id]);
+        const updated=await client.query('UPDATE app_users SET role=$1,departments_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4 AND role='user',[role,JSON.stringify(departments),id,req.user.company_id]);
         if(updated.rowCount){
           await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
           await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
@@ -347,7 +347,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
     const id=String(req.params.id||'');
     const changed=await db.transaction(async client=>{
-      const result=await client.query('UPDATE app_users SET active=0,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=1',[id,req.user.company_id]);
+      const result=await client.query('UPDATE app_users SET active=0,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=1 AND role='user',[id,req.user.company_id]);
       if(result.rowCount){
         await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
