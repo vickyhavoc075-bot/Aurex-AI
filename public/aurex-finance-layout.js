@@ -522,12 +522,43 @@
     refreshLedgerWorkingCapital();
     panelMap.intelligence.append(intro('Intelligence','AI-powered insights, explanations and business signals for your Finance workspace.'));
     if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
-    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
+    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));
+    const impactInbox=document.createElement('section');impactInbox.className='finance-user-recent-activity';impactInbox.style.marginBottom='16px';
+    const impactHead=document.createElement('div');impactHead.className='finance-user-activity-head';
+    const impactCopy=document.createElement('div'),impactTitle=document.createElement('h3'),impactNote=document.createElement('p');
+    impactTitle.textContent='Business impact inbox';impactNote.textContent='Sales and Workforce changes that may affect financial forecasts and business capacity. These are signals, not posted cash.';
+    impactCopy.append(impactTitle,impactNote);const impactRefresh=document.createElement('button');impactRefresh.type='button';impactRefresh.textContent='Refresh';impactHead.append(impactCopy,impactRefresh);
+    const impactList=document.createElement('div');impactList.className='finance-user-activity-list';impactList.setAttribute('aria-live','polite');impactInbox.append(impactHead,impactList);panelMap.activity.append(impactInbox);
+    async function refreshFinanceImpactInbox(){
+      impactRefresh.disabled=true;impactList.textContent='Loading cross-department business events…';
+      try{
+        const response=await fetch('/api/departments/finance/business-events?limit=100',{headers:{Accept:'application/json'}}),data=await response.json();
+        if(!response.ok)throw new Error(data.error||'Business impact inbox is unavailable.');
+        impactList.replaceChildren();const events=data.events||[];
+        if(!events.length){impactList.textContent='No pending Sales or Workforce changes.';return}
+        events.forEach(event=>{
+          const payload=event.payload_json&&typeof event.payload_json==='object'?event.payload_json:{};
+          const row=document.createElement('div');row.className='finance-user-activity-row';
+          const marker=document.createElement('span');marker.className='finance-user-activity-marker is-edit';marker.textContent='↔';marker.setAttribute('aria-hidden','true');
+          const detail=document.createElement('div');detail.className='finance-user-activity-detail';
+          const title=document.createElement('strong');title.textContent=String(event.event_type||'Business event').replace(/_/g,' ').replace(/\./g,' · ');
+          const facts=[payload.name,payload.customer,payload.stage,payload.amountMinor!=null?moneyMinor(payload.amountMinor,payload.currency||'INR'):null,payload.expectedCloseDate,payload.fullName,payload.jobTitle,payload.department,payload.employmentType,payload.status,payload.leaveType,payload.startDate&&payload.endDate?payload.startDate+' to '+payload.endDate:null].filter(Boolean);
+          const summary=document.createElement('span');summary.textContent=facts.join(' · ')||'A department record changed. Review the source department for details.';
+          const ack=document.createElement('button');ack.type='button';ack.className='btn ghost';ack.textContent='Acknowledge review';ack.style.marginTop='6px';
+          ack.addEventListener('click',async()=>{ack.disabled=true;try{const result=await fetch('/api/departments/finance/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),body=await result.json();if(!result.ok)throw new Error(body.error||'Could not acknowledge event.');await refreshFinanceImpactInbox()}catch(error){summary.textContent=error.message;ack.disabled=false}});
+          detail.append(title,summary,ack);const when=document.createElement('time');when.textContent=event.created_at?new Date(event.created_at).toLocaleString():'';row.append(marker,detail,when);impactList.append(row);
+        });
+      }catch(error){impactList.textContent='Business impact inbox unavailable: '+error.message}
+      finally{impactRefresh.disabled=false}
+    }
+    impactRefresh.addEventListener('click',refreshFinanceImpactInbox);
+    if(activity)panelMap.activity.append(activity);
     function selectTab(key,options){
       const targetButton=byId('finance-tab-'+key);
       if(!panelMap[key]||(targetButton&&targetButton.hidden))return;
       Object.entries(panelMap).forEach(([tabKey,panel])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);if(button){button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;}panel.hidden=!active;});
       if(key==='invoices'||key==='banking')setEntryMode(key==='invoices'?'invoices':'transactions');
+      if(key==='activity')refreshFinanceImpactInbox();
       if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
     }
