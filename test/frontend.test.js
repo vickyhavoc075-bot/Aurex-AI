@@ -617,7 +617,7 @@ test('Sales and Workforce are live operational modules while the other departmen
   assert.match(workspace, /LIVE DEPARTMENT · WORKFORCE \/ HR/);
   assert.match(workspace, /api\/departments\/sales\/opportunities/);
   assert.match(workspace, /api\/departments\/workforce\/employees/);
-  assert.match(workspace, /This department is still in foundation preview/);
+  assert.match(workspace, /Foundation preview/);
   assert.match(router, /router\.get\('\/departments\/sales\/opportunities'/);
   assert.match(router, /router\.get\('\/departments\/workforce\/employees'/);
   assert.match(server, /not authorized for Sales/);
