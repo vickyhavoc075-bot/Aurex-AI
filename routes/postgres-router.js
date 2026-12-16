@@ -811,6 +811,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({reconciliations:rows.map(row=>({...row,statement_closing_minor:Number(row.statement_closing_minor),book_closing_minor:Number(row.book_closing_minor),difference_minor:Number(row.difference_minor)}))});
     } catch { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
   });
+  router.get('/ledger/accounts',async(req,res)=>{
+    try {
+      const result=await db.query('SELECT code,name,account_type FROM ledger_accounts WHERE company_id=$1 AND is_active=TRUE ORDER BY code',[req.user.company_id]);
+      res.json({accounts:result.rows});
+    } catch { res.status(500).json({error:'Ledger accounts could not be loaded.'}); }
+  });
   router.get('/ledger/journals',async(req,res)=>{
     try {
       const headers=(await db.query(`SELECT e.id,e.entry_date,e.currency,e.source_type,e.source_id,e.description,e.total_debit_minor,e.total_credit_minor,e.created_at,
