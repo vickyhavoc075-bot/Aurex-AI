@@ -16,6 +16,7 @@ export function financeFeatureForRequest(pathname,body={}) {
   if(path.startsWith('/company-documents')||path.startsWith('/documents'))return 'finance.documents';
   if(path.startsWith('/clients'))return 'finance.clients';
   if(path.startsWith('/finance/reports'))return 'finance.reports';
+  if(path==='/finance/cash-forecast'||path==='/finance/dashboard-summary')return 'finance.intelligence';
   if(BANKING_PATHS.some(prefix=>path.startsWith(prefix)))return 'finance.banking';
   if(path.startsWith('/budgets')||path==='/finance/open-items')return 'finance.working_capital';
   if(path.startsWith('/autonomy')||path.startsWith('/ai'))return 'finance.intelligence';
