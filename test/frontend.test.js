@@ -192,7 +192,7 @@ test('workspace navigation points to visible destinations and the globe is disab
   assert.match(html, /id="ins"/);
   assert.match(workspaceJs, /\['invoices','documents','banking','working-capital','intelligence','activity'\]\.includes\(target\)/);
   assert.match(workspaceJs, /aurexSelectFinanceTab\?\.\(target==='activity'\?'activity':target\)/);
-  assert.match(workspaceJs, /window\.returnToAurexHome\?\.\(\)/);
+  assert.match(workspaceJs, /window\.returnToBusinestHome\?\.\(\)/);
   const financeLayoutJs = await readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8');
   assert.match(financeLayoutJs, /window\.aurexSelectFinanceTab=selectTab/);
   assert.ok(workspaceJs.includes("history.scrollRestoration='manual'"));
