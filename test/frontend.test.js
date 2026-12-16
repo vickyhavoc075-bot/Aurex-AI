@@ -794,3 +794,11 @@ test('basic Finance Users cannot see cash KPIs, ledger summary or AI insight pan
   assert.match(access,/aiInsights.closest\('\.card'\).hidden=!p\['finance.intelligence'\]/);
   assert.match(access,/card.hidden=!p\['finance.charts'\]/);
 });
+
+
+test('platform-wide database backup controls require Developer authorization',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/function requirePlatformDeveloper\(req,res,next\)/);
+  assert.match(server,/app\.get\('\/api\/backup\/status',requirePlatformDeveloper/);
+  assert.match(server,/app\.post\('\/api\/backup\/run',requirePlatformDeveloper/);
+});
