@@ -733,3 +733,31 @@ test('foundation departments show an honest starter overview and empty work queu
   assert.match(workspace, /Nothing queued yet/);
   assert.match(workspace, /will appear here after this workspace is configured/);
 });
+
+
+test('document workflow exposes durable approval, rejection and source-linked posting controls',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  const ledger=await readFile(new URL('../ledger-postgres.js',import.meta.url),'utf8');
+  assert.match(html,/data-doc-approve/);
+  assert.match(html,/data-doc-reject/);
+  assert.match(html,/reviewStatus==='approved'/);
+  assert.match(html,/documentId:window\.aurexPendingDocumentId/);
+  assert.match(router,/company-documents\/:id\/approve/);
+  assert.match(router,/company-documents\/:id\/reject/);
+  assert.match(ledger,/must be explicitly approved/);
+  assert.match(ledger,/posted_journal_id/);
+  assert.match(ledger,/expectedDocumentType/);
+});
+
+test('Finance outcomes are delivered through a tenant-scoped department event inbox',async()=>{
+  const workspace=await readFile(new URL('../public/aurex-workspace.js',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  const engine=await readFile(new URL('../business-event-engine.js',import.meta.url),'utf8');
+  assert.match(workspace,/Business impact inbox/);
+  assert.match(workspace,/business-events/);
+  assert.match(router,/target_department=\$2/);
+  assert.match(router,/business_event_acknowledged/);
+  assert.match(engine,/business_event_outbox/);
+  assert.match(engine,/business_event_deliveries/);
+});
