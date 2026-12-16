@@ -764,3 +764,10 @@ test('Finance outcomes are delivered through a tenant-scoped department event in
   assert.match(engine,/business_event_outbox/);
   assert.match(engine,/business_event_deliveries/);
 });
+
+test('Finance working capital displays GST and TDS ledger positions with filing caveat',async()=>{
+  const layout=await readFile(new URL('../public/aurex-finance-layout.js',import.meta.url),'utf8');
+  assert.match(layout,/GST &amp; TDS ledger position/);
+  assert.match(layout,/report\.taxSummary/);
+  assert.match(layout,/not a statutory return or filing/);
+});
