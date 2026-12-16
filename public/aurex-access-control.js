@@ -108,6 +108,8 @@ async function applyUserPermissions(){
   const report=document.getElementById('reports-open');if(!p['finance.reports']){if(report)report.hidden=true;}else if(report)report.hidden=false;
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=!p['finance.clients'];
   const cashKpis=document.getElementById('kpis');if(cashKpis)cashKpis.hidden=!p['finance.intelligence'];
+  const ledgerSummary=document.getElementById('ledger-live-summary');if(ledgerSummary)ledgerSummary.hidden=!p['finance.intelligence'];
+  const aiInsights=document.getElementById('ins');if(aiInsights?.closest('.card'))aiInsights.closest('.card').hidden=!p['finance.intelligence'];
   const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=!p['finance.intelligence'];
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=!p['finance.intelligence'];
   const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true});
@@ -117,6 +119,8 @@ async function applyUserPermissions(){
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{button.hidden=!['overview','invoices','documents'].includes(button.dataset.financeTab);});
   document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=true;card.removeAttribute('data-user-chart-access')});
   const cashKpis=document.getElementById('kpis');if(cashKpis)cashKpis.hidden=true;
+  const ledgerSummary=document.getElementById('ledger-live-summary');if(ledgerSummary)ledgerSummary.hidden=true;
+  const aiInsights=document.getElementById('ins');if(aiInsights?.closest('.card'))aiInsights.closest('.card').hidden=true;
   const report=document.getElementById('reports-open');if(report)report.hidden=true;
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=false;
   return {'finance.overview':true,'finance.invoices':true,'finance.documents':true,'finance.clients':true,'finance.banking':false,'finance.working_capital':false,'finance.intelligence':false,'finance.activity':false,'finance.reports':false,'finance.charts':false,'finance.settings':false};
@@ -132,6 +136,9 @@ function apply(){
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=false;
   const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=false;
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=false;
+  const cashKpis=document.getElementById('kpis');if(cashKpis)cashKpis.hidden=false;
+  const ledgerSummary=document.getElementById('ledger-live-summary');if(ledgerSummary)ledgerSummary.hidden=false;
+  const aiInsights=document.getElementById('ins');if(aiInsights?.closest('.card'))aiInsights.closest('.card').hidden=false;
  }
 }
 function applyPlanningSettingsVisibility(){const user=role()==='user';['Recurring cash-flow assumptions','Annual budgets & company targets'].forEach(title=>{const heading=Array.from(document.querySelectorAll('#settings-panel h2')).find(el=>(el.textContent||'').trim()===title);if(heading&&heading.parentElement){heading.parentElement.hidden=user;heading.parentElement.setAttribute('aria-hidden',String(user));}})}
