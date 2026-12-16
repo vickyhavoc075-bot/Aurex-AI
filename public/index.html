@@ -1655,7 +1655,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
     var featurePermissions=value.featurePermissions||{};var financeDepartmentAllowed=role==='developer'||(value.departments||[]).includes('finance');var canFeature=function(key){return role==='developer'||role==='admin'||(financeDepartmentAllowed&&featurePermissions[key]!==false)};var financeAllowed=financeDepartmentAllowed&&canFeature('finance.overview');
     document.body.dataset.demoRole=role;
-    if(role==='user'&&typeof window.aurexApplyUserPermissions==='function')await window.aurexApplyUserPermissions();
+    if(role==='user'&&typeof window.aurexApplyUserPermissions==='function'){var serverPermissions=await window.aurexApplyUserPermissions();if(serverPermissions)featurePermissions=serverPermissions;financeAllowed=financeDepartmentAllowed&&canFeature('finance.overview');}
     var name=document.querySelector('.account-label b'),roleLabel=document.querySelector('.account-label small');
     if(name)name.textContent=value.email;if(roleLabel)roleLabel.textContent=role.charAt(0).toUpperCase()+role.slice(1);
     var userAdminLink=document.getElementById('account-users-open');if(userAdminLink)userAdminLink.hidden=role!=='admin'&&role!=='developer';
