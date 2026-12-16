@@ -107,10 +107,11 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
       ORDER BY COALESCE(r.expected_date,r.due_date,e.entry_date),e.entry_date`,[companyId,date]),
     db.query(`SELECT COUNT(*)::int AS count FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id
       WHERE l.company_id=$1 AND l.account_code IN ('1000','1010','1020') AND e.entry_date<=$2`,[companyId,date]),
-    db.query(`SELECT COUNT(*)::int AS open_opportunity_count,COALESCE(SUM(amount_minor),0) AS gross_minor,
-      COALESCE(SUM(ROUND(amount_minor*probability/100.0)),0) AS weighted_minor,
-      COALESCE(SUM(CASE WHEN expected_close_date BETWEEN $2 AND $3 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS within_horizon_weighted_minor,
-      COUNT(*) FILTER(WHERE expected_close_date IS NULL)::int AS missing_close_date_count,
+    db.query(`SELECT COUNT(*) FILTER(WHERE currency=$4)::int AS open_opportunity_count,
+      COALESCE(SUM(amount_minor) FILTER(WHERE currency=$4),0) AS gross_minor,
+      COALESCE(SUM(ROUND(amount_minor*probability/100.0)) FILTER(WHERE currency=$4),0) AS weighted_minor,
+      COALESCE(SUM(CASE WHEN currency=$4 AND expected_close_date BETWEEN $2 AND $3 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS within_horizon_weighted_minor,
+      COUNT(*) FILTER(WHERE currency=$4 AND expected_close_date IS NULL)::int AS missing_close_date_count,
       COUNT(*) FILTER(WHERE currency<>$4)::int AS other_currency_count
       FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost')`,[companyId,date,horizonEnd,report.currency])
   ]);
