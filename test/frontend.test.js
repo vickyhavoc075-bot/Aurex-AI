@@ -771,3 +771,17 @@ test('Finance working capital displays GST and TDS ledger positions with filing 
   assert.match(layout,/report\.taxSummary/);
   assert.match(layout,/not a statutory return or filing/);
 });
+
+
+test('User Access Management provisions Users and protects Developer bootstrap',async()=>{
+  const access=await readFile(new URL('../public/aurex-access-control.js',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  assert.match(access,/User Access Management/);
+  assert.match(access,/value="developer"/);
+  assert.match(access,/value="admin" disabled/);
+  assert.match(access,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
+  assert.match(access,/auth\/bootstrap-developer/);
+  assert.match(access,/auth\/create-account/);
+  assert.match(router,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
+  assert.match(router,/only be provisioned by an existing Developer/);
+});
