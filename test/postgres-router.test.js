@@ -307,3 +307,19 @@ test('Sales opportunities and Workforce changes publish Finance events atomicall
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO sales_opportunities')));
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO hr_employees')));
 });
+
+
+test('normal Admin cannot provision a platform Developer account',async t=>{
+  const express=(await import('express')).default;
+  const db={async query(){throw new Error('database should not be reached')},async transaction(){throw new Error('database should not be reached')}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/create-account',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'developer@example.test',password:'StrongPassword123!',role:'developer'})
+  });
+  assert.equal(response.status,403,await response.clone().text());
+});
