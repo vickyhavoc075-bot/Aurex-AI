@@ -371,6 +371,22 @@ function requireEmployeeSession(req,res,next){
   if(req.path.startsWith('/backup/')&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   if(req.path.startsWith('/platform/')&&req.user.role!=='developer')return res.status(403).json({error:'Platform developer access is required.'});
   if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
+  if(req.user.role!=='developer'&&req.user.role!=='admin'){
+   let featureKey=null;
+   if(req.path.startsWith('/company-documents')||req.path.startsWith('/documents'))featureKey='finance.documents';
+   else if(req.path.startsWith('/clients'))featureKey='finance.clients';
+   else if(req.path.startsWith('/finance/reports'))featureKey='finance.reports';
+   else if(req.path.startsWith('/bank-statement-imports')||/^\/ledger\/(reconcile-bank|reconciliations)/.test(req.path))featureKey='finance.banking';
+   else if(req.path.startsWith('/budgets')||req.path.startsWith('/working-capital'))featureKey='finance.working_capital';
+   else if(req.path.startsWith('/autonomy')||req.path.startsWith('/ai'))featureKey='finance.intelligence';
+   else if(req.path==='/ledger/post-transaction')featureKey='finance.invoices';
+   else if(req.path.startsWith('/settings/'))featureKey='finance.settings';
+   else if(req.path.startsWith('/ledger')||req.path.startsWith('/finance')||req.path.startsWith('/fx'))featureKey='finance.overview';
+   if(featureKey){
+    const permission=await db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(req.user.id,req.user.company_id,featureKey);
+    if(permission&&Number(permission.allowed)===0)return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
+   }
+  }
   if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
   await db.prepare('UPDATE app_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?').run(row.session_id);
   next();
