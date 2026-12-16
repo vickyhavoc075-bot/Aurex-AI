@@ -546,7 +546,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/post-transaction',async(req,res)=>{
     try {
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction,documentId:req.body?.documentId||null});
       res.status(201).json(result);
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
@@ -1085,6 +1085,43 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const result=await db.query("UPDATE company_documents SET extraction_status='reviewed',updated_at=now() WHERE id=$1 AND company_id=$2 AND extraction_status IN ('ready_for_review','needs_review')",[req.params.id,req.user.company_id]);
     if(!result.rowCount)return res.status(409).json({error:'Only completed document extractions can be marked reviewed.'});
     res.json({reviewed:true});
+  });
+
+  router.post('/company-documents/:id/approve',requireAdmin,requirePrivateDocumentStorage,async(req,res)=>{
+    const note=String(req.body?.note||'').trim().slice(0,1000);
+    try {
+      const result=await db.transaction(async client=>{
+        const doc=(await client.query('SELECT id,extraction_status,review_status,posted_journal_id FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!doc)return {status:404,error:'Document not found.'};
+        if(!['ready_for_review','needs_review','reviewed'].includes(doc.extraction_status))return {status:409,error:'Only successfully extracted documents can be approved.'};
+        if(doc.review_status!=='pending'||doc.posted_journal_id)return {status:409,error:'This document has already received a decision or has been posted.'};
+        await client.query("UPDATE company_documents SET review_status='approved',reviewed_by=$1,reviewed_at=now(),review_note=$2,updated_at=now() WHERE id=$3 AND company_id=$4",
+          [req.user.id,note||null,doc.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'document_approved',doc.id,JSON.stringify({note})]);
+        return {approved:true,documentId:doc.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    } catch { res.status(500).json({error:'Document approval could not be saved.'}); }
+  });
+  router.post('/company-documents/:id/reject',requireAdmin,requirePrivateDocumentStorage,async(req,res)=>{
+    const note=String(req.body?.note||'').trim().slice(0,1000);
+    if(!note)return res.status(400).json({error:'Provide a reason for rejecting this document.'});
+    try {
+      const result=await db.transaction(async client=>{
+        const doc=(await client.query('SELECT id,review_status,posted_journal_id FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!doc)return {status:404,error:'Document not found.'};
+        if(doc.review_status!=='pending'||doc.posted_journal_id)return {status:409,error:'This document has already received a decision or has been posted.'};
+        await client.query("UPDATE company_documents SET review_status='rejected',reviewed_by=$1,reviewed_at=now(),review_note=$2,updated_at=now() WHERE id=$3 AND company_id=$4",
+          [req.user.id,note,doc.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'document_rejected',doc.id,JSON.stringify({note})]);
+        return {rejected:true,documentId:doc.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    } catch { res.status(500).json({error:'Document rejection could not be saved.'}); }
   });
 
   router.get('/clients',async(req,res)=>{
