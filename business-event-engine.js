@@ -3,12 +3,13 @@ const DEPARTMENT_KEYS = new Set(['finance','sales','inventory','workforce','proc
 function eventTargets(sourceType, transaction = {}) {
   const type=String(sourceType||'');
   const targets=new Set();
-  if(['customer_invoice','customer_receipt','customer_refund'].includes(type)) ['sales','customer_success','operations'].forEach(x=>targets.add(x));
+  if(['customer_invoice','customer_receipt','customer_refund','customer_advance'].includes(type)) ['sales','customer_success','operations'].forEach(x=>targets.add(x));
   if(['supplier_bill','supplier_payment','supplier_advance','supplier_refund'].includes(type)) ['procurement','inventory','operations'].forEach(x=>targets.add(x));
   if(['payroll_run','payroll_statutory_payment'].includes(type)) ['workforce','risk'].forEach(x=>targets.add(x));
   if(['tax_liability','tax_payment','gst_payment','tds_payment'].includes(type)) ['risk'].forEach(x=>targets.add(x));
-  if(['loan_received','loan_repayment','investor_funding','owner_capital'].includes(type)) ['strategy','risk'].forEach(x=>targets.add(x));
-  if(type==='fixed_asset_purchase'||type==='fixed_asset_depreciation'||type==='fixed_asset_sale') ['operations','strategy'].forEach(x=>targets.add(x));
+  if(['loan_received','loan_repayment','investor_funding','owner_contribution','investment_purchase','other_income_receipt'].includes(type)) ['strategy','risk'].forEach(x=>targets.add(x));
+  if(['fixed_asset_purchase','fixed_asset_depreciation','fixed_asset_disposal'].includes(type)) ['operations','strategy'].forEach(x=>targets.add(x));
+  if(type==='cash_balance_adjustment') targets.add('risk');
   if(transaction.purchaseAccountCode==='1200'||transaction.inventoryImpact===true) targets.add('inventory');
   return [...targets].filter(x=>DEPARTMENT_KEYS.has(x));
 }
