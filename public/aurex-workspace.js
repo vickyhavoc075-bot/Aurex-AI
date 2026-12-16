@@ -186,6 +186,7 @@
     return data;
   }
   function mountDepartmentEventInbox(key,view){
+    const apiDepartment=key==='customer'?'customer_success':key;
     const section=document.createElement('section');section.className='department-module-form';section.style.marginTop='22px';
     const heading=document.createElement('h2');heading.textContent='Business impact inbox';
     const note=document.createElement('p');note.className='sub';note.textContent='Verified Finance events routed to this department. Acknowledging confirms review only; it does not create or change departmental records.';
@@ -193,7 +194,7 @@
     const host=view.querySelector('.department-preview-content');if(host)host.append(section);else view.append(section);
     async function load(){
       try{
-        const data=await departmentApi('/api/departments/'+encodeURIComponent(key)+'/business-events?limit=100');
+        const data=await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/business-events?limit=100');
         list.replaceChildren();
         const events=data.events||[];
         if(!events.length){list.textContent='No pending Finance events for this department.';return}
@@ -206,7 +207,7 @@
           const money=Number.isFinite(amount)?new Intl.NumberFormat('en-IN',{style:'currency',currency:String(payload.currency||'INR'),maximumFractionDigits:2}).format(amount):'Amount unavailable';
           detail.textContent=[payload.party||'Counterparty not specified',money,payload.date||'',payload.reference||'',event.journal_id?'Journal '+event.journal_id:''].filter(Boolean).join(' · ');
           const action=document.createElement('button');action.type='button';action.className='btn ghost';action.textContent='Acknowledge review';
-          action.addEventListener('click',async()=>{action.disabled=true;try{await departmentApi('/api/departments/'+encodeURIComponent(key)+'/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',body:'{}'});await load()}catch(error){alert(error.message);action.disabled=false}});
+          action.addEventListener('click',async()=>{action.disabled=true;try{await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',body:'{}'});await load()}catch(error){alert(error.message);action.disabled=false}});
           card.append(title,detail,action);list.append(card);
         });
       }catch(error){list.textContent='Business impact inbox unavailable: '+error.message}
