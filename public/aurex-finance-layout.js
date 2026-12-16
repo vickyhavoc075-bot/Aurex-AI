@@ -237,8 +237,9 @@
     const ledgerForecastRefresh=document.createElement('button');ledgerForecastRefresh.type='button';ledgerForecastRefresh.textContent='Refresh';
     ledgerForecastHead.append(ledgerForecastCopy,ledgerForecastRefresh);
     const ledgerForecastGrid=document.createElement('div');ledgerForecastGrid.className='finance-ledger-forecast-grid';
+    const ledgerPipelineNote=document.createElement('p');ledgerPipelineNote.className='finance-ledger-forecast-status';ledgerPipelineNote.textContent='Sales pipeline is kept separate from posted cash until an opportunity becomes an invoice.';
     const ledgerForecastStatus=document.createElement('p');ledgerForecastStatus.className='finance-ledger-forecast-status';ledgerForecastStatus.setAttribute('role','status');ledgerForecastStatus.setAttribute('aria-live','polite');ledgerForecastStatus.textContent='Loading ledger-based cash outlook…';
-    ledgerForecast.append(ledgerForecastHead,ledgerForecastGrid,ledgerForecastStatus);overview.append(ledgerForecast);
+    ledgerForecast.append(ledgerForecastHead,ledgerForecastGrid,ledgerPipelineNote,ledgerForecastStatus);overview.append(ledgerForecast);
     const moneyMinor=(value,currency)=>{try{const digits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;return new Intl.NumberFormat('en-IN',{style:'currency',currency,maximumFractionDigits:0}).format(Number(value||0)/(10**digits))}catch(error){return String(value||0)}};
     async function refreshLedgerCashForecast(){
       ledgerForecastRefresh.disabled=true;ledgerForecastStatus.textContent='Calculating from posted ledger records…';ledgerForecastGrid.replaceChildren();
@@ -247,6 +248,7 @@
         const data=await response.json();if(!response.ok)throw new Error(data.error||'Cash outlook is unavailable.');
         const values=[['Cash today',data.openingCashMinor],['Lowest projected cash',data.lowestCashMinor],['Expected inflows',data.expectedInflowsMinor],['Expected outflows',data.expectedOutflowsMinor]];
         values.forEach(([label,value])=>{const metric=document.createElement('div');metric.className='finance-ledger-forecast-metric';const caption=document.createElement('span');caption.textContent=label;const amount=document.createElement('b');amount.textContent=moneyMinor(value,data.currency||'INR');metric.append(caption,amount);ledgerForecastGrid.append(metric)});
+         const pipeline=data.salesPipeline||{};ledgerPipelineNote.textContent=pipeline.opportunityCount?'Uncommitted Sales pipeline: '+moneyMinor(pipeline.grossAmountMinor,data.currency||'INR')+' gross · '+moneyMinor(pipeline.weightedAmountMinor,data.currency||'INR')+' probability-weighted. '+moneyMinor(pipeline.weightedCloseWithinHorizonMinor,data.currency||'INR')+' weighted close value falls within this forecast window. Not included in projected cash until invoiced.':'No open Sales opportunities are currently contributing pipeline context. Pipeline never counts as posted cash.';
         ledgerForecastStatus.dataset.state=data.bufferStatus==='needs_attention'?'attention':data.bufferStatus==='healthy'?'healthy':'';
         const dateText=data.lowestDate?' · Lowest point '+data.lowestDate:'';
         ledgerForecastStatus.textContent=(data.bufferStatus==='needs_attention'?'Needs attention: projected cash falls below the configured minimum buffer.':data.bufferStatus==='healthy'?'Healthy: projected cash remains above the configured minimum buffer.':'Limited data: add and reconcile opening cash balances to establish a reliable forecast.')+dateText+' · '+data.days+' days · '+data.openItemCount+' open ledger items · '+data.recurringFlowCount+' recurring assumptions.';
