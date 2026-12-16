@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const STORE='aurex-department-user-permissions-v1';
-const defs=[['reports','View financial reports'],['banking','View banking and ledger'],['transactions','Record transactions'],['workingCapital','Manage working capital'],['cashForecasts','View cash-flow forecasts'],['activity','View business activity and impact inbox'],['sensitive','View sensitive financial information'],['charts','View financial graphs and charts'],['exports','Export financial reports']];
+const defs=[['reports','View financial reports'],['banking','View banking and ledger'],['transactions','Record transactions'],['workingCapital','Manage working capital'],['cashForecasts','View cash-flow forecasts'],['sensitive','View sensitive financial information'],['charts','View financial graphs and charts'],['exports','Export financial reports']];
 const defaults=()=>Object.fromEntries(defs.map(x=>[x[0],false]));
 const role=()=>document.body.dataset.demoRole||'user';
 function read(){try{return Object.assign(defaults(),JSON.parse(localStorage.getItem(STORE)||'{}'))}catch(e){return defaults()}}
@@ -29,7 +29,7 @@ function apply(){
  styles();
  const isUser=role()==='user',p=read();
  if(isUser){
-  const allowed={overview:true,invoices:true,documents:true,banking:!!(p.banking||p.transactions),'working-capital':!!p.workingCapital,intelligence:false,activity:!!p.activity};
+  const allowed={overview:true,invoices:true,documents:true,banking:!!(p.banking||p.transactions),'working-capital':!!p.workingCapital,intelligence:false,activity:true};
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{
    const key=button.dataset.financeTab;
    button.hidden=!allowed[key];
