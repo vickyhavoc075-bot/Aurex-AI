@@ -378,7 +378,7 @@ function requireEmployeeSession(req,res,next){
    const featureKey=financeFeatureForRequest(req.path,req.body);
    if(featureKey&&isPostgresMode){
     const permission=await db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(req.user.id,req.user.company_id,featureKey);
-    const basicFeatureAllowed=(req.user.departments||[]).includes('finance')&&['finance.overview','finance.invoices','finance.documents'].includes(featureKey);
+    const basicFeatureAllowed=(req.user.departments||[]).includes('finance')&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(featureKey);
     if((!permission||Number(permission.allowed)===0)&&!basicFeatureAllowed)return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
    }
   }
