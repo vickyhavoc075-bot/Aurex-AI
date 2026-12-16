@@ -378,3 +378,40 @@ test('platform Developer bootstrap requires its secret and binds the account to 
   assert.ok(insert);
   assert.ok(insert.values.includes('tenant-a'));
 });
+
+
+test('new Finance Users inherit the current department feature policy',async t=>{
+  const express=(await import('express')).default;
+  const calls=[];
+  const db={
+    async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){
+      calls.push({sql,values});
+      if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
+      if(sql.includes('SELECT DISTINCT ON (p.feature_key)'))return {rows:[
+        {feature_key:'finance.documents',allowed:0},
+        {feature_key:'finance.banking',allowed:1},
+        {feature_key:'finance.charts',allowed:1},
+        {feature_key:'finance.reports',allowed:1}
+      ],rowCount:4};
+      return {rows:[],rowCount:1};
+    }});}
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/create-account',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'next-finance-user@example.test',password:'StrongPassword123!',role:'user'})
+  });
+  assert.equal(response.status,201,await response.clone().text());
+  const writes=calls.filter(x=>x.sql.includes('INSERT INTO app_user_feature_permissions'));
+  const allowed=Object.fromEntries(writes.map(x=>[x.values[2],x.values[3]]));
+  assert.equal(allowed['finance.documents'],0);
+  assert.equal(allowed['finance.banking'],1);
+  assert.equal(allowed['finance.charts'],1);
+  assert.equal(allowed['finance.reports'],1);
+  assert.equal(allowed['finance.invoices'],1);
+});
