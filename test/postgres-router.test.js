@@ -294,9 +294,9 @@ test('Sales opportunities and Workforce changes publish Finance events atomicall
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port+'/api';
   const sales=await fetch(base+'/departments/sales/opportunities',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Expansion deal',customerName:'Client A',stage:'qualified',amountMinor:250000,currency:'INR',probability:40,expectedCloseDate:'2027-01-15'})});
-  assert.equal(sales.status,201,await sales.clone().text());
+  const salesBody=await sales.text();assert.equal(sales.status,201,salesBody);
   const workforce=await fetch(base+'/departments/workforce/employees',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullName:'Employee A',workEmail:'employee-a@example.test',jobTitle:'Analyst',department:'Finance',employmentType:'full_time',status:'active',startDate:'2027-01-01'})});
-  assert.equal(workforce.status,201,await workforce.clone().text());
+  const workforceBody=await workforce.text();assert.equal(workforce.status,201,workforceBody);
   const events=calls.filter(x=>x.sql.includes('INSERT INTO business_event_outbox'));
   assert.equal(events.length,2);
   assert.ok(events.some(x=>x.values.includes('sales')&&x.values.includes('sales.opportunity_created')&&x.values.includes('tenant-a')));
