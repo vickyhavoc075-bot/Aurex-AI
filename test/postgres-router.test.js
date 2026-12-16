@@ -203,9 +203,9 @@ test('company employee routes cannot duplicate, demote or disable the existing A
   const base='http://127.0.0.1:'+server.address().port+'/api';
   const duplicate=await fetch(base+'/account/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'second-admin@example.com',password:'StrongPassword123!',role:'admin',departments:['finance']})});
   assert.equal(duplicate.status,400);
-  const demote=await fetch(base+'/account/users/admin-1/permissions',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',departments:['finance']})});
+  const demote=await fetch(base+'/account/users/reserved-admin/permissions',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',departments:['finance']})});
   assert.equal(demote.status,404);
-  const disable=await fetch(base+'/account/users/admin-1/disable',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const disable=await fetch(base+'/account/users/reserved-admin/disable',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
   assert.equal(disable.status,404);
   const updates=calls.filter(item=>item.sql.startsWith('UPDATE app_users'));
   assert.equal(updates.length,2);
