@@ -267,8 +267,14 @@ test('PDF report popup opens before asynchronous currency conversion', async () 
 });
 
 test('all frontend API paths have matching server route declarations', async () => {
-  const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
-  const routePaths = [...server.matchAll(/app\.(?:get|post|put|delete|patch)\(\s*['"`]([^'"`]+)['"`]/g)].map(([, path]) => path);
+  const [server,postgresRouter] = await Promise.all([
+    readFile(new URL('../server.js', import.meta.url), 'utf8'),
+    readFile(new URL('../routes/postgres-router.js', import.meta.url), 'utf8')
+  ]);
+  const routePaths = [
+    ...[...server.matchAll(/app\.(?:get|post|put|delete|patch)\(\s*['"`]([^'"`]+)['"`]/g)].map(([, path]) => path),
+    ...[...postgresRouter.matchAll(/router\.(?:get|post|put|delete|patch)\(\s*['"`]([^'"`]+)['"`]/g)].map(([, path]) => '/api' + path)
+  ];
   const apiPaths = [...html.matchAll(/fetch\((['"`])([^'"`]+)\1/g)].map(([, , path]) => path.split('?')[0]);
   for (const path of [...new Set(apiPaths)]) {
     const prefix = path;
