@@ -12,6 +12,7 @@ import { extractDocument } from '../document-worker.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
 import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres, postBankStatementLinePostgres } from '../ledger-operations-postgres.js';
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
+import { publishDepartmentEvent } from '../business-event-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
