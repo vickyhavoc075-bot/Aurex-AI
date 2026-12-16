@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   postOpeningBalancesPostgres,
   reconcileBankPostgres,
-  applyAdvancePostgres
+  applyAdvancePostgres,
+  postBankStatementLinePostgres
 } from '../ledger-operations-postgres.js';
 
 test('PostgreSQL opening balances are posted once and atomically', async () => {
@@ -154,4 +155,42 @@ test('PostgreSQL bank reconciliation accepts a zero statement closing balance',a
   assert.equal(result.reconciled,true);
   assert.equal(result.statementClosingMinor,0);
   assert.equal(result.differenceMinor,0);
+});
+
+test('unmatched bank statement line posts one balanced cash journal only after explicit account classification',async()=>{
+  const calls=[];
+  const db={async transaction(work){return work({async query(sql,values=[]){
+    calls.push({sql,values});
+    if(sql.includes('FROM bank_statement_import_lines l JOIN bank_statement_imports'))return {rows:[{id:'line-1',amount_minor:'12500',direction:'debit',line_date:'2026-12-12',description:'Office rent',reference:'UTR-1',currency:'INR',import_status:'needs_review',status:'pending_review'}],rowCount:1};
+    if(sql.includes('FROM ledger_accounts')&&values[1]==='5100')return {rows:[{code:'5100',name:'Operating expenses',account_type:'expense'}],rowCount:1};
+    if(sql.includes('FROM ledger_accounts')&&values[1]==='1010')return {rows:[{code:'1010'}],rowCount:1};
+    if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}],rowCount:1};
+    if(sql.includes('UPDATE bank_statement_import_lines'))return {rows:[],rowCount:1};
+    if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
+    return {rows:[],rowCount:1};
+  }});}};
+  const result=await postBankStatementLinePostgres(db,{companyId:'tenant-1',actorUserId:'admin-1',lineId:'line-1',cashAccountCode:'1010',counterAccountCode:'5100',memo:'Office rent'});
+  assert.equal(result.posted,true);
+  assert.equal(result.amountMinor,'12500');
+  assert.equal(result.cashAccountCode,'1010');
+  const header=calls.find(x=>x.sql.includes('INSERT INTO journal_entries'));
+  assert.ok(header);
+  assert.equal(header.values[4],'line-1');
+  const lines=calls.filter(x=>x.sql.includes('INSERT INTO journal_lines'));
+  assert.equal(lines.length,2);
+  assert.equal(lines[0].values[3],'5100');
+  assert.equal(lines[0].values[4],'12500');
+  assert.equal(lines[1].values[3],'1010');
+  assert.equal(lines[1].values[5],'12500');
+  assert.ok(calls.some(x=>x.values?.includes('bank_statement_line_posted')));
+  assert.ok(calls.some(x=>x.sql.includes('UPDATE bank_statement_import_lines')));
+  assert.ok(calls.some(x=>x.sql.includes('INSERT INTO business_event_outbox')));
+});
+
+test('bank statement posting rejects a line belonging to another tenant or already processed',async()=>{
+  const db={async transaction(work){return work({async query(sql){
+    if(sql.includes('FROM bank_statement_import_lines l JOIN bank_statement_imports'))return {rows:[],rowCount:0};
+    return {rows:[],rowCount:0};
+  }});}};
+  await assert.rejects(postBankStatementLinePostgres(db,{companyId:'tenant-a',actorUserId:'admin-a',lineId:'tenant-b-line',cashAccountCode:'1010',counterAccountCode:'5100'}),/not found in this company/);
 });
