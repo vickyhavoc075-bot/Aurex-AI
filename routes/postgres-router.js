@@ -51,6 +51,13 @@ function requireAdmin(req,res,next) {
   if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   next();
 }
+function requireDepartment(department) {
+  return (req,res,next)=>{
+    if(!req.user)return res.status(401).json({error:'Sign in to continue.'});
+    if(['admin','developer'].includes(req.user.role)||(req.user.departments||[]).includes(department))return next();
+    return res.status(403).json({error:'Your account is not authorized for the '+department+' department.'});
+  };
+}
 function pgError(error) {
   if(error?.code==='23505')return 409;
   if(error?.code==='23503')return 400;
@@ -292,6 +299,100 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(error.message==='USER_NOT_FOUND')return res.status(404).json({error:'Department User account not found.'});
       res.status(500).json({error:'Feature permissions could not be saved.'});
     }
+  });
+
+  const salesAccess=requireDepartment('sales'),workforceAccess=requireDepartment('workforce');
+  const salesStages=new Set(['lead','qualified','proposal','negotiation','won','lost']);
+  const employmentTypes=new Set(['full_time','part_time','contract']);
+  const employeeStatuses=new Set(['active','on_leave','inactive']);
+  const leaveTypes=new Set(['annual','sick','personal','unpaid','other']);
+
+  router.get('/departments/sales/opportunities',salesAccess,userLimiter,async(req,res)=>{
+    try {
+      const rows=await db.query('SELECT id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_at,updated_at FROM sales_opportunities WHERE company_id=$1 ORDER BY updated_at DESC LIMIT 500',[req.user.company_id]);
+      res.json({opportunities:rows.rows.map(row=>({...row,amount_minor:Number(row.amount_minor),probability:Number(row.probability)}))});
+    } catch { res.status(500).json({error:'Sales opportunities could not be loaded.'}); }
+  });
+  router.post('/departments/sales/opportunities',salesAccess,userLimiter,async(req,res)=>{
+    try {
+      const name=String(req.body?.name||'').trim(),customer=String(req.body?.customerName||'').trim(),stage=String(req.body?.stage||'lead'),currency=String(req.body?.currency||'INR').toUpperCase();
+      const amount=Number(req.body?.amountMinor||0),probability=Number(req.body?.probability??10),expected=req.body?.expectedCloseDate?String(req.body.expectedCloseDate):null;
+      if(!name||name.length>180||!customer||customer.length>180)return res.status(400).json({error:'Enter an opportunity name and customer.'});
+      if(!salesStages.has(stage)||!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(probability)||probability<0||probability>100||!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Check the sales stage, amount, currency and probability.'});
+      if(expected&&!/^\d{4}-\d{2}-\d{2}$/.test(expected))return res.status(400).json({error:'Expected close date must use YYYY-MM-DD.'});
+      const id=crypto.randomUUID();
+      await db.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',
+        [id,req.user.company_id,name,customer,stage,amount,currency,probability,expected,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id]);
+      await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_created',id,JSON.stringify({name,customer,stage,amountMinor:amount,currency})]);
+      res.status(201).json({id,created:true});
+    } catch(error) { res.status(error.code==='23505'?409:500).json({error:'Sales opportunity could not be saved.'}); }
+  });
+  router.put('/departments/sales/opportunities/:id',salesAccess,userLimiter,async(req,res)=>{
+    try {
+      const id=String(req.params.id||''),name=String(req.body?.name||'').trim(),customer=String(req.body?.customerName||'').trim(),stage=String(req.body?.stage||'lead'),currency=String(req.body?.currency||'INR').toUpperCase(),amount=Number(req.body?.amountMinor||0),probability=Number(req.body?.probability??10);
+      if(!name||!customer||!salesStages.has(stage)||!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(probability)||probability<0||probability>100||!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Check the opportunity details.'});
+      const result=await db.query('UPDATE sales_opportunities SET name=$1,customer_name=$2,stage=$3,amount_minor=$4,currency=$5,probability=$6,expected_close_date=$7,owner_email=$8,next_action=$9,notes=$10,updated_by=$11,updated_at=now() WHERE id=$12 AND company_id=$13',
+        [name,customer,stage,amount,currency,probability,req.body?.expectedCloseDate||null,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id,id,req.user.company_id]);
+      if(!result.rowCount)return res.status(404).json({error:'Opportunity not found.'});
+      res.json({updated:true});
+    } catch { res.status(500).json({error:'Sales opportunity could not be updated.'}); }
+  });
+  router.delete('/departments/sales/opportunities/:id',salesAccess,userLimiter,async(req,res)=>{
+    const id=String(req.params.id||'');
+    const result=await db.query('DELETE FROM sales_opportunities WHERE id=$1 AND company_id=$2',[id,req.user.company_id]);
+    if(!result.rowCount)return res.status(404).json({error:'Opportunity not found.'});
+    res.json({deleted:true});
+  });
+
+  router.get('/departments/workforce/employees',workforceAccess,userLimiter,async(req,res)=>{
+    try {
+      const rows=await db.query('SELECT id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_at,updated_at FROM hr_employees WHERE company_id=$1 ORDER BY status,full_name LIMIT 1000',[req.user.company_id]);
+      res.json({employees:rows.rows});
+    } catch { res.status(500).json({error:'Employee directory could not be loaded.'}); }
+  });
+  router.post('/departments/workforce/employees',workforceAccess,userLimiter,async(req,res)=>{
+    try {
+      const fullName=String(req.body?.fullName||'').trim(),email=String(req.body?.workEmail||'').trim().toLowerCase(),title=String(req.body?.jobTitle||'').trim(),department=String(req.body?.department||'').trim(),employmentType=String(req.body?.employmentType||'full_time'),status=String(req.body?.status||'active');
+      if(!fullName||fullName.length>160||!validEmail(email)||!title||title.length>160||!department||department.length>120||!employmentTypes.has(employmentType)||!employeeStatuses.has(status))return res.status(400).json({error:'Complete the employee name, work email, job title and department.'});
+      const id=crypto.randomUUID();
+      await db.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',
+        [id,req.user.company_id,fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id]);
+      res.status(201).json({id,created:true});
+    } catch(error) { res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be saved.'}); }
+  });
+  router.put('/departments/workforce/employees/:id',workforceAccess,userLimiter,async(req,res)=>{
+    try {
+      const id=String(req.params.id||''),fullName=String(req.body?.fullName||'').trim(),email=String(req.body?.workEmail||'').trim().toLowerCase(),title=String(req.body?.jobTitle||'').trim(),department=String(req.body?.department||'').trim(),employmentType=String(req.body?.employmentType||'full_time'),status=String(req.body?.status||'active');
+      if(!fullName||!validEmail(email)||!title||!department||!employmentTypes.has(employmentType)||!employeeStatuses.has(status))return res.status(400).json({error:'Check the employee details and status.'});
+      const result=await db.query('UPDATE hr_employees SET full_name=$1,work_email=$2,job_title=$3,department=$4,manager_email=$5,employment_type=$6,status=$7,start_date=$8,updated_by=$9,updated_at=now() WHERE id=$10 AND company_id=$11',
+        [fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id,id,req.user.company_id]);
+      if(!result.rowCount)return res.status(404).json({error:'Employee record not found.'});
+      res.json({updated:true});
+    } catch(error) { res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be updated.'}); }
+  });
+  router.get('/departments/workforce/leave-requests',workforceAccess,userLimiter,async(req,res)=>{
+    try {
+      const rows=await db.query('SELECT l.id,l.employee_id,l.leave_type,l.start_date,l.end_date,l.reason,l.status,l.reviewed_at,e.full_name,e.work_email FROM hr_leave_requests l JOIN hr_employees e ON e.id=l.employee_id AND e.company_id=l.company_id WHERE l.company_id=$1 ORDER BY l.created_at DESC LIMIT 500',[req.user.company_id]);
+      res.json({leaveRequests:rows.rows});
+    } catch { res.status(500).json({error:'Leave requests could not be loaded.'}); }
+  });
+  router.post('/departments/workforce/leave-requests',workforceAccess,userLimiter,async(req,res)=>{
+    try {
+      const employeeId=String(req.body?.employeeId||''),leaveType=String(req.body?.leaveType||'annual'),start=String(req.body?.startDate||''),end=String(req.body?.endDate||'');
+      if(!employeeId||!leaveTypes.has(leaveType)||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start)return res.status(400).json({error:'Select an employee, leave type and valid date range.'});
+      const employee=await db.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2',[employeeId,req.user.company_id]);
+      if(!employee.rowCount)return res.status(404).json({error:'Employee record not found.'});
+      const id=crypto.randomUUID();
+      await db.query('INSERT INTO hr_leave_requests(id,company_id,employee_id,leave_type,start_date,end_date,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,req.user.company_id,employeeId,leaveType,start,end,String(req.body?.reason||'').trim()||null,req.user.id]);
+      res.status(201).json({id,created:true});
+    } catch { res.status(500).json({error:'Leave request could not be saved.'}); }
+  });
+  router.patch('/departments/workforce/leave-requests/:id',workforceAccess,userLimiter,async(req,res)=>{
+    const status=String(req.body?.status||'');
+    if(!['approved','rejected'].includes(status))return res.status(400).json({error:'Choose Approved or Rejected.'});
+    const result=await db.query('UPDATE hr_leave_requests SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 AND company_id=$4 AND status=$5',[status,req.user.id,String(req.params.id||''),req.user.company_id,'pending']);
+    if(!result.rowCount)return res.status(404).json({error:'Pending leave request not found.'});
+    res.json({updated:true,status});
   });
 
   router.get('/platform/companies',userLimiter,async(_req,res)=>{
