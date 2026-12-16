@@ -271,7 +271,6 @@
       mountDepartmentEventInbox(key,view);
       return;
     }
-    mountDepartmentEventInbox(key,view);
     const workflowSteps={
       inventory:['Capture stock movement','Understand demand','Review replenishment','Improve stock health'],
       procurement:['Raise a purchase need','Compare supplier options','Approve commitments','Track cost and delivery'],
@@ -305,6 +304,7 @@
     workflowSteps.forEach((step,index)=>{const item=document.createElement('article');item.className='department-flow-step';const number=document.createElement('small');number.textContent='STEP 0'+(index+1);const title=document.createElement('b');title.textContent=step;const detail=document.createElement('span');detail.textContent=['Bring the right records into one place.','Make patterns and dependencies easier to understand.','Keep decisions reviewable and approval-led.','Feed verified outcomes back into the business.'][index];item.append(number,title,detail);flow.append(item);});
     const grid=view.querySelector('.department-preview-grid');
     profile.features.forEach(item=>{const card=document.createElement('article');card.className='department-preview-card';const number=document.createElement('small');number.textContent=item[0]+' / CAPABILITY';const heading=document.createElement('b');heading.textContent=item[1];const detail=document.createElement('span');detail.textContent=item[2];card.append(number,heading,detail);grid.append(card);});
+    mountDepartmentEventInbox(key,view);
     view.querySelector('.department-preview-back').addEventListener('click',()=>{view.remove();department.classList.add('open');department.querySelector('[data-department="'+key+'"]')?.focus();});
   }
   department.querySelectorAll('[data-department]').forEach(button=>button.addEventListener('click',()=>{
