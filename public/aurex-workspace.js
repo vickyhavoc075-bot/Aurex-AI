@@ -60,7 +60,7 @@
     if(!viewportMeta||departmentViewportActive===active)return;
     departmentViewportActive=active;
     viewportMeta.setAttribute('content',active
-      ?'width=device-width, initial-scale=1, minimum-scale=0.25, maximum-scale=5, user-scalable=yes, viewport-fit=cover'
+      ?'width=1280, initial-scale=0.3, minimum-scale=0.1, maximum-scale=5, user-scalable=yes, viewport-fit=cover'
       :defaultViewportContent);
   }
 
