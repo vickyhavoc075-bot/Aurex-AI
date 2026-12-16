@@ -108,13 +108,16 @@ async function applyUserPermissions(){
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=!p['finance.intelligence'];
   const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true});
  }catch(error){
+  window.__aurexPermissionLoadError=String(error&&error.message||error);
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{button.hidden=!['overview','invoices','documents'].includes(button.dataset.financeTab);});
+  const report=document.getElementById('reports-open');if(report)report.hidden=true;
+  const clients=document.getElementById('clients-open');if(clients)clients.hidden=false;
  }
 }
 window.aurexApplyUserPermissions=()=>{if(!userPermissionLoad)userPermissionLoad=applyUserPermissions().finally(()=>{userPermissionLoad=null;});return userPermissionLoad;};
 function apply(){
  styles();const isUser=role()==='user';
- if(isUser){window.aurexApplyUserPermissions();}
+ if(isUser){const report=document.getElementById('reports-open');if(report)report.hidden=true;window.aurexApplyUserPermissions();}
  else{
   document.querySelectorAll('#finance-workspace-container [data-finance-tab],#finance-workspace-container .chart-card').forEach(x=>{x.hidden=false;x.removeAttribute('aria-hidden')});
   const report=document.getElementById('reports-open');if(report)report.hidden=false;
