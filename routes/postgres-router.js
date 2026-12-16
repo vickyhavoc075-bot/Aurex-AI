@@ -14,6 +14,7 @@ import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
+const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.activity','finance.reports','finance.clients','finance.settings']);
 
 function parseJsonArray(value) {
   if(Array.isArray(value))return value;
@@ -249,6 +250,49 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     clearSessionCookie(res);res.json({loggedOut:true});
   });
 
+
+  router.get('/permissions/me',async(req,res)=>{
+    try {
+      const rows=await db.query('SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[req.user.id,req.user.company_id]);
+      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,req.user.role==='developer'||req.user.role==='admin'||(req.user.departments||[]).includes('finance')]));
+      for(const row of rows.rows)permissions[row.feature_key]=Number(row.allowed)===1;
+      res.json({permissions});
+    } catch { res.status(500).json({error:'Feature permissions could not be loaded.'}); }
+  });
+
+  router.get('/account/users/:id/feature-permissions',requireAdmin,userLimiter,async(req,res)=>{
+    try {
+      const id=String(req.params.id||'');
+      const target=await db.query("SELECT id,role,departments_json FROM app_users WHERE id=$1 AND company_id=$2",[id,req.user.company_id]);
+      if(!target.rowCount||target.rows[0].role!=='user')return res.status(404).json({error:'Department User account not found.'});
+      const rows=await db.query('SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[id,req.user.company_id]);
+      const inherited=(parseJsonArray(target.rows[0].departments_json)||[]).includes('finance');
+      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,inherited]));
+      for(const row of rows.rows)permissions[row.feature_key]=Number(row.allowed)===1;
+      res.json({permissions});
+    } catch { res.status(500).json({error:'Feature permissions could not be loaded.'}); }
+  });
+
+  router.put('/account/users/:id/feature-permissions',requireAdmin,userLimiter,async(req,res)=>{
+    try {
+      const id=String(req.params.id||''),raw=req.body?.permissions;
+      if(!raw||typeof raw!=='object'||Array.isArray(raw))return res.status(400).json({error:'Provide feature permission values.'});
+      const entries=Object.entries(raw);
+      if(!entries.length||entries.some(([key,value])=>!FEATURE_KEYS.has(key)||typeof value!=='boolean'))return res.status(400).json({error:'One or more feature permission values are invalid.'});
+      await db.transaction(async client=>{
+        const target=await client.query("SELECT id FROM app_users WHERE id=$1 AND company_id=$2 AND role='user' FOR UPDATE",[id,req.user.company_id]);
+        if(!target.rowCount)throw new Error('USER_NOT_FOUND');
+        await client.query('DELETE FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[id,req.user.company_id]);
+        for(const [key,allowed] of entries)await client.query('INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',[id,req.user.company_id,key,allowed?1:0,req.user.id]);
+        await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'employee_feature_permissions_changed',id,JSON.stringify({permissions:raw,sessionsRevoked:true})]);
+      });
+      res.json({updated:true,permissions:raw,sessionsRevoked:true});
+    } catch(error) {
+      if(error.message==='USER_NOT_FOUND')return res.status(404).json({error:'Department User account not found.'});
+      res.status(500).json({error:'Feature permissions could not be saved.'});
+    }
+  });
 
   router.get('/platform/companies',userLimiter,async(_req,res)=>{
     const rows=(await db.query(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
