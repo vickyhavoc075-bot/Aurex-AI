@@ -112,12 +112,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query("SELECT pg_advisory_xact_lock(724190339)");
         const already=await client.query("SELECT 1 FROM app_users WHERE role='developer' LIMIT 1");
         if(already.rowCount)throw new Error('DEVELOPER_EXISTS');
-        await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
-        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,'aurex-platform','developer','[]'::jsonb)",
-          [crypto.randomUUID(),email,hash,salt]);
+        const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
+        if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'developer','[]'::jsonb)",
+          [crypto.randomUUID(),email,hash,salt,owner.rows[0].company_id]);
       });
       res.status(201).json({created:true});
-    } catch(error) { if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A platform developer account already exists.'});res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
+    } catch(error) { if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A platform developer account already exists.'});if(error.message==='ADMIN_COMPANY_MISSING')return res.status(409).json({error:'The existing Admin workspace could not be found.'});res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
   });
 
   router.post('/auth/bootstrap-admin',sessionLimiter,async(req,res)=>{
