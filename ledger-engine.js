@@ -21,6 +21,13 @@ export function toMinorUnits(value, currency = 'INR') {
   return minor;
 }
 
+export function toSignedMinorUnits(value,currency='INR') {
+  const amount=Number(value);
+  if(!Number.isFinite(amount)||Math.abs(amount)>1e12)throw new Error('Balance and currency must be valid finite monetary values.');
+  if(amount===0)return 0;
+  return Math.sign(amount)*toMinorUnits(Math.abs(amount),currency);
+}
+
 export function validateJournalEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('A journal entry is required.');
   const currency = String(entry.currency || 'INR').toUpperCase();
