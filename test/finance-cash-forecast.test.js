@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateLedgerCashForecast} from '../finance-cash-forecast.js';
+import {calculateLedgerCashForecast,summarizeSalesPipeline} from '../finance-cash-forecast.js';
 
 test('cash forecast rolls posted cash forward using receivables and payables',()=>{
  const result=calculateLedgerCashForecast({asOf:'2026-12-16',days:30,openingCashMinor:100000,cashBufferMinor:50000,
@@ -42,4 +42,15 @@ test('payroll statutory dues are included as future operating cash outflows',()=
  assert.equal(result.expectedOutflowsMinor,22000);
  assert.equal(result.projectedClosingCashMinor,78000);
  assert.equal(result.events[0].kind,'payroll_statutory_payment');
+});
+
+test('Sales pipeline is probability-weighted but never counted as posted cash',()=>{
+ const pipeline=summarizeSalesPipeline({open_opportunity_count:'3',gross_minor:'1000000',weighted_minor:'425000',within_horizon_weighted_minor:'300000',missing_close_date_count:'1',other_currency_count:'1'},'INR');
+ assert.equal(pipeline.opportunityCount,3);
+ assert.equal(pipeline.grossAmountMinor,1000000);
+ assert.equal(pipeline.weightedAmountMinor,425000);
+ assert.equal(pipeline.weightedCloseWithinHorizonMinor,300000);
+ assert.equal(pipeline.missingCloseDateCount,1);
+ assert.equal(pipeline.excludedOtherCurrencyCount,1);
+ assert.equal(pipeline.includedInCashForecast,false);
 });
