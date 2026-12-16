@@ -785,3 +785,12 @@ test('User Access Management provisions Users and protects Developer bootstrap',
   assert.match(router,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
   assert.match(router,/only be provisioned by an existing Developer/);
 });
+
+
+test('basic Finance Users cannot see cash KPIs, ledger summary or AI insight panels by default',async()=>{
+  const access=await readFile(new URL('../public/aurex-access-control.js',import.meta.url),'utf8');
+  assert.match(access,/cashKpis.hidden=!p\['finance.intelligence'\]/);
+  assert.match(access,/ledgerSummary.hidden=!p\['finance.intelligence'\]/);
+  assert.match(access,/aiInsights.closest\('\.card'\).hidden=!p\['finance.intelligence'\]/);
+  assert.match(access,/card.hidden=!p\['finance.charts'\]/);
+});
