@@ -8,7 +8,8 @@ CREATE TABLE business_event_outbox (
   payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(company_id,source_department,event_type,source_id),
-  UNIQUE(id,company_id)
+  UNIQUE(id,company_id),
+  FOREIGN KEY(journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
 CREATE INDEX business_event_outbox_company_created ON business_event_outbox(company_id,created_at DESC);
 
