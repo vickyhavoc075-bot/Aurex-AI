@@ -4,6 +4,7 @@ import { cleanSnapshot, calculateSnapshot } from '../finance-engine.js';
 import crypto from 'node:crypto';
 import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
 import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
+import { buildLedgerCashForecast } from '../finance-cash-forecast.js';
 import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
 import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 import { postTransactionPostgres } from '../ledger-postgres.js';
@@ -584,6 +585,15 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       });
       res.json({source:'server-posted-ledger',report});
     } catch(error) { res.status(400).json({error:error.message||'Finance reports could not be generated.'}); }
+  });
+
+  router.get('/finance/cash-forecast',async(req,res)=>{
+    try {
+      const daysRaw=Number(req.query.days||60),days=Number.isInteger(daysRaw)?Math.max(7,Math.min(180,daysRaw)):60;
+      const asOf=String(req.query.asOf||new Date().toISOString().slice(0,10));
+      const forecast=await buildLedgerCashForecast(db,req.user.company_id,{days,asOf});
+      res.json(forecast);
+    } catch(error) { res.status(400).json({error:error.message||'Ledger cash forecast could not be generated.'}); }
   });
 
   router.get('/finance/dashboard-summary',async(req,res)=>{

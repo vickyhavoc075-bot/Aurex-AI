@@ -25,6 +25,19 @@
       @keyframes aurex-health-pulse{0%,100%{box-shadow:inset 0 0 0 7px color-mix(in srgb,var(--health-color) 5%,transparent),inset 0 0 0 14px color-mix(in srgb,var(--health-color) 8%,transparent),0 0 14px color-mix(in srgb,var(--health-color) 8%,transparent)}50%{box-shadow:inset 0 0 0 7px color-mix(in srgb,var(--health-color) 8%,transparent),inset 0 0 0 14px color-mix(in srgb,var(--health-color) 11%,transparent),0 0 22px color-mix(in srgb,var(--health-color) 14%,transparent)}}
       @media(max-width:560px){#autonomy-monitor-card{grid-template-columns:64px minmax(0,1fr);gap:10px;padding:11px 12px}#autonomy-monitor-card:before{width:52px;height:52px}#autonomy-monitor-card:after{left:12px;width:52px;font-size:6px}}
       @media(prefers-reduced-motion:reduce){#autonomy-monitor-card:before{animation:none}}
+      .finance-ledger-forecast{margin:0 0 14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+      .finance-ledger-forecast-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+      .finance-ledger-forecast-head h3{margin:0;color:var(--ink);font:600 15px/1.3 Georgia,serif}
+      .finance-ledger-forecast-head p{margin:3px 0 0;color:var(--mute);font-size:10px;line-height:1.4}
+      .finance-ledger-forecast-head button{flex:0 0 auto;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--accent);font:600 11px inherit;font-family:inherit;cursor:pointer}
+      .finance-ledger-forecast-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+      .finance-ledger-forecast-metric{min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+      .finance-ledger-forecast-metric span{display:block;color:var(--mute);font-size:10px;line-height:1.3}
+      .finance-ledger-forecast-metric b{display:block;margin-top:5px;color:var(--ink);font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+      .finance-ledger-forecast-status{margin:10px 0 0;color:var(--mute);font-size:11px;line-height:1.45}
+      .finance-ledger-forecast-status[data-state="attention"]{color:#b7791f}
+      .finance-ledger-forecast-status[data-state="healthy"]{color:#26835d}
+      @media(max-width:560px){.finance-ledger-forecast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-ledger-forecast-metric b{font-size:14px}}
       #finance-workspace-container{display:block;border:0;padding:0;margin:0;background:transparent;min-width:0}\n      #finance-workspace-tabs{position:relative;top:auto;z-index:auto;display:flex;gap:7px;overflow-x:auto;overflow-y:visible;overscroll-behavior-x:contain;padding:10px 2px;margin:0 0 16px;background:color-mix(in srgb,var(--bg) 92%,transparent);border-bottom:1px solid var(--line);scrollbar-width:thin}
       #finance-workspace-tabs button{flex:0 0 auto;border:1px solid transparent;border-radius:9px;padding:9px 13px;background:transparent;color:var(--mute);font:600 13px/1.2 inherit;font-family:inherit;cursor:pointer;white-space:nowrap;transition:background .2s ease,color .2s ease,border-color .2s ease}
       #finance-workspace-tabs button:hover{background:color-mix(in srgb,var(--accent) 7%,var(--surface));color:var(--ink)}
@@ -215,6 +228,33 @@
       compactInput.value='';
     });
     overview.append(chartCard);
+    const ledgerForecast=document.createElement('section');ledgerForecast.className='finance-ledger-forecast';
+    const ledgerForecastHead=document.createElement('div');ledgerForecastHead.className='finance-ledger-forecast-head';
+    const ledgerForecastCopy=document.createElement('div'),ledgerForecastTitle=document.createElement('h3'),ledgerForecastNote=document.createElement('p');
+    ledgerForecastTitle.textContent='Ledger-based cash outlook';
+    ledgerForecastNote.textContent='Deterministic projection from posted invoices, settlements, tax liabilities and saved recurring assumptions.';
+    ledgerForecastCopy.append(ledgerForecastTitle,ledgerForecastNote);
+    const ledgerForecastRefresh=document.createElement('button');ledgerForecastRefresh.type='button';ledgerForecastRefresh.textContent='Refresh';
+    ledgerForecastHead.append(ledgerForecastCopy,ledgerForecastRefresh);
+    const ledgerForecastGrid=document.createElement('div');ledgerForecastGrid.className='finance-ledger-forecast-grid';
+    const ledgerForecastStatus=document.createElement('p');ledgerForecastStatus.className='finance-ledger-forecast-status';ledgerForecastStatus.setAttribute('role','status');ledgerForecastStatus.setAttribute('aria-live','polite');ledgerForecastStatus.textContent='Loading ledger-based cash outlook…';
+    ledgerForecast.append(ledgerForecastHead,ledgerForecastGrid,ledgerForecastStatus);overview.append(ledgerForecast);
+    const moneyMinor=(value,currency)=>{try{const digits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;return new Intl.NumberFormat('en-IN',{style:'currency',currency,maximumFractionDigits:0}).format(Number(value||0)/(10**digits))}catch(error){return String(value||0)}};
+    async function refreshLedgerCashForecast(){
+      ledgerForecastRefresh.disabled=true;ledgerForecastStatus.textContent='Calculating from posted ledger records…';ledgerForecastGrid.replaceChildren();
+      try{
+        const response=await fetch('/api/finance/cash-forecast?days=60',{headers:{Accept:'application/json'}});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||'Cash outlook is unavailable.');
+        const values=[['Cash today',data.openingCashMinor],['Lowest projected cash',data.lowestCashMinor],['Expected inflows',data.expectedInflowsMinor],['Expected outflows',data.expectedOutflowsMinor]];
+        values.forEach(([label,value])=>{const metric=document.createElement('div');metric.className='finance-ledger-forecast-metric';const caption=document.createElement('span');caption.textContent=label;const amount=document.createElement('b');amount.textContent=moneyMinor(value,data.currency||'INR');metric.append(caption,amount);ledgerForecastGrid.append(metric)});
+        ledgerForecastStatus.dataset.state=data.bufferStatus==='needs_attention'?'attention':data.bufferStatus==='healthy'?'healthy':'';
+        const dateText=data.lowestDate?' · Lowest point '+data.lowestDate:'';
+        ledgerForecastStatus.textContent=(data.bufferStatus==='needs_attention'?'Needs attention: projected cash falls below the configured minimum buffer.':data.bufferStatus==='healthy'?'Healthy: projected cash remains above the configured minimum buffer.':'Limited data: add and reconcile opening cash balances to establish a reliable forecast.')+dateText+' · '+data.days+' days · '+data.openItemCount+' open ledger items · '+data.recurringFlowCount+' recurring assumptions.';
+      }catch(error){ledgerForecastStatus.dataset.state='';ledgerForecastStatus.textContent='Ledger-based cash outlook unavailable: '+error.message}
+      finally{ledgerForecastRefresh.disabled=false}
+    }
+    ledgerForecastRefresh.addEventListener('click',refreshLedgerCashForecast);
+    refreshLedgerCashForecast();
     if(monitor)overview.append(monitor);
     overview.append(quick);
     const recent=document.createElement('section');recent.className='finance-recent';

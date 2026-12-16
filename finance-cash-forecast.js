@@ -1,0 +1,109 @@
+import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
+
+function validDate(value,label='Date'){
+  const date=String(value||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error(label+' must be a valid YYYY-MM-DD date.');
+  const parsed=new Date(date+'T00:00:00Z');
+  if(Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)throw new Error(label+' must be a valid YYYY-MM-DD date.');
+  return date;
+}
+function shiftDate(value,days){
+  const date=new Date(value+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10);
+}
+function intervalDays(value){
+  const n=Number(value);return [7,14,30,90,365].includes(n)?n:30;
+}
+export function calculateLedgerCashForecast({asOf,days=60,openingCashMinor=0,cashBufferMinor=0,collectionSpeedDays=0,receivables=[],payables=[],taxes=[],recurringFlows=[],hasCashLedgerActivity=true}){
+  const start=validDate(asOf,'Forecast date'),horizon=Math.max(7,Math.min(180,Math.trunc(Number(days)||60)));
+  const end=shiftDate(start,horizon),events=new Map(),eventRows=[];
+  const add=(date,direction,amountMinor,kind,label,source)=>{
+    const day=validDate(date,'Forecast event date');if(day<start||day>end)return;
+    const amount=Math.max(0,Math.trunc(Number(amountMinor)||0));if(!amount)return;
+    const row=events.get(day)||{date:day,inflowsMinor:0,outflowsMinor:0,events:[]};
+    if(direction==='inflow')row.inflowsMinor+=amount;else row.outflowsMinor+=amount;
+    row.events.push({kind,label:String(label||kind).slice(0,160),amountMinor:amount,source});
+    events.set(day,row);eventRows.push({date:day,direction,kind,label:String(label||kind).slice(0,160),amountMinor:amount,source});
+  };
+  for(const item of receivables){
+    const expected=validDate(item.expectedDate||item.dueDate||start,'Receivable expected date');
+    const shifted=shiftDate(expected,-Math.max(0,Math.min(60,Math.trunc(Number(collectionSpeedDays)||0))));
+    add(shifted<start?start:shifted,'inflow',item.balanceMinor,'customer_receipt',item.party||'Customer receivable',item.reference||null);
+  }
+  for(const item of payables)add((item.expectedDate||item.dueDate||start)<start?start:(item.expectedDate||item.dueDate||start),'outflow',item.balanceMinor,'supplier_payment',item.party||'Supplier payable',item.reference||null);
+  for(const item of taxes)add((item.expectedDate||item.dueDate||start)<start?start:(item.expectedDate||item.dueDate||start),'outflow',item.balanceMinor,'tax_payment',item.party||'Tax liability',item.reference||null);
+  let recurringCount=0;
+  for(const flow of recurringFlows.slice(0,100)){
+    const amount=Math.max(0,Math.trunc(Number(flow.amountMinor)||0));if(!amount)continue;
+    const interval=intervalDays(flow.intervalDays);let date=validDate(flow.startDate||start,'Recurring flow start date');
+    while(date<start)date=shiftDate(date,interval);
+    for(let count=0;count<Math.ceil(horizon/interval)+2&&date<=end;count++,date=shiftDate(date,interval)){
+      add(date,flow.direction==='inflow'?'inflow':'outflow',amount,'recurring_assumption',flow.label||'Recurring cash flow',flow.id||null);
+    }
+    recurringCount++;
+  }
+  const opening=Math.trunc(Number(openingCashMinor)||0),buffer=Math.max(0,Math.trunc(Number(cashBufferMinor)||0));
+  let cash=opening,lowest=opening,lowestDate=start,totalIn=0,totalOut=0;
+  const points=[];
+  for(let offset=0;offset<=horizon;offset++){
+    const date=shiftDate(start,offset),day=events.get(date)||{inflowsMinor:0,outflowsMinor:0,events:[]};
+    cash+=day.inflowsMinor-day.outflowsMinor;totalIn+=day.inflowsMinor;totalOut+=day.outflowsMinor;
+    if(cash<lowest){lowest=cash;lowestDate=date}
+    points.push({date,cashMinor:cash,inflowsMinor:day.inflowsMinor,outflowsMinor:day.outflowsMinor});
+  }
+  const openItemCount=receivables.length+payables.length+taxes.length;
+  const bufferStatus=!hasCashLedgerActivity?'insufficient_data':lowest<buffer?'needs_attention':'healthy';
+  return {asOf:start,days:horizon,currency:null,openingCashMinor:opening,projectedClosingCashMinor:cash,
+    lowestCashMinor:lowest,lowestDate, cashBufferMinor:buffer,bufferStatus,
+    expectedInflowsMinor:totalIn,expectedOutflowsMinor:totalOut,netExpectedMovementMinor:totalIn-totalOut,
+    openItemCount,recurringFlowCount:recurringCount,hasCashLedgerActivity:Boolean(hasCashLedgerActivity),
+    basis:'Posted ledger receivables, payables and tax liabilities plus explicitly saved recurring assumptions. This is a forecast, not a bank balance or guarantee.',
+    limitations:['No live bank feed is assumed.','Payroll and operational costs are included only when recorded as ledger items or recurring assumptions.','Expected invoice settlement dates are estimates, not confirmed receipts.'],
+    events:eventRows.sort((a,b)=>a.date.localeCompare(b.date)),points};
+}
+export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Date().toISOString().slice(0,10)}={}){
+  const date=validDate(asOf,'Forecast date');
+  const report=await buildLedgerFinancialReport(db,companyId,{asOf:date});
+  const [preferences,items,cashActivity]=await Promise.all([
+    db.query('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=$1',[companyId]),
+    db.query(`SELECT r.source_type,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,
+      SUM(CASE WHEN r.source_type='customer_invoice' THEN l.debit_minor ELSE l.credit_minor END) AS gross_minor,
+      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s JOIN journal_entries se ON se.id=s.settlement_journal_entry_id AND se.company_id=s.company_id
+        WHERE s.company_id=r.company_id AND s.source_journal_entry_id=e.id AND se.entry_date<=$2),0) AS settled_minor,
+      CASE WHEN r.source_type='customer_invoice' THEN
+        COALESCE((SELECT SUM(a.amount_minor) FROM ledger_customer_advance_applications a JOIN journal_entries ae ON ae.id=a.application_journal_entry_id AND ae.company_id=a.company_id
+          WHERE a.company_id=r.company_id AND a.invoice_journal_entry_id=e.id AND ae.entry_date<=$2),0)
+      WHEN r.source_type='supplier_bill' THEN
+        COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a JOIN journal_entries ae ON ae.id=a.application_journal_entry_id AND ae.company_id=a.company_id
+          WHERE a.company_id=r.company_id AND a.bill_journal_entry_id=e.id AND ae.entry_date<=$2),0)
+      ELSE 0 END AS advance_minor,
+      CASE WHEN r.source_type IN ('customer_invoice','supplier_bill') THEN
+        COALESCE((SELECT SUM(m.amount_minor) FROM ledger_movements m JOIN journal_entries me ON me.id=m.journal_entry_id AND me.company_id=m.company_id
+          WHERE m.company_id=r.company_id AND m.external_reference=r.external_reference AND m.party_key=r.party_key
+            AND m.source_type=CASE WHEN r.source_type='customer_invoice' THEN 'customer_refund' ELSE 'supplier_refund' END AND me.entry_date<=$2),0)
+      ELSE 0 END AS refunded_minor
+      FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+      JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
+        AND l.account_code=CASE WHEN r.source_type='customer_invoice' THEN '1100' WHEN r.source_type='supplier_bill' THEN '2000' ELSE '2100' END
+      WHERE r.company_id=$1 AND r.source_type IN ('customer_invoice','supplier_bill','tax_liability') AND e.entry_date<=$2
+      GROUP BY r.company_id,r.source_type,r.party_key,r.external_reference,r.due_date,r.expected_date,e.id,e.entry_date
+      ORDER BY COALESCE(r.expected_date,r.due_date,e.entry_date),e.entry_date`,[companyId,date]),
+    db.query(`SELECT COUNT(*)::int AS count FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id
+      WHERE l.company_id=$1 AND l.account_code IN ('1000','1010','1020') AND e.entry_date<=$2`,[companyId,date])
+  ]);
+  const preferencesRow=preferences.rows[0]||{},flows=Array.isArray(preferencesRow.recurring_flows_json)?preferencesRow.recurring_flows_json:[];
+  const receivables=[],payables=[],taxes=[];
+  for(const row of items.rows){
+    const gross=Number(row.gross_minor||0),paid=Number(row.settled_minor||0)+Number(row.advance_minor||0)+Number(row.refunded_minor||0);
+    const balance=Math.max(0,gross-paid);if(balance<=0)continue;
+    const expectedDate=row.expected_date?String(row.expected_date).slice(0,10):row.due_date?String(row.due_date).slice(0,10):String(row.entry_date).slice(0,10);
+    const item={party:row.party_key,reference:row.external_reference,balanceMinor:balance,expectedDate,dueDate:row.due_date?String(row.due_date).slice(0,10):null};
+    if(row.source_type==='customer_invoice')receivables.push(item);
+    else if(row.source_type==='supplier_bill')payables.push(item);
+    else taxes.push(item);
+  }
+  const result=calculateLedgerCashForecast({asOf:date,days,openingCashMinor:report.cashPosition.cashMinor,
+    cashBufferMinor:preferencesRow.cash_buffer_minor,collectionSpeedDays:preferencesRow.collection_speed_days,
+    receivables,payables,taxes,recurringFlows:flows,hasCashLedgerActivity:Number(cashActivity.rows[0]?.count||0)>0});
+  return {...result,currency:report.currency,companyId,receivablesCount:receivables.length,payablesCount:payables.length,taxLiabilityCount:taxes.length,
+    source:'server-posted-ledger'};
+}
