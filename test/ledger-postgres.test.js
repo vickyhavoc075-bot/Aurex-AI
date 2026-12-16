@@ -73,7 +73,7 @@ test('PostgreSQL ledger posting refuses a rejected source document before creati
   const calls=[];
   const db={
     async query(sql){if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};if(sql.includes('FROM ledger_references'))return {rows:[]};if(sql.includes('FROM journal_entries'))return {rows:[]};return {rows:[]};},
-    async transaction(work){return work({async query(sql){calls.push(sql);if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-rejected',review_status:'rejected',posted_journal_id:null}],rowCount:1};return {rows:[],rowCount:1};}});}
+    async transaction(work){return work({async query(sql){calls.push(sql);if(sql.includes('FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE'))return {rows:[{id:'doc-rejected',review_status:'rejected',posted_journal_id:null}],rowCount:1};return {rows:[],rowCount:1};}});}
   };
   await assert.rejects(postTransactionPostgres(db,{companyId:'company-1',actorUserId:'user-1',documentId:'doc-rejected',transaction:{
     id:'invoice-rejected',type:'sales',status:'pending',date:'2026-12-10',dueDate:'2026-12-20',expectedDate:'2026-12-20',
