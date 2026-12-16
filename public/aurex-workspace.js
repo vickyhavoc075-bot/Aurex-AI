@@ -189,6 +189,9 @@
     const profile=departmentProfiles[key];if(!profile)return;
     document.querySelector('.department-workspace-preview')?.remove();
     const view=document.createElement('section');view.className='department-workspace-preview';view.setAttribute('role','dialog');view.setAttribute('aria-modal','true');view.setAttribute('aria-labelledby','department-preview-title');
+    // Mount immediately: the live Sales and Workforce branches return early.
+    // Without this, the selector closes and the Finance page underneath remains visible.
+    document.body.append(view);
     const back='<div class="department-preview-top"><div class="department-preview-brand">BUSINEST<small>THE INTELLIGENCE THAT RUNS BUSINESS</small></div><button class="department-preview-back" type="button">← ALL DEPARTMENTS</button></div>';
     const content=viewContent=>{view.innerHTML=back+viewContent;view.querySelector('.department-preview-back').addEventListener('click',()=>{view.remove();department.classList.add('open');department.querySelector('[data-department="'+key+'"]')?.focus();});};
     if(key==='sales'){
@@ -253,7 +256,6 @@
     const grid=view.querySelector('.department-preview-grid');
     profile.features.forEach(item=>{const card=document.createElement('article');card.className='department-preview-card';const number=document.createElement('small');number.textContent=item[0]+' / CAPABILITY';const heading=document.createElement('b');heading.textContent=item[1];const detail=document.createElement('span');detail.textContent=item[2];card.append(number,heading,detail);grid.append(card);});
     view.querySelector('.department-preview-back').addEventListener('click',()=>{view.remove();department.classList.add('open');department.querySelector('[data-department="'+key+'"]')?.focus();});
-    document.body.append(view);
   }
   department.querySelectorAll('[data-department]').forEach(button=>button.addEventListener('click',()=>{
     const key=button.dataset.department;department.classList.remove('open');
