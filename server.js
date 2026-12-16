@@ -331,7 +331,7 @@ app.use((req,res,next) => {
   next();
 });
 
-app.use('/api', rateLimit({windowMs:60_000,limit:120,standardHeaders:true,legacyHeaders:false}));
+app.use('/api', rateLimit({windowMs:60_000,limit:120,standardHeaders:true,legacyHeaders:false,skip:req=>['GET','HEAD','OPTIONS'].includes(req.method)}));
 app.use(express.json({limit:'22mb',strict:true}));
 const SESSION_TTL_MS=12*60*60*1000;
 const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false});
