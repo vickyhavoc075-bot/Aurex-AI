@@ -14,7 +14,7 @@ function sha256(value) {
 }
 
 async function main() {
-  const database = createPostgresDatabase();
+  const database = createPostgresDatabase({connectionString:process.env.DATABASE_URL_UNPOOLED||process.env.DATABASE_URL,applicationName:'businest-migrations'});
   const client = await database.pool.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1::bigint)', [LOCK_KEY]);
