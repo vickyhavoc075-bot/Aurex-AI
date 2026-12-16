@@ -1676,7 +1676,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       var key=tile.dataset.department==='customer'?'customer_success':tile.dataset.department;
       var allowed=role==='developer'||(Array.isArray(value.departments)&&value.departments.includes(key)&&(key!=='finance'||financeAllowed));tile.hidden=!allowed;tile.disabled=!allowed;
     });
-    document.querySelectorAll('.sidebar-nav [data-view="intelligence"],.sidebar-nav [data-view="activity"],.sidebar-nav [data-view="reports"],.sidebar-nav [data-view="today"]').forEach(function(item){item.hidden=!financeAllowed;});
+    [['intelligence','finance.intelligence'],['activity','finance.activity'],['reports','finance.reports'],['today','finance.overview']].forEach(function(item){var nav=document.querySelector('.sidebar-nav [data-view="'+item[0]+'"]');if(nav)nav.hidden=!canFeature(item[1]);});
     var reportsOpen=document.getElementById('reports-open');if(reportsOpen)reportsOpen.hidden=!canFeature('finance.reports');
     [['overview','finance.overview'],['invoices','finance.invoices'],['documents','finance.documents'],['banking','finance.banking'],['working-capital','finance.working_capital'],['intelligence','finance.intelligence'],['activity','finance.activity']].forEach(function(item){var tab=document.getElementById('finance-tab-'+item[0]);if(tab)tab.hidden=!canFeature(item[1])});
     document.querySelectorAll('.sidebar-nav [data-view="intelligence"]').forEach(function(item){item.hidden=!canFeature('finance.intelligence')});
