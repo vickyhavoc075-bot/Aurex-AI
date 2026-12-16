@@ -35,3 +35,11 @@ test('cash below the configured buffer raises attention',()=>{
  assert.equal(result.bufferStatus,'needs_attention');
  assert.equal(result.lowestCashMinor,-100);
 });
+
+test('payroll statutory dues are included as future operating cash outflows',()=>{
+ const result=calculateLedgerCashForecast({asOf:'2026-12-16',days:30,openingCashMinor:100000,
+  payrollDues:[{party:'Payroll',reference:'PAY-2026-12',balanceMinor:22000,expectedDate:'2027-01-15'}],hasCashLedgerActivity:true});
+ assert.equal(result.expectedOutflowsMinor,22000);
+ assert.equal(result.projectedClosingCashMinor,78000);
+ assert.equal(result.events[0].kind,'payroll_statutory_payment');
+});
