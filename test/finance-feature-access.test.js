@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {financeFeatureForRequest} from '../finance-feature-access.js';
+import { readFile } from 'node:fs/promises';
 
 test('bank statement review and fixed-asset routes require Banking access',()=>{
   for(const path of [
@@ -34,4 +35,13 @@ test('finance features map to their intended access keys',()=>{
 test('unmapped routes do not inherit a Finance feature permission',()=>{
   assert.equal(financeFeatureForRequest('/health'),null);
   assert.equal(financeFeatureForRequest('/auth/session'),null);
+});
+
+test('every Finance API route is covered by a server-side feature permission mapping',async()=>{
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  const paths=[...router.matchAll(/router\\.(?:get|post|put|patch|delete)\\s*\\(\\s*['"](\\/[^'"]+)/g)].map(x=>x[1]);
+  const financePaths=paths.filter(path=>/^\\/(?:ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(?:\\/|$)/.test(path));
+  assert.ok(financePaths.length>=35,'Finance route inventory should be comprehensive');
+  const missing=financePaths.filter(path=>financeFeatureForRequest(path)===null);
+  assert.deepEqual(missing,[]);
 });
