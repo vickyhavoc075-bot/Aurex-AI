@@ -333,7 +333,7 @@ test('Admin account creation provisions a Finance User with safe default feature
     async transaction(work){return work({async query(sql,values=[]){
       calls.push({sql,values});
       if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
-      return {rows:[],rowCount:1};
+      return {rows:[],rowCount:0};
     }});}
   };
   const app=express();app.use(express.json());
