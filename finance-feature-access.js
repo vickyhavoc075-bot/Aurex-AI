@@ -7,7 +7,7 @@ const BANKING_TYPES=new Set([
 ]);
 const BANKING_PATHS=[
   '/bank-statement-imports','/bank-statement-lines','/ledger/reconcile-bank',
-  '/ledger/reconciliations','/ledger/opening-balances','/ledger/apply-supplier-advance',
+  '/ledger/reconciliations','/ledger/accounts','/ledger/opening-balances','/ledger/apply-supplier-advance',
   '/ledger/apply-customer-advance','/ledger/fixed-assets'
 ];
 export function financeFeatureForRequest(pathname,body={}) {
