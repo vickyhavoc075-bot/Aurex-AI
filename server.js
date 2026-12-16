@@ -382,7 +382,7 @@ function requireEmployeeSession(req,res,next){
    else if(req.path==='/ledger/post-transaction')featureKey='finance.invoices';
    else if(req.path.startsWith('/settings/'))featureKey='finance.settings';
    else if(req.path.startsWith('/ledger')||req.path.startsWith('/finance')||req.path.startsWith('/fx'))featureKey='finance.overview';
-   if(featureKey){
+   if(featureKey&&isPostgresMode){
     const permission=await db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(req.user.id,req.user.company_id,featureKey);
     if(permission&&Number(permission.allowed)===0)return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
    }
