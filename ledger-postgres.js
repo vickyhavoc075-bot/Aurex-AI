@@ -152,10 +152,14 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
     let linkedDocument=null;
     if(documentId) {
-      linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
+      linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
       if(!linkedDocument)reject('The source document was not found in this company workspace.',404);
       if(linkedDocument.review_status!=='approved')reject('A source document must be explicitly approved before its transaction can be posted.',403);
       if(linkedDocument.posted_journal_id)reject('This source document has already been posted to the ledger.',409);
+      const expectedDocumentType=sourceTypeInput==='sales'?'sales_invoice':sourceTypeInput==='purchase'?'supplier_bill':null;
+      let extractedDocument=null;
+      try{extractedDocument=typeof linkedDocument.extraction_json==='string'?JSON.parse(linkedDocument.extraction_json):linkedDocument.extraction_json;}catch{}
+      if(!expectedDocumentType||extractedDocument?.document_type!==expectedDocumentType)reject('The approved source document type does not match this sales invoice or supplier bill. No journal was posted.',409);
     }
     if(journal.sourceType==='payroll_statutory_payment') {
       validatePayrollRemittance(journal,await payrollOutstanding(client,companyId,party,reference));
