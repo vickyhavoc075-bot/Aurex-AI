@@ -104,6 +104,7 @@ async function applyUserPermissions(){
   document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=!p['finance.overview'];card.toggleAttribute('data-user-chart-access',!!p['finance.overview']);});
   const report=document.getElementById('reports-open');if(!p['finance.reports']){if(report)report.hidden=true;}else if(report)report.hidden=false;
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=!p['finance.clients'];
+  const cashKpis=document.getElementById('kpis');if(cashKpis)cashKpis.hidden=!p['finance.intelligence'];
   const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=!p['finance.intelligence'];
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=!p['finance.intelligence'];
   const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true});
