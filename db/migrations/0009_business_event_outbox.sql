@@ -1,3 +1,27 @@
+-- Strengthen tenant boundaries on records that reference other company-owned rows.
+ALTER TABLE bank_statement_imports
+  ADD CONSTRAINT bank_statement_imports_id_company_uq UNIQUE(id,company_id),
+  ADD CONSTRAINT bank_statement_import_document_company_fk FOREIGN KEY(document_id,company_id) REFERENCES company_documents(id,company_id) ON DELETE RESTRICT;
+ALTER TABLE bank_statement_import_lines
+  ADD CONSTRAINT bank_statement_lines_import_company_fk FOREIGN KEY(import_id,company_id) REFERENCES bank_statement_imports(id,company_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT bank_statement_lines_matched_journal_company_fk FOREIGN KEY(matched_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT;
+ALTER TABLE hr_employees
+  ADD CONSTRAINT hr_employees_id_company_uq UNIQUE(id,company_id),
+  ADD CONSTRAINT hr_employees_created_by_company_fk FOREIGN KEY(created_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT hr_employees_updated_by_company_fk FOREIGN KEY(updated_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT;
+ALTER TABLE hr_leave_requests
+  ADD CONSTRAINT hr_leave_employee_company_fk FOREIGN KEY(employee_id,company_id) REFERENCES hr_employees(id,company_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT hr_leave_created_by_company_fk FOREIGN KEY(created_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT hr_leave_reviewed_by_company_fk FOREIGN KEY(reviewed_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT;
+ALTER TABLE sales_opportunities
+  ADD CONSTRAINT sales_opportunity_created_by_company_fk FOREIGN KEY(created_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT sales_opportunity_updated_by_company_fk FOREIGN KEY(updated_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT;
+ALTER TABLE ledger_audit_events
+  ADD CONSTRAINT ledger_audit_actor_company_fk FOREIGN KEY(actor_user_id,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT;
+ALTER TABLE app_user_feature_permissions
+  ADD CONSTRAINT app_user_feature_user_company_fk FOREIGN KEY(user_id,company_id) REFERENCES app_users(id,company_id) ON DELETE CASCADE,
+  ADD CONSTRAINT app_user_feature_updater_company_fk FOREIGN KEY(updated_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT;
+
 CREATE TABLE business_event_outbox (
   id text PRIMARY KEY,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
