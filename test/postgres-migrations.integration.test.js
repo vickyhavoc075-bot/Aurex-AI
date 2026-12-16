@@ -73,6 +73,14 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     `);
     assert.equal(flags.rows.length, 3);
     assert.ok(flags.rows.every(row => row.data_type === 'smallint'), 'legacy 0/1 flags must remain compatible');
+    await client.query("INSERT INTO companies(id,name) VALUES('tenant-a','Tenant A'),('tenant-b','Tenant B')");
+    await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,company_id) VALUES('user-a','a@example.test','hash','salt','tenant-a'),('user-b','b@example.test','hash','salt','tenant-b')");
+    await client.query("INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor) VALUES('journal-a','tenant-a','2026-12-01','INR','test','source-a','Test journal A',100,100),('journal-b','tenant-b','2026-12-01','INR','test','source-b','Test journal B',100,100)");
+    await client.query("INSERT INTO business_event_outbox(id,company_id,source_department,event_type,source_id,journal_id,payload_json) VALUES('event-a','tenant-a','finance','finance.test','source-a','journal-a','{}'::jsonb)");
+    await client.query("INSERT INTO business_event_deliveries(id,company_id,event_id,target_department,acknowledged_by,acknowledged_at,status) VALUES('delivery-a','tenant-a','event-a','sales','user-a',now(),'acknowledged')");
+    await assert.rejects(client.query("INSERT INTO business_event_outbox(id,company_id,source_department,event_type,source_id,journal_id,payload_json) VALUES('event-cross-journal','tenant-a','finance','finance.test','source-cross','journal-b','{}'::jsonb)"),error=>error.code==='23503');
+    await assert.rejects(client.query("INSERT INTO business_event_deliveries(id,company_id,event_id,target_department,acknowledged_by,status) VALUES('delivery-cross-user','tenant-a','event-a','risk','user-b','acknowledged')"),error=>error.code==='23503');
+
   } finally {
     if(client)client.release();
     if(pool)await pool.end();
