@@ -183,3 +183,32 @@ test('Finance workspace state is stored per company and ignores unknown top-leve
   assert.deepEqual(payload.state.transactions, [{ id: 't-1', amount: 250 }]);
   assert.equal('unknownSecret' in payload.state, false);
 });
+
+
+test('company employee routes cannot duplicate, demote or disable the existing Admin', async t => {
+  const express=(await import('express')).default;
+  const calls=[];
+  const db={
+    async query(){return {rows:[],rowCount:0};},
+    async transaction(work){
+      return work({async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};}});
+    }
+  };
+  const app=express();
+  app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'company-1',role:'admin',departments:['finance']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(async()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api';
+  const duplicate=await fetch(base+'/account/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'second-admin@example.com',password:'StrongPassword123!',role:'admin',departments:['finance']})});
+  assert.equal(duplicate.status,400);
+  const demote=await fetch(base+'/account/users/admin-1/permissions',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',departments:['finance']})});
+  assert.equal(demote.status,404);
+  const disable=await fetch(base+'/account/users/admin-1/disable',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(disable.status,404);
+  const updates=calls.filter(item=>item.sql.startsWith('UPDATE app_users'));
+  assert.equal(updates.length,2);
+  assert.ok(updates.every(item=>item.sql.includes('role=$')));
+  assert.ok(updates.every(item=>item.values.includes('user')));
+});
