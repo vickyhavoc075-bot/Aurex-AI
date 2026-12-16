@@ -23,7 +23,7 @@ test('finance events route fixed assets and financing outcomes to relevant depar
   assert.deepEqual(eventTargets('fixed_asset_purchase'),['operations','strategy']);
   assert.deepEqual(eventTargets('fixed_asset_disposal'),['operations','strategy']);
 });
-test('inventory-coded supplier purchases always include Inventory',()=>{
+test('bank statement posting is routed to Risk and Strategy',()=>{\n  assert.deepEqual(eventTargets('bank_statement_line'),['strategy','risk']);\n});\n\ntest('inventory-coded supplier purchases always include Inventory',()=>{
   assert.ok(eventTargets('supplier_bill',{purchaseAccountCode:'1200'}).includes('inventory'));
 });
 test('unknown event types do not broadcast to unrelated departments',()=>{
