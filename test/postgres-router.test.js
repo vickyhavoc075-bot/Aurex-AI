@@ -139,8 +139,11 @@ test('PostgreSQL router covers every API endpoint used by the Finance frontend',
     .map(match => match[1].replace(/\/+$/, '')));
   const routes = [...router.matchAll(/router\.(?:get|post|put|patch|delete)\s*\(\s*['"](\/[^'"]+)/g)]
     .map(match => '/api' + match[1]);
-  const unmatched = [...apiBases].filter(path => !routes.some(route => path === route || route.startsWith(path + '/') ||
-    path.startsWith(route.replace(/:[^/]+/g, ''))));
+  const unmatched = [...apiBases].filter(path => !routes.some(route => {
+    const pattern='^'+route.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\  const unmatched = [...apiBases].filter(path => !routes.some(route => path === route || route.startsWith(path + '/') ||
+    path.startsWith(route.replace(/:[^/]+/g, ''))));').replace(/:[^/]+/g,'[^/]+')+'(?:/|$)';
+    return new RegExp(pattern).test(path);
+  }));
   assert.deepEqual(unmatched, [], 'Finance UI API calls missing PostgreSQL routes');
 });
 
