@@ -180,9 +180,18 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const companyId=owner.rows[0].company_id;
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,companyId,role,JSON.stringify(role==='user'?['finance']:[])]);
-        if(role==='user')for(const key of FEATURE_KEYS)await client.query(
-          'INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',
-          [id,companyId,key,['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key)?1:0,req.user.id]);
+        if(role==='user'){
+          const inheritedRows=await client.query(`SELECT DISTINCT ON (p.feature_key) p.feature_key,p.allowed
+            FROM app_user_feature_permissions p
+            JOIN app_users u ON u.id=p.user_id AND u.company_id=p.company_id
+            WHERE p.company_id=$1 AND u.role='user' AND u.active=1 AND u.departments_json @> '["finance"]'::jsonb
+            ORDER BY p.feature_key,u.created_at DESC`,[companyId]);
+          const inherited=new Map(inheritedRows.rows.map(row=>[row.feature_key,Number(row.allowed)]));
+          for(const key of FEATURE_KEYS){
+            const allowed=inherited.has(key)?inherited.get(key):(['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key)?1:0);
+            await client.query('INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',[id,companyId,key,allowed,req.user.id]);
+          }
+        }
         if(role==='user')await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'employee_created',id,JSON.stringify({email,role,departments:['finance']})]);
       });
