@@ -26,6 +26,25 @@ function signedBalance(row) {
   return Number(row.debit_minor||0)-Number(row.credit_minor||0);
 }
 
+export function summarizeTaxAccounts(accounts=[]){
+  const byCode=new Map((accounts||[]).map(row=>[String(row.code||row.accountCode),row]));
+  const balance=(code,type)=>{
+    const row=byCode.get(code);if(!row)return 0;
+    const net=signedBalance(row);
+    return type==='asset'?net:-net;
+  };
+  const sum=(codes,type)=>codes.reduce((total,code)=>total+balance(code,type),0);
+  const gstInputCreditMinor=sum(['1400','1410','1420','1430','1440'],'asset');
+  const gstOutputLiabilityMinor=sum(['2110','2120','2130','2140'],'liability');
+  const tdsReceivableMinor=balance('1450','asset');
+  const tdsPayableMinor=balance('2150','liability');
+  const otherTaxLiabilityMinor=balance('2100','liability');
+  return {asOfBasis:'Posted ledger balances as of the report date; this is a management summary, not a statutory return or filing.',
+    gstInputCreditMinor,gstOutputLiabilityMinor,netGstPayableMinor:gstOutputLiabilityMinor-gstInputCreditMinor,
+    tdsReceivableMinor,tdsPayableMinor,otherTaxLiabilityMinor,
+    netTaxPositionMinor:gstOutputLiabilityMinor-gstInputCreditMinor+tdsPayableMinor+otherTaxLiabilityMinor-tdsReceivableMinor};
+}
+
 export function buildLedgerFinancialReport(db, companyId, options={}) {
   if (typeof db?.query === 'function') return buildLedgerFinancialReportPostgres(db,companyId,options);
   const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
@@ -128,6 +147,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
     trialBalance:{asOf,totalDebitsMinor:trialBalanceDebitMinor,totalCreditsMinor:trialBalanceCreditMinor,
       balanced:trialBalanceDebitMinor===trialBalanceCreditMinor,accounts:trialBalanceAccounts},
     cashPosition:{asOf,cashMinor,accounts:cashRows.map(a=>({accountCode:a.code,account:a.name,balanceMinor:signedBalance(a)}))},
+    taxSummary:summarizeTaxAccounts(allAsOf),
     workingCapital:{asOf,receivablesMinor:receivables.reduce((n,r)=>n+r.outstanding_minor,0),payablesMinor:payables.reduce((n,r)=>n+r.outstanding_minor,0),
       receivables:receivables.map(r=>({party:r.party_key,reference:r.external_reference,invoiceDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor})),
       payables:payables.map(r=>({party:r.party_key,reference:r.external_reference,billDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor}))},
