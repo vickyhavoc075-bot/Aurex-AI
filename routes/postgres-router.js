@@ -711,7 +711,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||'');
       const closingBalance=Number(req.body?.closingBalance??item.closing_balance);
       const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
-      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});
+      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance))return res.status(400).json({error:'Enter and verify valid statement dates and a finite closing balance (zero and overdraft balances are supported).'});
       const accountCode=String(req.body?.accountCode||'1010');
       if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
@@ -723,7 +723,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const book=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
       const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
       const outstanding=Number(period?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
-      const closingMinor=toMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
+      const closingMinor=closingBalance===0?0:Math.sign(closingBalance)*toMinorUnits(Math.abs(closingBalance),company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
       if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
