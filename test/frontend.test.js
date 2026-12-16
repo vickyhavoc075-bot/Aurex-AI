@@ -719,3 +719,17 @@ test('each department workspace is mounted before Sales and Workforce early retu
   assert.match(router, /profile\.name/);
   assert.doesNotMatch(router, /document\.body\.append\(view\)[\s\S]*document\.body\.append\(view\)/);
 });
+
+
+test('foundation departments show an honest starter overview and empty work queue', async () => {
+  const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  for (const key of ['inventory','procurement','customer','operations','risk','strategy']) {
+    assert.match(workspace, new RegExp(key + ':\\{name:'));
+  }
+  assert.match(workspace, /WORKSPACE OVERVIEW/);
+  assert.match(workspace, /No records yet/);
+  assert.match(workspace, /Ready to configure/);
+  assert.match(workspace, /WORKFLOWS/);
+  assert.match(workspace, /Nothing queued yet/);
+  assert.match(workspace, /will appear here after this workspace is configured/);
+});
