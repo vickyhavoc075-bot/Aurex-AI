@@ -27,6 +27,8 @@ test('finance features map to their intended access keys',()=>{
   assert.equal(financeFeatureForRequest('/company-documents'),'finance.documents');
   assert.equal(financeFeatureForRequest('/clients'),'finance.clients');
   assert.equal(financeFeatureForRequest('/finance/reports'),'finance.reports');
+  assert.equal(financeFeatureForRequest('/finance/cash-forecast'),'finance.charts');
+  assert.equal(financeFeatureForRequest('/finance/dashboard-summary'),'finance.intelligence');
   assert.equal(financeFeatureForRequest('/finance/forecast-settings'),'finance.settings');
   assert.equal(financeFeatureForRequest('/finance/open-items'),'finance.working_capital');
   assert.equal(financeFeatureForRequest('/ai/ask'),'finance.intelligence');
