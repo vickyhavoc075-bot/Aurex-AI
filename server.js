@@ -20,6 +20,7 @@ import { sanitizeFinanceWorkspaceState } from './finance-workspace-state.js';
 import { createPostgresDatabase } from './db/postgres.js';
 import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
 import { createPostgresRouter } from './routes/postgres-router.js';
+import { financeFeatureForRequest } from './finance-feature-access.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -374,16 +375,7 @@ function requireEmployeeSession(req,res,next){
   if(req.path.startsWith('/departments/workforce/')&&!['admin','developer'].includes(req.user.role)&&!req.user.departments.includes('workforce'))return res.status(403).json({error:'Your account is not authorized for Workforce / HR.'});
   if(/^\/(ledger|finance|bank-statement|company-documents|budgets|fx|autonomy|ai|documents|clients)(\/|$)/.test(req.path)&&req.user.role!=='developer'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for Finance.'});
   if(req.user.role!=='developer'&&req.user.role!=='admin'){
-   let featureKey=null;
-   if(req.path.startsWith('/company-documents')||req.path.startsWith('/documents'))featureKey='finance.documents';
-   else if(req.path.startsWith('/clients'))featureKey='finance.clients';
-   else if(req.path.startsWith('/finance/reports'))featureKey='finance.reports';
-   else if(req.path.startsWith('/bank-statement-imports')||/^\/ledger\/(reconcile-bank|reconciliations)/.test(req.path))featureKey='finance.banking';
-   else if(req.path.startsWith('/budgets')||req.path.startsWith('/working-capital'))featureKey='finance.working_capital';
-   else if(req.path.startsWith('/autonomy')||req.path.startsWith('/ai'))featureKey='finance.intelligence';
-   else if(req.path==='/ledger/post-transaction')featureKey='finance.invoices';
-   else if(req.path.startsWith('/settings/'))featureKey='finance.settings';
-   else if(req.path.startsWith('/ledger')||req.path.startsWith('/finance')||req.path.startsWith('/fx'))featureKey='finance.overview';
+   const featureKey=financeFeatureForRequest(req.path,req.body);
    if(featureKey&&isPostgresMode){
     const permission=await db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(req.user.id,req.user.company_id,featureKey);
     if(permission&&Number(permission.allowed)===0)return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});

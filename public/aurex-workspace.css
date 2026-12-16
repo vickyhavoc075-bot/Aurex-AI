@@ -1544,6 +1544,20 @@ main,
 .department-overlay *{
   touch-action:auto!important;
 }
+/* Keep the selector out of the hit-testing layer after it closes. The Android
+   touch overrides above preserve native scrolling, but must not let the closed
+   fixed overlay intercept clicks on the workspace beneath it. */
+.department-overlay:not(.open){
+  display:none!important;
+  visibility:hidden!important;
+  pointer-events:none!important;
+}
+.department-overlay.open{
+  display:block!important;
+  visibility:visible!important;
+  pointer-events:auto!important;
+}
+
 .department-workspace-preview{
   position:fixed!important;
   inset:0!important;
