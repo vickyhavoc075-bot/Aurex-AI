@@ -66,6 +66,7 @@ test('PostgreSQL bank reconciliation persists only an exactly balanced statement
   assert.equal(result.matchedCount,1);
   assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliations')));
   assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliation_lines')));
+  assert.ok(!tx.some(call=>/INSERT INTO journal_(entries|lines)/.test(call.sql)),'reconciliation must not post a second cash movement');
 });
 
 test('PostgreSQL supplier advance application rechecks both balances under lock', async () => {
