@@ -308,6 +308,42 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   const employeeStatuses=new Set(['active','on_leave','inactive']);
   const leaveTypes=new Set(['annual','sick','personal','unpaid','other']);
 
+  router.get('/departments/:department/business-events',userLimiter,async(req,res)=>{
+    const department=String(req.params.department||'');
+    if(!DEPARTMENTS.has(department))return res.status(404).json({error:'Department not found.'});
+    return requireDepartment(department)(req,res,async()=>{
+      try {
+        const limit=Math.min(200,Math.max(1,Number(req.query.limit)||50));
+        const status=req.query.status==='all'?'all':'pending';
+        const values=[req.user.company_id,department];
+        const filter=status==='all'?'':' AND d.status=\'pending\'';
+        const rows=await db.query(`SELECT d.id,d.event_id,d.status,d.created_at,o.source_department,o.event_type,o.source_id,o.journal_id,o.payload_json,o.created_at AS event_created_at
+          FROM business_event_deliveries d JOIN business_event_outbox o ON o.id=d.event_id AND o.company_id=d.company_id
+          WHERE d.company_id=$1 AND d.target_department=$2${filter}
+          ORDER BY d.created_at DESC LIMIT ${values.length+1}`,[...values,limit]);
+        res.json({department,events:rows.rows});
+      } catch { res.status(500).json({error:'Department business events could not be loaded.'}); }
+    });
+  });
+  router.post('/departments/:department/business-events/:deliveryId/acknowledge',userLimiter,async(req,res)=>{
+    const department=String(req.params.department||'');
+    if(!DEPARTMENTS.has(department))return res.status(404).json({error:'Department not found.'});
+    return requireDepartment(department)(req,res,async()=>{
+      try {
+        const result=await db.transaction(async client=>{
+          const delivery=(await client.query('SELECT id,event_id,status FROM business_event_deliveries WHERE id=$1 AND company_id=$2 AND target_department=$3 FOR UPDATE',[req.params.deliveryId,req.user.company_id,department])).rows[0];
+          if(!delivery)return {status:404,error:'Department event not found.'};
+          if(delivery.status==='acknowledged')return {status:200,alreadyAcknowledged:true};
+          await client.query("UPDATE business_event_deliveries SET status='acknowledged',acknowledged_by=$1,acknowledged_at=now() WHERE id=$2 AND company_id=$3 AND target_department=$4 AND status='pending'",[req.user.id,delivery.id,req.user.company_id,department]);
+          await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'business_event_acknowledged',delivery.event_id,JSON.stringify({deliveryId:delivery.id,department})]);
+          return {status:200,acknowledged:true};
+        });
+        if(result.error)return res.status(result.status).json({error:result.error});
+        res.json(result);
+      } catch { res.status(500).json({error:'Department event could not be acknowledged.'}); }
+    });
+  });
+
   router.get('/departments/sales/opportunities',salesAccess,userLimiter,async(req,res)=>{
     try {
       const rows=await db.query('SELECT id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_at,updated_at FROM sales_opportunities WHERE company_id=$1 ORDER BY updated_at DESC LIMIT 500',[req.user.company_id]);
