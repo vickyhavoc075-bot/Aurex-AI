@@ -112,6 +112,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   const page = await context.newPage();
   const pageErrors = [];
   const failedRequests=[];
+  const apiResponses=[];
+  page.on('response',response=>{if(/\/api\/(auth\/login|auth\/session|permissions\/me|finance\/workspace-state)/.test(response.url()))apiResponses.push({url:response.url(),status:response.status()});});
   page.on('requestfailed',request=>failedRequests.push({url:request.url(),failure:request.failure()?.errorText||''}));
   page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
@@ -128,14 +130,17 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     } catch (error) {
       const diagnostic = await page.evaluate(async () => {
         let session = null;
-        try { const response = await fetch('/api/auth/session', { cache: 'no-store' }); session = { status: response.status, body: await response.json() }; }
-        catch (failure) { session = { error: failure.message }; }
+        try { const response = await fetch('/api/auth/session', { cache: 'no-store' }); const raw=await response.text(); session = { status: response.status, raw: raw.slice(0,1200) }; try{session.body=JSON.parse(raw)}catch(parseError){session.parseError=parseError.message;} }
+        catch (failure) { session = { error: failure.message, name:failure.name, stack:failure.stack }; }
         const overlay = document.getElementById('department-overlay');
         return {
           bodyClass: document.body.className,
           bodyRole: document.body.dataset.demoRole || '',
           session,
           demoLoginHidden: document.getElementById('demo-login')?.hidden,
+          loginError: document.getElementById('demo-login-error')?.textContent||'',
+          loginErrorHidden: document.getElementById('demo-login-error')?.hidden,
+          loginButtonDisabled: document.getElementById('demo-continue')?.disabled,
           overlayClass: overlay?.className || '',
           overlayHidden: overlay?.hidden,
           workspaceLoaded: [...document.scripts].some(script => script.src.includes('aurex-workspace.js')),
@@ -143,7 +148,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
           pageErrors: window.__aurexAuditErrors || []
         };
       });
-      throw new Error(`${label}: department selector did not open: ${error.message}; state=${JSON.stringify({ ...diagnostic, failedRequests, serverLogs:serverLogs.slice(-20) })}`);
+      throw new Error(`${label}: department selector did not open: ${error.message}; state=${JSON.stringify({ ...diagnostic, failedRequests, apiResponses, serverLogs:serverLogs.slice(-20) })}`);
     }
     const loginTransition = await page.evaluate(() => ({
       bodyClass: document.body.className,
