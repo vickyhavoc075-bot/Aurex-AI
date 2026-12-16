@@ -80,6 +80,9 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     await client.query("INSERT INTO business_event_deliveries(id,company_id,event_id,target_department,acknowledged_by,acknowledged_at,status) VALUES('delivery-a','tenant-a','event-a','sales','user-a',now(),'acknowledged')");
     await assert.rejects(client.query("INSERT INTO business_event_outbox(id,company_id,source_department,event_type,source_id,journal_id,payload_json) VALUES('event-cross-journal','tenant-a','finance','finance.test','source-cross','journal-b','{}'::jsonb)"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO business_event_deliveries(id,company_id,event_id,target_department,acknowledged_by,status) VALUES('delivery-cross-user','tenant-a','event-a','risk','user-b','acknowledged')"),error=>error.code==='23503');
+    await client.query("INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,storage_provider,storage_key,review_status,reviewed_by,reviewed_at) VALUES('doc-a','tenant-a','Client A','sales-invoices','invoice.pdf','application/pdf',10,repeat('a',64),'neon','tenant-a/doc-a','approved','user-a',now())");
+    await assert.rejects(client.query("INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,storage_provider,storage_key,review_status,reviewed_by,reviewed_at) VALUES('doc-cross-user','tenant-a','Client A','sales-invoices','invoice2.pdf','application/pdf',10,repeat('b',64),'neon','tenant-a/doc-cross-user','approved','user-b',now())"),error=>error.code==='23503');
+
 
   } finally {
     if(client)client.release();
