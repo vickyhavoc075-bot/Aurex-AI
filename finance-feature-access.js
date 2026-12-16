@@ -1,4 +1,10 @@
-const INVOICE_TYPES=new Set(['sales','purchase','tax']);
+const INVOICE_TYPES=new Set(['sales','purchase']);
+const WORKING_CAPITAL_TYPES=new Set(['tax']);
+const BANKING_TYPES=new Set([
+  'received','paid','tax-paid','tds-paid','gst-paid','payroll','payroll-settlement',
+  'supplier-advance','advance','investor','capital','loan-in','loan-out','income',
+  'asset-buy','refund-out','refund-in','investment','asset-sale','transfer','adjustment'
+]);
 const BANKING_PATHS=[
   '/bank-statement-imports','/bank-statement-lines','/ledger/reconcile-bank',
   '/ledger/reconciliations','/ledger/opening-balances','/ledger/apply-supplier-advance',
@@ -14,7 +20,10 @@ export function financeFeatureForRequest(pathname,body={}) {
   if(path.startsWith('/autonomy')||path.startsWith('/ai'))return 'finance.intelligence';
   if(path==='/ledger/post-transaction') {
     const type=String(body?.transaction?.type||'').trim().toLowerCase();
-    return INVOICE_TYPES.has(type)?'finance.invoices':'finance.banking';
+    if(INVOICE_TYPES.has(type))return 'finance.invoices';
+    if(WORKING_CAPITAL_TYPES.has(type))return 'finance.working_capital';
+    if(BANKING_TYPES.has(type))return 'finance.banking';
+    return 'finance.overview';
   }
   if(path.startsWith('/settings/')||path==='/finance/forecast-settings'||path.startsWith('/fx/'))return 'finance.settings';
   if(path==='/ledger/audit-events'||path==='/ledger/journals')return 'finance.activity';
