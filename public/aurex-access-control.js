@@ -79,10 +79,10 @@ function buildSettings(){
  section.append(h,intro);
  if(role()==='admin'){
   const title=document.createElement('h4');title.textContent='Create workspace account';title.style.cssText='margin:16px 0 8px;font-size:14px';
-  const description=document.createElement('p');description.className='access-intro';description.textContent='Create Developer or User accounts. The existing Admin account cannot be duplicated.';
+  const description=document.createElement('p');description.className='access-intro';description.textContent=role()==='developer'?'Create Developer or User accounts. The existing Admin account cannot be duplicated.':'Create User accounts in this workspace. Developer provisioning requires an existing Developer session or authorised platform bootstrap; the existing Admin account cannot be duplicated.';
   const form=document.createElement('form');form.id='aurex-role-account-form';form.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;align-items:end;margin:10px 0 16px';
   const field=(labelText,control)=>{const label=document.createElement('label');label.textContent=labelText;label.style.cssText='display:grid;gap:5px;font-size:12px;color:var(--mute)';control.style.cssText='width:100%;min-height:40px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)';label.append(control);return label};
-  const roleSelect=document.createElement('select');roleSelect.innerHTML='<option value="developer">Developer</option><option value="admin" disabled>Admin · already configured</option><option value="user">User</option>';
+  const roleSelect=document.createElement('select');roleSelect.innerHTML=(role()==='developer'?'<option value="developer">Developer</option>':'<option value="developer" disabled>Developer · platform authorisation required</option>')+'<option value="admin" disabled>Admin · already configured</option><option value="user">User</option>';
   const email=document.createElement('input');email.type='email';email.required=true;email.maxLength=180;email.autocomplete='off';email.placeholder='name@company.com';
   const password=document.createElement('input');password.type='password';password.required=true;password.minLength=12;password.maxLength=128;password.autocomplete='new-password';password.placeholder='At least 12 characters';
   const submit=document.createElement('button');submit.type='submit';submit.className='btn';submit.textContent='Create account';
