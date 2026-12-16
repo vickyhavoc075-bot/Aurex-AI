@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
+import { buildLedgerFinancialReport, summarizeTaxAccounts } from '../finance-reporting-engine.js';
 
 test('PostgreSQL finance report uses tenant-scoped parameterized reads and normalizes bigint values', async () => {
   const calls = [];
@@ -41,4 +41,24 @@ test('PostgreSQL finance report uses tenant-scoped parameterized reads and norma
   assert.ok(calls.filter(call=>call.sql!=='SET TRANSACTION ISOLATION LEVEL REPEATABLE READ').every(call => call.values.length > 0));
   assert.ok(calls.some(call => call.sql.includes('a.is_active=TRUE')));
   assert.ok(calls.every(call => !call.sql.includes('=?')));
+});
+
+test('GST and TDS report derives net tax position from posted ledger balances',()=>{
+  const summary=summarizeTaxAccounts([
+    {code:'1410',debit_minor:'3000',credit_minor:'0'},
+    {code:'1420',debit_minor:'2000',credit_minor:'0'},
+    {code:'2110',debit_minor:'0',credit_minor:'4000'},
+    {code:'2120',debit_minor:'0',credit_minor:'1000'},
+    {code:'1450',debit_minor:'1000',credit_minor:'0'},
+    {code:'2150',debit_minor:'0',credit_minor:'1500'},
+    {code:'2100',debit_minor:'0',credit_minor:'2000'}
+  ]);
+  assert.equal(summary.gstInputCreditMinor,5000);
+  assert.equal(summary.gstOutputLiabilityMinor,5000);
+  assert.equal(summary.netGstPayableMinor,0);
+  assert.equal(summary.tdsReceivableMinor,1000);
+  assert.equal(summary.tdsPayableMinor,1500);
+  assert.equal(summary.otherTaxLiabilityMinor,2000);
+  assert.equal(summary.netTaxPositionMinor,2500);
+  assert.match(summary.asOfBasis,/not a statutory return or filing/);
 });
