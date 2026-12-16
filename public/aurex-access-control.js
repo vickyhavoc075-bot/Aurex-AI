@@ -111,9 +111,10 @@ async function applyUserPermissions(){
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{button.hidden=!['overview','invoices','documents'].includes(button.dataset.financeTab);});
  }
 }
+window.aurexApplyUserPermissions=()=>{if(!userPermissionLoad)userPermissionLoad=applyUserPermissions().finally(()=>{userPermissionLoad=null;});return userPermissionLoad;};
 function apply(){
  styles();const isUser=role()==='user';
- if(isUser){if(!userPermissionLoad)userPermissionLoad=applyUserPermissions().finally(()=>{userPermissionLoad=null;});}
+ if(isUser){window.aurexApplyUserPermissions();}
  else{
   document.querySelectorAll('#finance-workspace-container [data-finance-tab],#finance-workspace-container .chart-card').forEach(x=>{x.hidden=false;x.removeAttribute('aria-hidden')});
   const report=document.getElementById('reports-open');if(report)report.hidden=false;
