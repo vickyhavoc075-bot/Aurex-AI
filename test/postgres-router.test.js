@@ -214,3 +214,33 @@ test('company employee routes cannot duplicate, demote or disable the existing A
   assert.ok(updates.every(item=>item.sql.includes('role=$')));
   assert.ok(updates.every(item=>item.values.includes('user')));
 });
+
+
+test('department event inbox enforces employee department access and company scoping',async t=>{
+  const express=(await import('express')).default;
+  const queries=[];
+  const db={
+    async query(sql,values=[]){queries.push({sql,values});if(sql.includes('FROM business_event_deliveries'))return {rows:[{id:'delivery-1',event_id:'event-1',status:'pending',payload_json:{party:'Client A'}}],rowCount:1};return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){queries.push({sql,values});if(sql.includes('SELECT id,event_id,status FROM business_event_deliveries'))return {rows:[{id:'delivery-1',event_id:'event-1',status:'pending'}],rowCount:1};return {rows:[],rowCount:1};}});}
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'sales-user',company_id:'tenant-a',role:'user',departments:['sales']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/departments';
+  const forbidden=await fetch(base+'/workforce/business-events');
+  assert.equal(forbidden.status,403);
+  assert.equal(queries.length,0);
+  const inbox=await fetch(base+'/sales/business-events');
+  assert.equal(inbox.status,200);
+  assert.equal((await inbox.json()).events[0].id,'delivery-1');
+  const read=queries.find(x=>x.sql.includes('FROM business_event_deliveries'));
+  assert.ok(read.values.includes('tenant-a'));
+  assert.ok(read.values.includes('sales'));
+  const ack=await fetch(base+'/sales/business-events/delivery-1/acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(ack.status,200,await ack.clone().text());
+  const lock=queries.find(x=>x.sql.includes('SELECT id,event_id,status FROM business_event_deliveries'));
+  assert.ok(lock.values.includes('tenant-a'));
+  assert.ok(lock.values.includes('sales'));
+});
