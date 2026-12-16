@@ -185,6 +185,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         }
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,companyId,role,JSON.stringify(role==='user'?['finance']:[])]);
+        if(role==='user')for(const key of FEATURE_KEYS)await client.query(
+          'INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',
+          [id,companyId,key,['finance.invoices','finance.documents'].includes(key)?1:0,req.user.id]);
         if(role==='user')await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'employee_created',id,JSON.stringify({email,role,departments:['finance']})]);
       });
@@ -263,7 +266,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.get('/permissions/me',async(req,res)=>{
     try {
       const rows=await db.query('SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[req.user.id,req.user.company_id]);
-      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,req.user.role==='developer'||req.user.role==='admin'||(req.user.departments||[]).includes('finance')]));
+      const financeMember=(req.user.departments||[]).includes('finance');
+      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,['developer','admin'].includes(req.user.role)||(financeMember&&['finance.invoices','finance.documents'].includes(key))]));
       for(const row of rows.rows)permissions[row.feature_key]=Number(row.allowed)===1;
       res.json({permissions});
     } catch { res.status(500).json({error:'Feature permissions could not be loaded.'}); }
@@ -276,7 +280,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!target.rowCount||target.rows[0].role!=='user')return res.status(404).json({error:'Department User account not found.'});
       const rows=await db.query('SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[id,req.user.company_id]);
       const inherited=(parseJsonArray(target.rows[0].departments_json)||[]).includes('finance');
-      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,inherited]));
+      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,inherited&&['finance.invoices','finance.documents'].includes(key)]));
       for(const row of rows.rows)permissions[row.feature_key]=Number(row.allowed)===1;
       res.json({permissions});
     } catch { res.status(500).json({error:'Feature permissions could not be loaded.'}); }
@@ -532,6 +536,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(Number(count.rows[0]?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments)]);
+        if(role==='user')for(const key of FEATURE_KEYS)await client.query(
+          'INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',
+          [id,req.user.company_id,key,departments.includes('finance')&&['finance.invoices','finance.documents'].includes(key)?1:0,req.user.id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments})]);
       });
