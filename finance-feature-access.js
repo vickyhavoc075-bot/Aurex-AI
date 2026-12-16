@@ -32,3 +32,8 @@ export function financeFeatureForRequest(pathname,body={}) {
   if(path.startsWith('/finance/')||path.startsWith('/ledger/'))return 'finance.overview';
   return null;
 }
+
+export function hasFinanceFeatureAccess({departments=[],featureKey,permission}) {
+  if(permission!==null&&permission!==undefined)return Number(permission.allowed)===1;
+  return departments.includes('finance')&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(featureKey);
+}
