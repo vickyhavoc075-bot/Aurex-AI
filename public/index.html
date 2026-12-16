@@ -1965,6 +1965,33 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
      row.append(editor);departmentSelect.focus();
     });
     row.append(editButton);
+    const featureButton=document.createElement('button');featureButton.type='button';featureButton.className='btn ghost';featureButton.textContent='Feature access';featureButton.disabled=user.id===window.aurexEmployee?.id||user.role==='admin';
+    featureButton.addEventListener('click',async function(){
+     const existing=row.querySelector('.user-feature-editor');if(existing){existing.remove();return}
+     featureButton.disabled=true;
+     try{
+      const current=await api('/api/account/users/'+encodeURIComponent(user.id)+'/feature-permissions');
+      const editor=document.createElement('form');editor.className='user-feature-editor';editor.style.cssText='display:grid;gap:8px;min-width:220px;padding:12px;border:1px solid var(--line);border-radius:8px;margin-top:8px';
+      const heading=document.createElement('b');heading.textContent='Finance feature permissions';editor.append(heading);
+      const keys=[['finance.overview','Finance overview'],['finance.invoices','Invoices & transactions'],['finance.documents','Documents'],['finance.banking','Banking & reconciliation'],['finance.working_capital','Working capital'],['finance.intelligence','Intelligence'],['finance.activity','Activity'],['finance.reports','Reports'],['finance.clients','Clients'],['finance.settings','Finance settings']];
+      const controls={};
+      keys.forEach(function(item){
+       const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 9px;border:1px solid var(--line);border-radius:8px';
+       const name=document.createElement('span');name.textContent=item[1];
+       const control=document.createElement('span');control.style.cssText='display:flex;align-items:center;gap:8px';
+       const input=document.createElement('input');input.type='checkbox';input.checked=current.permissions?.[item[0]]!==false;input.setAttribute('aria-label',item[1]+' access');
+       const state=document.createElement('b');state.textContent=input.checked?'YES':'NO';state.style.cssText='font-size:11px;color:'+(input.checked?'#16834a':'#c24141');
+       input.addEventListener('change',function(){state.textContent=input.checked?'YES':'NO';state.style.color=input.checked?'#16834a':'#c24141'});
+       controls[item[0]]=input;control.append(input,state);label.append(name,control);editor.append(label);
+      });
+      const save=document.createElement('button');save.type='submit';save.className='btn';save.textContent='Save feature access';
+      const status=document.createElement('small');status.className='sub';editor.append(save,status);
+      editor.addEventListener('submit',async function(event){event.preventDefault();save.disabled=true;status.textContent='Saving feature permissions…';const permissions=Object.fromEntries(Object.entries(controls).map(([key,input])=>[key,input.checked]));try{await api('/api/account/users/'+encodeURIComponent(user.id)+'/feature-permissions',{method:'PUT',body:JSON.stringify({permissions})});status.textContent='Saved. The employee must sign in again for access changes to take effect.'}catch(error){status.textContent=error.message;save.disabled=false}});
+      row.append(editor);
+     }catch(error){alert(error.message)}
+     finally{featureButton.disabled=false}
+    });
+    row.append(featureButton);
     const accessButton=document.createElement('button');accessButton.type='button';accessButton.className='btn ghost';accessButton.textContent=user.active?'Disable access':'Reactivate';
     accessButton.addEventListener('click',async()=>{
      if(user.active&&!confirm('Disable access for '+user.email+'? This frees one of the 3 active employee seats.'))return;
