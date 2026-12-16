@@ -330,7 +330,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(role!=='user')return res.status(400).json({error:'The existing Admin account is reserved and cannot be duplicated or reassigned here. Only Department User accounts can be created or changed.'});
       if(!departments.length||departments.some(value=>!DEPARTMENTS.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
       const result=await db.transaction(async client=>{
-        const updated=await client.query('UPDATE app_users SET role=$1,departments_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4 AND role='user',[role,JSON.stringify(departments),id,req.user.company_id]);
+        const updated=await client.query('UPDATE app_users SET role=$1,departments_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4 AND role=$5',[role,JSON.stringify(departments),id,req.user.company_id,'user']);
         if(updated.rowCount){
           await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
           await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
@@ -347,7 +347,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
     const id=String(req.params.id||'');
     const changed=await db.transaction(async client=>{
-      const result=await client.query('UPDATE app_users SET active=0,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=1 AND role='user',[id,req.user.company_id]);
+      const result=await client.query('UPDATE app_users SET active=0,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=1 AND role=$3',[id,req.user.company_id,'user']);
       if(result.rowCount){
         await client.query('DELETE FROM app_sessions WHERE user_id=$1',[id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
@@ -365,7 +365,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
       const count=await client.query('SELECT COUNT(*)::int AS count FROM app_users WHERE company_id=$1 AND active=1',[req.user.company_id]);
       if(Number(count.rows[0]?.count||0)>=3)return {changes:0,limit:true};
-      const updated=await client.query('UPDATE app_users SET active=1,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=0',[id,req.user.company_id]);
+      const updated=await client.query('UPDATE app_users SET active=1,updated_at=now() WHERE id=$1 AND company_id=$2 AND active=0 AND role=$3',[id,req.user.company_id,'user']);
       if(updated.rowCount)await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
         [req.user.company_id,req.user.id,'employee_enabled',id,JSON.stringify({seatLimit:3})]);
       return {changes:updated.rowCount,limit:false};
