@@ -53,6 +53,16 @@
   ];
   let lastFocus=null;
   let departmentOpenedFromLogin=false;
+  const viewportMeta=document.querySelector('meta[name="viewport"]');
+  const defaultViewportContent=viewportMeta?.getAttribute('content')||'width=1280, initial-scale=0.3, viewport-fit=cover';
+  let departmentViewportActive=false;
+  function setDepartmentViewport(active){
+    if(!viewportMeta||departmentViewportActive===active)return;
+    departmentViewportActive=active;
+    viewportMeta.setAttribute('content',active
+      ?'width=device-width, initial-scale=1, minimum-scale=0.25, maximum-scale=5, user-scalable=yes, viewport-fit=cover'
+      :defaultViewportContent);
+  }
 
   // Never restore a stale deep scroll position when BUSINEST is opened or reloaded.
   try{if('scrollRestoration' in history)history.scrollRestoration='manual';}catch(error){}
@@ -116,6 +126,7 @@
     const activeTarget=target==='finance'||target==='departments'?'departments':['invoices','documents','banking','working-capital','clients','support','users','password'].includes(target)?'today':target;
     setActive(activeTarget);
     if(target==='departments'){
+      setDepartmentViewport(true);
       lastFocus=document.activeElement;
       department.classList.add('open');
       department.querySelector('[data-department]')?.focus();
@@ -134,6 +145,7 @@
   }
   function closeDepartment(){
     department.classList.remove('open');
+    setDepartmentViewport(false);
     if(departmentOpenedFromLogin){
       departmentOpenedFromLogin=false;
       try{sessionStorage.removeItem('aurex-demo-employee-entry');}catch(error){}
@@ -245,11 +257,12 @@
   }
   department.querySelectorAll('[data-department]').forEach(button=>button.addEventListener('click',()=>{
     const key=button.dataset.department;department.classList.remove('open');
-    if(key==='finance'){departmentOpenedFromLogin=false;lastFocus=null;navigate('finance');return;}
+    if(key==='finance'){departmentOpenedFromLogin=false;lastFocus=null;setDepartmentViewport(false);navigate('finance');return;}
     openDepartmentWorkspace(key);
   }));
   window.aurexOpenAuthorizedDepartments=function(){
     departmentOpenedFromLogin=true;
+    setDepartmentViewport(true);
     lastFocus=document.activeElement;
     department.classList.add('open');
     department.querySelector('[data-department]:not([hidden])')?.focus();
