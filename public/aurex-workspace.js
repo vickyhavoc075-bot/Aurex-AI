@@ -203,8 +203,10 @@
           const card=document.createElement('article');card.className='department-preview-card';card.style.margin='8px 0';
           const title=document.createElement('b');title.textContent=String(event.event_type||'Finance event').replace(/^finance\./,'').replace(/_/g,' ');
           const detail=document.createElement('p');detail.className='sub';
-          const amount=Number(payload.amountMinor||0)/100;
-          const money=Number.isFinite(amount)?new Intl.NumberFormat('en-IN',{style:'currency',currency:String(payload.currency||'INR'),maximumFractionDigits:2}).format(amount):'Amount unavailable';
+          const currency=String(payload.currency||'INR');
+          const digits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+          const amount=Number(payload.amountMinor||0)/Math.pow(10,digits);
+          const money=Number.isFinite(amount)?new Intl.NumberFormat('en-IN',{style:'currency',currency,maximumFractionDigits:digits}).format(amount):'Amount unavailable';
           detail.textContent=[payload.party||'Counterparty not specified',money,payload.date||'',payload.reference||'',event.journal_id?'Journal '+event.journal_id:''].filter(Boolean).join(' · ');
           const action=document.createElement('button');action.type='button';action.className='btn ghost';action.textContent='Acknowledge review';
           action.addEventListener('click',async()=>{action.disabled=true;try{await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',body:'{}'});await load()}catch(error){alert(error.message);action.disabled=false}});
