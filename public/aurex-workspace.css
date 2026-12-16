@@ -1403,3 +1403,86 @@ main,
 .ecosystem-orbit-mark b{font-size:15px;letter-spacing:1px}
 @media(max-width:900px){.department-ecosystem{grid-template-columns:1fr;gap:18px}.ecosystem-intro p{max-width:650px}}
 @media(max-width:600px){.department-ecosystem{margin-top:18px;padding:19px 16px;gap:16px}.ecosystem-flow{grid-template-columns:1fr 1fr;gap:8px}.ecosystem-flow>i{display:none}.ecosystem-flow-node{padding:11px}.ecosystem-foot{align-items:flex-start}.ecosystem-foot>span:first-child small{max-width:260px;line-height:1.5}.ecosystem-orbit-mark{flex:0 0 34px;width:34px;height:34px}}
+
+
+/* Businest department experience: calm, premium entrances and soft motion. */
+@keyframes businestSoftEnter{
+  from{opacity:0;transform:translate3d(0,18px,0);filter:blur(5px)}
+  to{opacity:1;transform:translate3d(0,0,0);filter:blur(0)}
+}
+@keyframes businestSoftReveal{
+  from{opacity:0;transform:translate3d(0,11px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+.department-overlay.open .department-dialog{
+  animation:businestSoftEnter .82s cubic-bezier(.2,.72,.22,1) both;
+}
+.department-overlay.open .constellation-hero,
+.department-overlay.open .constellation-section-heading,
+.department-overlay.open .department-ecosystem{
+  animation:businestSoftReveal .9s cubic-bezier(.2,.72,.22,1) both;
+}
+.department-overlay.open .department-tile{
+  animation:businestSoftReveal .78s cubic-bezier(.2,.72,.22,1) both;
+}
+.department-overlay.open .department-tile:nth-child(1){animation-delay:.08s}
+.department-overlay.open .department-tile:nth-child(2){animation-delay:.14s}
+.department-overlay.open .department-tile:nth-child(3){animation-delay:.20s}
+.department-overlay.open .department-tile:nth-child(4){animation-delay:.26s}
+.department-overlay.open .department-tile:nth-child(5){animation-delay:.32s}
+.department-overlay.open .department-tile:nth-child(6){animation-delay:.38s}
+.department-overlay.open .department-tile:nth-child(7){animation-delay:.44s}
+.department-overlay.open .department-tile:nth-child(8){animation-delay:.50s}
+.department-overlay.open .department-tile:nth-child(9){animation-delay:.56s}
+.department-workspace-preview{
+  animation:businestSoftEnter .78s cubic-bezier(.2,.72,.22,1) both;
+  transform-origin:50% 20%;
+}
+.department-workspace-preview .department-preview-content>*,
+.department-workspace-preview .department-blueprint-hero,
+.department-workspace-preview .department-blueprint-section,
+.department-workspace-preview .department-connected-strip{
+  animation:businestSoftReveal .82s cubic-bezier(.2,.72,.22,1) both;
+}
+.department-workspace-preview .department-preview-content>*:nth-child(1){animation-delay:.06s}
+.department-workspace-preview .department-preview-content>*:nth-child(2){animation-delay:.12s}
+.department-workspace-preview .department-preview-content>*:nth-child(3){animation-delay:.18s}
+.department-workspace-preview .department-preview-content>*:nth-child(4){animation-delay:.24s}
+.department-workspace-preview .department-preview-content>*:nth-child(5){animation-delay:.30s}
+.department-workspace-preview .department-preview-content>*:nth-child(6){animation-delay:.36s}
+.department-blueprint .department-blueprint-hero{animation-delay:.08s}
+.department-blueprint .department-blueprint-section:nth-of-type(2){animation-delay:.20s}
+.department-blueprint .department-blueprint-section:nth-of-type(3){animation-delay:.32s}
+.department-blueprint .department-connected-strip{animation-delay:.42s}
+.department-workspace-preview .department-preview-card,
+.department-workspace-preview .department-flow-step,
+.department-workspace-preview button,
+.department-workspace-preview input,
+.department-workspace-preview select,
+.department-workspace-preview textarea,
+.department-tile,
+.department-ecosystem .ecosystem-flow-node{
+  transition:transform .42s cubic-bezier(.2,.72,.22,1),box-shadow .42s cubic-bezier(.2,.72,.22,1),border-color .42s ease,background-color .42s ease,opacity .42s ease;
+}
+.department-workspace-preview .department-preview-card:hover,
+.department-workspace-preview .department-flow-step:hover,
+.department-ecosystem .ecosystem-flow-node:hover{
+  transform:translate3d(0,-3px,0);
+}
+.department-tile:hover{transform:translate3d(0,-4px,0);transition-duration:.48s}
+@media(prefers-reduced-motion:reduce){
+  .department-overlay.open .department-dialog,
+  .department-overlay.open .constellation-hero,
+  .department-overlay.open .constellation-section-heading,
+  .department-overlay.open .department-tile,
+  .department-overlay.open .department-ecosystem,
+  .department-workspace-preview,
+  .department-workspace-preview .department-preview-content>*,
+  .department-workspace-preview .department-blueprint-hero,
+  .department-workspace-preview .department-blueprint-section,
+  .department-workspace-preview .department-connected-strip{
+    animation:none!important;filter:none!important;transform:none!important;
+  }
+  .department-tile,.department-workspace-preview *,
+  .department-ecosystem .ecosystem-flow-node{transition:none!important}
+}
