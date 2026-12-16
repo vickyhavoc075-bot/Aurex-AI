@@ -118,23 +118,12 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   try {
     const account = testAccounts[accessType];
     assert.ok(account, `Missing browser test credentials for ${accessType}`);
-    const login = await context.request.post(baseUrl + '/api/auth/login', { data: account });
-    assert.equal(login.status(), 200, await login.text());
-    const setCookie = login.headers()['set-cookie'] || '';
-    const sessionMatch = setCookie.match(/(?:^|;\s*)aurex_session=([^;]+)/);
-    assert.ok(sessionMatch, 'Login response must issue the employee session cookie.');
-    await context.addCookies([{
-      name: 'aurex_session',
-      value: decodeURIComponent(sessionMatch[1]),
-      domain: new URL(baseUrl).hostname,
-      path: '/',
-      httpOnly: true,
-      secure: /;\s*Secure/i.test(setCookie),
-      sameSite: 'Strict'
-    }]);
-    const cookieJar = await context.cookies(baseUrl);
-    assert.ok(cookieJar.some(cookie => cookie.name === 'aurex_session'), 'Authenticated session cookie was not added to the browser context.');
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.locator('#demo-login-form').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('#demo-login-email').fill(account.email);
+    await page.locator('#demo-login-password').fill(account.password);
+    await page.locator('#demo-login-form button[type="submit"]').click();
+    await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     try {
       await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     } catch (error) {
