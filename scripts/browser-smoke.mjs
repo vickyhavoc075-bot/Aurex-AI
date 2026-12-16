@@ -123,7 +123,6 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     await page.locator('#demo-login-email').fill(account.email);
     await page.locator('#demo-login-password').fill(account.password);
     await page.locator('#demo-login-form button[type="submit"]').click();
-    await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     try {
       await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     } catch (error) {
