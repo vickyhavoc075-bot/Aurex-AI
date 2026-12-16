@@ -13,11 +13,11 @@ const migrations = (await fs.readdir(migrationDir))
   .sort();
 
 test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
-  skip: !process.env.DATABASE_URL ? 'Set DATABASE_URL to run live PostgreSQL migration integration test.' : false
+  skip: !process.env.MIGRATION_TEST_DATABASE_URL ? 'Set MIGRATION_TEST_DATABASE_URL to run live PostgreSQL migration integration test.' : false
 }, async () => {
   const pool = new pg.Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: process.env.DATABASE_SSL==='disable'?false:{rejectUnauthorized:true},
+    connectionString: process.env.MIGRATION_TEST_DATABASE_URL,
+    ssl: process.env.MIGRATION_TEST_DATABASE_SSL==='disable'?false:{rejectUnauthorized:true},
     max: 1
   });
   const client = await pool.connect();
