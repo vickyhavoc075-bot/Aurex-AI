@@ -13,8 +13,8 @@ const featureDefs=[
 ];
 const featureKeys=['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.activity','finance.reports','finance.clients','finance.settings'];
 const role=()=>document.body.dataset.demoRole||'user';
-const defaults=()=>Object.fromEntries(featureKeys.map(k=>[k,k==='finance.invoices'||k==='finance.documents']));
-let permissionState=defaults(),departmentUsers=[],loading=false;
+const defaults=()=>Object.fromEntries(featureKeys.map(k=>[k,['finance.overview','finance.invoices','finance.documents'].includes(k)]));
+let permissionState=defaults(),departmentUsers=[],loading=false,userPermissionLoad=null;
 function csrf(){return window.aurexCsrfToken||''}
 function headers(){const h={'Content-Type':'application/json'};if(csrf())h['X-AUREX-CSRF']=csrf();return h}
 async function api(path,options={}){const r=await fetch('/api'+path,{credentials:'same-origin',...options,headers:{...headers(),...(options.headers||{})}});const d=await r.json().catch(()=>({error:'Unreadable server response'}));if(!r.ok)throw new Error(d.error||('Request failed ('+r.status+')'));return d}
@@ -96,18 +96,28 @@ function buildSettings(){
  host.insertBefore(section,host.children[1]||null);
  loadDepartmentPermissions(section,status);
 }
+async function applyUserPermissions(){
+ try{
+  const data=await api('/permissions/me'),p=data.permissions||{};
+  const allowed={overview:!!p['finance.overview'],invoices:!!p['finance.invoices'],documents:!!p['finance.documents'],banking:!!p['finance.banking'],'working-capital':!!p['finance.working_capital'],intelligence:!!p['finance.intelligence'],activity:!!p['finance.activity']};
+  document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{const key=button.dataset.financeTab;button.hidden=!allowed[key];button.setAttribute('aria-hidden',String(!allowed[key]));});
+  document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=!p['finance.overview'];card.toggleAttribute('data-user-chart-access',!!p['finance.overview']);});
+  const report=document.getElementById('reports-open');if(report)report.hidden=!p['finance.reports'];
+  const clients=document.getElementById('clients-open');if(clients)clients.hidden=!p['finance.clients'];
+  const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=!p['finance.intelligence'];
+  const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=!p['finance.intelligence'];
+  const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true});
+ }catch(error){
+  document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{button.hidden=!['overview','invoices','documents'].includes(button.dataset.financeTab);});
+ }
+}
 function apply(){
  styles();const isUser=role()==='user';
- if(isUser){
-  const allowed={overview:true,invoices:true,documents:true,banking:false,'working-capital':false,intelligence:false,activity:false};
-  document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{const key=button.dataset.financeTab;button.hidden=!allowed[key];button.setAttribute('aria-hidden',String(!allowed[key]));});
-  const report=document.getElementById('reports-open');if(report)report.hidden=true;
-  const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=true;
-  const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=true;
-  const active=document.querySelector('#finance-workspace-container [role=tab][aria-selected=true]');if(active&&active.hidden)window.aurexSelectFinanceTab?.('overview',{keepScroll:true});
- }else{
+ if(isUser){if(!userPermissionLoad)userPermissionLoad=applyUserPermissions().finally(()=>{userPermissionLoad=null;});}
+ else{
   document.querySelectorAll('#finance-workspace-container [data-finance-tab],#finance-workspace-container .chart-card').forEach(x=>{x.hidden=false;x.removeAttribute('aria-hidden')});
   const report=document.getElementById('reports-open');if(report)report.hidden=false;
+  const clients=document.getElementById('clients-open');if(clients)clients.hidden=false;
   const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=false;
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=false;
  }
