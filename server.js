@@ -1355,9 +1355,13 @@ app.get('/api/finance/dashboard-summary', (req,res) => {
   }
 });
 
+function requirePlatformDeveloper(req,res,next){
+  if(req.user?.role!=='developer')return res.status(403).json({error:'Only a platform Developer can access database backup controls.'});
+  next();
+}
 const backupLimiter=rateLimit({windowMs:60_000,limit:2,standardHeaders:true,legacyHeaders:false});
-app.get('/api/backup/status',(req,res)=>res.json(databaseBackup.getStatus()));
-app.post('/api/backup/run',backupLimiter,async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
+app.get('/api/backup/status',requirePlatformDeveloper,(req,res)=>res.json(databaseBackup.getStatus()));
+app.post('/api/backup/run',requirePlatformDeveloper,backupLimiter,async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),
