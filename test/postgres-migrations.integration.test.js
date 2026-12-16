@@ -44,7 +44,8 @@ test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
       'ledger_customer_advance_applications','ledger_movements','ledger_audit_events',
       'fixed_assets','bank_reconciliations','bank_reconciliation_lines',
       'company_budgets','autonomy_insights','autonomy_runtime','company_documents',
-      'bank_statement_imports','bank_statement_import_lines','exchange_rates'
+      'bank_statement_imports','bank_statement_import_lines','exchange_rates',
+      'business_event_outbox','business_event_deliveries'
     ];
     const result = await client.query(
       'SELECT table_name FROM information_schema.tables WHERE table_schema=$1',
