@@ -1332,3 +1332,48 @@ main,
 .department-workspace-preview .company-data-table th{color:var(--muted);font-weight:700;background:#f8faf9}
 .department-workspace-preview .company-data-table button{margin:2px}
 .department-workspace-preview .company-data-table select{min-height:34px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+
+/* Department foundation workspaces: editorial hero, signal map and operating rhythm. */
+.department-blueprint{max-width:1180px!important;margin:5vh auto 0!important;padding-bottom:44px}
+.department-blueprint-hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(300px,.8fr);gap:clamp(22px,4vw,58px);align-items:center;padding:clamp(24px,4vw,48px);border:1px solid #dce9df;border-radius:22px;background:radial-gradient(ellipse at 88% 12%,rgba(20,145,89,.10),transparent 38%),linear-gradient(135deg,#fff 0%,#f4faf5 100%);box-shadow:0 18px 50px rgba(21,70,40,.055);overflow:hidden}
+.department-blueprint-copy h1{margin:18px 0 14px!important}
+.department-blueprint-status{display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid #cde4d4;border-radius:99px;background:#f1f8f3;color:#27764b;font-size:9px;font-weight:800;letter-spacing:1.1px}
+.department-blueprint-status i{width:7px;height:7px;border-radius:50%;background:#29945d;box-shadow:0 0 0 4px rgba(41,148,93,.10)}
+.department-blueprint-tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}
+.department-blueprint-tags span{padding:7px 9px;border:1px solid #dce9df;border-radius:7px;color:#60776a;font-size:8px;font-weight:750;letter-spacing:.8px;background:rgba(255,255,255,.75)}
+.department-signal-panel{position:relative;min-height:310px;padding:18px;border:1px solid #d9e9de;border-radius:17px;background:rgba(255,255,255,.82);box-shadow:0 12px 32px rgba(21,70,40,.055)}
+.department-signal-head{display:flex;justify-content:space-between;color:#658071;font-size:8px;font-weight:800;letter-spacing:1.2px}
+.department-signal-head b{color:#148052}
+.department-signal-core{position:relative;display:grid;place-content:center;justify-items:center;width:112px;height:112px;margin:23px auto 20px;border:1px solid #b8dbc4;border-radius:50%;background:radial-gradient(circle,#fff 0%,#e8f5ec 72%);color:#17613c;box-shadow:0 0 0 12px rgba(37,139,81,.045),0 0 0 26px rgba(37,139,81,.025)}
+.department-signal-core b{font-size:12px;letter-spacing:2px}.department-signal-core small{margin-top:5px;color:#718879;font-size:7px;letter-spacing:1px}
+.department-signal-orbit{position:absolute;inset:-14px;border:1px dashed rgba(27,128,72,.22);border-radius:50%}
+.department-signal-list{display:grid;gap:7px}
+.department-signal-list span{display:flex;align-items:center;gap:8px;padding:8px 9px;border:1px solid #e4eee7;border-radius:8px;color:#42604d;font-size:10px;background:#fbfdfb}
+.department-signal-list i{color:#168052;font-size:8px;font-style:normal;font-weight:800}.department-signal-list em{margin-left:auto;color:#8a9b90;font-size:7px;font-style:normal;font-weight:800;letter-spacing:.7px}
+.department-blueprint-section{margin-top:42px}
+.department-blueprint-heading{display:flex;justify-content:space-between;align-items:end;gap:14px;margin-bottom:16px}
+.department-blueprint-heading>div>span,.department-connected-strip>div:first-child>span{color:#178052;font-size:9px;font-weight:800;letter-spacing:1.2px}
+.department-blueprint-heading h2{margin:7px 0 0;color:#183c29;font-size:clamp(19px,2.5vw,25px);letter-spacing:-.5px}
+.department-blueprint-heading>small{color:#829287;font-size:10px}
+.department-blueprint .department-preview-grid{margin-top:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.department-blueprint .department-preview-card{position:relative;min-height:154px;padding:22px;border-radius:14px;box-shadow:0 5px 18px rgba(20,65,39,.035);transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.department-blueprint .department-preview-card:hover{transform:translateY(-3px);border-color:#a8d3b6;box-shadow:0 12px 26px rgba(20,95,52,.08)}
+.department-blueprint .department-preview-card b{font-size:17px}
+.department-blueprint .department-preview-card span{display:block;line-height:1.6}
+.department-flow-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.department-flow-step{display:grid;align-content:start;gap:9px;min-height:145px;padding:17px;border:1px solid #dfeae2;border-radius:12px;background:linear-gradient(145deg,#fff,#f8fbf8)}
+.department-flow-step small{color:#178052;font-size:8px;font-weight:800;letter-spacing:1px}
+.department-flow-step b{color:#214630;font-size:13px}
+.department-flow-step span{color:#718277;font-size:10px;line-height:1.6}
+.department-connected-strip{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-top:28px;padding:22px 24px;border:1px solid #d6e7dc;border-radius:15px;background:linear-gradient(110deg,#edf7f0,#fff)}
+.department-connected-strip>div:first-child{display:grid;gap:7px;max-width:470px}
+.department-connected-strip>div:first-child>b{color:#173e29;font-size:16px}
+.department-connected-strip>div:first-child>small{color:#6e8175;font-size:10px;line-height:1.6}
+.department-connected-nodes{display:flex;align-items:center;gap:9px;flex-wrap:wrap;color:#178052}
+.department-connected-nodes span{padding:9px 11px;border:1px solid #cfe2d5;border-radius:8px;background:#fff;color:#42634e;font-size:8px;font-weight:800;letter-spacing:.7px}
+.department-connected-nodes i{font-style:normal;color:#83a590}
+.department-blueprint .department-preview-note{border:1px solid #e0ebe3;background:#f0f6f1}
+.department-blueprint .department-preview-note b{color:#315e40}
+@media(max-width:850px){.department-blueprint-hero{grid-template-columns:1fr}.department-signal-panel{max-width:520px;width:100%;margin:auto}.department-flow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.department-connected-strip{align-items:flex-start;flex-direction:column}}
+@media(max-width:640px){.department-blueprint{margin-top:4vh!important}.department-blueprint-hero{padding:20px;border-radius:16px}.department-blueprint-heading{align-items:flex-start;flex-direction:column}.department-blueprint .department-preview-grid{grid-template-columns:1fr}.department-flow-grid{grid-template-columns:1fr 1fr}.department-flow-step{min-height:135px;padding:13px}.department-connected-strip{padding:18px}.department-connected-nodes{gap:6px}.department-connected-nodes span{padding:8px}.department-blueprint .department-preview-note{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.department-blueprint .department-preview-card{transition:none}}
