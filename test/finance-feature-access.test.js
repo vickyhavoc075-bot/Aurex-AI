@@ -31,6 +31,7 @@ test('finance features map to their intended access keys',()=>{
   assert.equal(financeFeatureForRequest('/finance/open-items'),'finance.working_capital');
   assert.equal(financeFeatureForRequest('/ai/ask'),'finance.intelligence');
   assert.equal(financeFeatureForRequest('/ledger/audit-events'),'finance.activity');
+  assert.equal(financeFeatureForRequest('/departments/finance/business-events'),'finance.activity');
 });
 test('unmapped routes do not inherit a Finance feature permission',()=>{
   assert.equal(financeFeatureForRequest('/health'),null);
