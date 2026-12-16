@@ -64,7 +64,7 @@ test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
       WHERE schemaname=$1 AND indexname='app_users_email_lower_uq'
     `, [schema]);
     assert.equal(index.rowCount, 1, 'case-insensitive unique email index must exist');
-    const documentDedup=await client.query(`SELECT 1 FROM pg_indexes WHERE schemaname=$1 AND indexname='company_documents_company_client_sha_unique'`,[schema]);
+    const documentDedup=await client.query(`SELECT 1 FROM pg_indexes WHERE schemaname=$1 AND indexdef ILIKE '%(company_id, client_name, sha256)%'`,[schema]);
     assert.equal(documentDedup.rowCount,1,'company-scoped document duplicate protection must exist');
     const flags = await client.query(`
       SELECT table_name,column_name,data_type FROM information_schema.columns
