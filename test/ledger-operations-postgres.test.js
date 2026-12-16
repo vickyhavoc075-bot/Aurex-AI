@@ -106,3 +106,52 @@ test('PostgreSQL supplier advance application rechecks both balances under lock'
   assert.ok(tx.some(call=>call.sql.includes('FOR UPDATE')));
   assert.ok(tx.some(call=>call.sql.includes('INSERT INTO ledger_supplier_advance_applications')));
 });
+
+
+test('PostgreSQL bank reconciliation accepts a zero closing balance and signed overdraft balances',async()=>{
+  const tx=[];
+  const db={
+    async query(sql){
+      if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+      if(sql.includes('FROM journal_entries e JOIN journal_lines'))return {rows:[{id:'j-overdraft',entry_date:'2026-12-02',currency:'INR',net_minor:'-1000'}]};
+      if(sql.includes('SELECT 1 FROM bank_reconciliation_lines'))return {rows:[]};
+      if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'-1000'}]};
+      if(sql.includes('AS net_minor'))return {rows:[{net_minor:'-1000'}]};
+      throw new Error('Unexpected query: '+sql);
+    },
+    async transaction(work){
+      return work({async query(sql,values=[]){
+        tx.push({sql,values});
+        if(sql.includes('SELECT 1 FROM bank_reconciliation_lines'))return {rows:[]};
+        if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'-1000'}]};
+        if(sql.includes('AS net_minor'))return {rows:[{net_minor:'-1000'}]};
+        return {rows:[],rowCount:1};
+      }});
+    }
+  };
+  const result=await reconcileBankPostgres(db,{
+    companyId:'co-1',actorUserId:'user-1',accountCode:'1010',
+    statementStart:'2026-12-01',statementEnd:'2026-12-31',
+    statementClosingBalance:-10,matchedEntries:[{journalEntryId:'j-overdraft',statementAmount:-10}]
+  });
+  assert.equal(result.reconciled,true);
+  assert.equal(result.statementClosingMinor,-1000);
+  assert.equal(result.differenceMinor,0);
+  assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliations')&&call.values[5]===-1000));
+});
+
+test('PostgreSQL bank reconciliation accepts a zero statement closing balance',async()=>{
+  const db={
+    async query(sql){
+      if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+      if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'0'}]};
+      if(sql.includes('AS net_minor'))return {rows:[{net_minor:'0'}]};
+      throw new Error('Unexpected query: '+sql);
+    },
+    async transaction(work){return work({async query(sql){if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'0'}]};if(sql.includes('AS net_minor'))return {rows:[{net_minor:'0'}]};return {rows:[],rowCount:1};}});}
+  };
+  const result=await reconcileBankPostgres(db,{companyId:'co-1',actorUserId:'user-1',accountCode:'1010',statementStart:'2026-12-01',statementEnd:'2026-12-31',statementClosingBalance:0,matchedEntries:[]});
+  assert.equal(result.reconciled,true);
+  assert.equal(result.statementClosingMinor,0);
+  assert.equal(result.differenceMinor,0);
+});
