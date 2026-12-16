@@ -185,6 +185,34 @@
     if(!response.ok)throw new Error(data.error||'The department request could not be completed.');
     return data;
   }
+  function mountDepartmentEventInbox(key,view){
+    const section=document.createElement('section');section.className='department-module-form';section.style.marginTop='22px';
+    const heading=document.createElement('h2');heading.textContent='Business impact inbox';
+    const note=document.createElement('p');note.className='sub';note.textContent='Verified Finance events routed to this department. Acknowledging confirms review only; it does not create or change departmental records.';
+    const list=document.createElement('div');list.className='company-empty';list.textContent='Loading routed events…';section.append(heading,note,list);
+    const host=view.querySelector('.department-preview-content');if(host)host.append(section);else view.append(section);
+    async function load(){
+      try{
+        const data=await departmentApi('/api/departments/'+encodeURIComponent(key)+'/business-events?limit=100');
+        list.replaceChildren();
+        const events=data.events||[];
+        if(!events.length){list.textContent='No pending Finance events for this department.';return}
+        events.forEach(event=>{
+          const payload=event.payload_json&&typeof event.payload_json==='object'?event.payload_json:(()=>{try{return JSON.parse(event.payload_json||'{}')}catch{return {}}})();
+          const card=document.createElement('article');card.className='department-preview-card';card.style.margin='8px 0';
+          const title=document.createElement('b');title.textContent=String(event.event_type||'Finance event').replace(/^finance\./,'').replace(/_/g,' ');
+          const detail=document.createElement('p');detail.className='sub';
+          const amount=Number(payload.amountMinor||0)/100;
+          const money=Number.isFinite(amount)?new Intl.NumberFormat('en-IN',{style:'currency',currency:String(payload.currency||'INR'),maximumFractionDigits:2}).format(amount):'Amount unavailable';
+          detail.textContent=[payload.party||'Counterparty not specified',money,payload.date||'',payload.reference||'',event.journal_id?'Journal '+event.journal_id:''].filter(Boolean).join(' · ');
+          const action=document.createElement('button');action.type='button';action.className='btn ghost';action.textContent='Acknowledge review';
+          action.addEventListener('click',async()=>{action.disabled=true;try{await departmentApi('/api/departments/'+encodeURIComponent(key)+'/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',body:'{}'});await load()}catch(error){alert(error.message);action.disabled=false}});
+          card.append(title,detail,action);list.append(card);
+        });
+      }catch(error){list.textContent='Business impact inbox unavailable: '+error.message}
+    }
+    load();
+  }
   function openDepartmentWorkspace(key){
     const profile=departmentProfiles[key];if(!profile)return;
     document.querySelector('.department-workspace-preview')?.remove();
@@ -222,6 +250,7 @@
       }
       form.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(form);status.textContent='Saving…';const payload={name:data.get('name'),customerName:data.get('customerName'),stage:data.get('stage'),amountMinor:Math.round(Number(data.get('amount')||0)*100),probability:Number(data.get('probability')||0),expectedCloseDate:data.get('expectedCloseDate')||null,ownerEmail:data.get('ownerEmail'),nextAction:data.get('nextAction'),notes:data.get('notes'),currency:'INR'};try{await departmentApi('/api/departments/sales/opportunities',{method:'POST',body:JSON.stringify(payload)});form.reset();status.textContent='Opportunity saved.';await loadSales()}catch(error){status.textContent=error.message}});
       loadSales().catch(error=>{list.textContent=error.message});
+      mountDepartmentEventInbox(key,view);
       return;
     }
     if(key==='workforce'){
@@ -238,8 +267,10 @@
       employeeForm.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(employeeForm),payload=Object.fromEntries(data.entries());employeeStatus.textContent='Saving…';try{await departmentApi('/api/departments/workforce/employees',{method:'POST',body:JSON.stringify(payload)});employeeForm.reset();employeeStatus.textContent='Employee saved.';await loadWorkforce()}catch(error){employeeStatus.textContent=error.message}});
       leaveForm.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(leaveForm),payload=Object.fromEntries(data.entries());leaveStatus.textContent='Saving…';try{await departmentApi('/api/departments/workforce/leave-requests',{method:'POST',body:JSON.stringify(payload)});leaveForm.reset();leaveStatus.textContent='Leave request saved.';await loadWorkforce()}catch(error){leaveStatus.textContent=error.message}});
       loadWorkforce().catch(error=>{employeeList.textContent=error.message;leaveList.textContent=error.message});
+      mountDepartmentEventInbox(key,view);
       return;
     }
+    mountDepartmentEventInbox(key,view);
     const workflowSteps={
       inventory:['Capture stock movement','Understand demand','Review replenishment','Improve stock health'],
       procurement:['Raise a purchase need','Compare supplier options','Approve commitments','Track cost and delivery'],
