@@ -12,7 +12,7 @@ import { extractDocument } from '../document-worker.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
 import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres, postBankStatementLinePostgres } from '../ledger-operations-postgres.js';
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
-import { publishDepartmentEvent } from '../business-event-engine.js';
+import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -971,6 +971,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [id,companyId,asset.name,asset.reference,costMinor,residualMinor,asset.usefulLifeMonths,asset.method,asset.acquisitionDate,asset.inServiceDate,journalId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId})]);
+        await publishBusinessEvent(client,{companyId,actorUserId:req.user.id,sourceType:'fixed_asset_registered',sourceId:id,journalId,date:asset.acquisitionDate,currency:company.base_currency,amountMinor:costMinor,party:asset.name,reference:asset.reference,transaction:{type:'fixed_asset_registered'}});
       });
       res.status(201).json({registered:true,assetId:id});
     } catch(error) {
@@ -1013,6 +1014,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:row.id,throughDate,depreciationMinor:recalculated.depreciationMinor,accumulatedAfterMinor:recalculated.accumulatedAfterMinor})]);
+        await publishBusinessEvent(client,{companyId,actorUserId:req.user.id,sourceType:'fixed_asset_depreciation',sourceId:sourceId,journalId,date:throughDate,currency:company.base_currency,amountMinor:recalculated.depreciationMinor,party:row.name,reference:row.reference,transaction:{type:'fixed_asset_depreciation'}});
       });
       res.status(201).json({posted:true,journalId,depreciationMinor:postedCalc.depreciationMinor,accumulatedDepreciationMinor:postedCalc.accumulatedAfterMinor,remainingDepreciableMinor:postedCalc.remainingDepreciableMinor});
     } catch(error) {
