@@ -8,7 +8,7 @@ function eventTargets(sourceType, transaction = {}) {
   if(['payroll_run','payroll_statutory_payment'].includes(type)) ['workforce','risk'].forEach(x=>targets.add(x));
   if(['tax_liability','tax_payment','gst_payment','tds_payment'].includes(type)) ['risk'].forEach(x=>targets.add(x));
   if(['loan_received','loan_repayment','investor_funding','owner_contribution','investment_purchase','other_income_receipt'].includes(type)) ['strategy','risk'].forEach(x=>targets.add(x));
-  if(['fixed_asset_purchase','fixed_asset_depreciation','fixed_asset_disposal'].includes(type)) ['operations','strategy'].forEach(x=>targets.add(x));
+  if(['fixed_asset_purchase','fixed_asset_registered','fixed_asset_depreciation','fixed_asset_disposal'].includes(type)) ['operations','strategy'].forEach(x=>targets.add(x));
   if(type==='cash_balance_adjustment') targets.add('risk');
   if(type==='bank_statement_line') ['strategy','risk'].forEach(x=>targets.add(x));
   if(transaction.purchaseAccountCode==='1200'||transaction.inventoryImpact===true) targets.add('inventory');
