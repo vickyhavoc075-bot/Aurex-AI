@@ -17,6 +17,7 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
         transactionCalls.push({sql,values});
         if(sql.includes('SELECT id FROM journal_entries'))return {rows:[]};
         if(sql.includes('SELECT journal_entry_id FROM ledger_references'))return {rows:[]};
+        if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
         return {rows:[],rowCount:1};
       }});
     }
@@ -37,6 +38,8 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
   assert.equal(transactionCalls.filter(call=>call.sql.includes('INSERT INTO journal_lines')).length,2);
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO ledger_references')));
   assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO ledger_audit_events')));
+  assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO business_event_outbox')));
+  assert.ok(transactionCalls.some(call=>call.sql.includes('INSERT INTO business_event_deliveries')));
   assert.ok(transactionCalls.every(call=>!call.sql.includes('?')));
   assert.ok(poolCalls.length>=3);
 });
