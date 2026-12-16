@@ -102,7 +102,7 @@ async function applyUserPermissions(){
   const allowed={overview:!!p['finance.overview'],invoices:!!p['finance.invoices'],documents:!!p['finance.documents'],banking:!!p['finance.banking'],'working-capital':!!p['finance.working_capital'],intelligence:!!p['finance.intelligence'],activity:!!p['finance.activity']};
   document.querySelectorAll('#finance-workspace-container [data-finance-tab]').forEach(button=>{const key=button.dataset.financeTab;button.hidden=!allowed[key];button.setAttribute('aria-hidden',String(!allowed[key]));});
   document.querySelectorAll('#finance-workspace-container .chart-card').forEach(card=>{card.hidden=!p['finance.overview'];card.toggleAttribute('data-user-chart-access',!!p['finance.overview']);});
-  const report=document.getElementById('reports-open');if(report)report.hidden=!p['finance.reports'];
+  const report=document.getElementById('reports-open');if(!p['finance.reports']){if(report)report.hidden=true;}else if(report)report.hidden=false;
   const clients=document.getElementById('clients-open');if(clients)clients.hidden=!p['finance.clients'];
   const monitor=document.getElementById('autonomy-monitor');if(monitor)monitor.hidden=!p['finance.intelligence'];
   const health=document.getElementById('autonomy-monitor-card');if(health)health.hidden=!p['finance.intelligence'];
