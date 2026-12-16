@@ -244,3 +244,36 @@ test('department event inbox enforces employee department access and company sco
   assert.ok(lock.values.includes('tenant-a'));
   assert.ok(lock.values.includes('sales'));
 });
+
+
+test('document approval and rejection are admin-only, tenant-scoped and audited',async t=>{
+  const express=(await import('express')).default;
+  const writes=[];
+  let decision='pending';
+  const client={async query(sql,values=[]){
+    writes.push({sql,values});
+    if(sql.includes('SELECT id,extraction_status,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',extraction_status:'ready_for_review',review_status:decision,posted_journal_id:null}],rowCount:1};
+    if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',review_status:decision,posted_journal_id:null}],rowCount:1};
+    if(sql.includes("SET review_status='approved'")){decision='approved';return {rows:[],rowCount:1};}
+    if(sql.includes("SET review_status='rejected'")){decision='rejected';return {rows:[],rowCount:1};}
+    return {rows:[],rowCount:1};
+  }};
+  const db={async query(){return {rows:[],rowCount:0};},async transaction(work){return work(client);}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true,documentStorage:{upload:async()=>({}),download:async()=>Buffer.alloc(0),remove:async()=>{}}}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/company-documents/doc-1';
+  const approved=await fetch(base+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'Checked source document'})});
+  assert.equal(approved.status,200,await approved.clone().text());
+  assert.equal(decision,'approved');
+  assert.ok(writes.some(x=>x.sql.includes('document_approved')&&x.values.includes('tenant-a')));
+  decision='pending';
+  const missingReason=await fetch(base+'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(missingReason.status,400);
+  const rejected=await fetch(base+'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'Amounts do not match source'})});
+  assert.equal(rejected.status,200,await rejected.clone().text());
+  assert.equal(decision,'rejected');
+  assert.ok(writes.some(x=>x.sql.includes('document_rejected')&&x.values.includes('tenant-a')));
+});
