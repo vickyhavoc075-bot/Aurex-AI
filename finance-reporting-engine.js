@@ -280,6 +280,7 @@ async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={
     trialBalance:{asOf,totalDebitsMinor:trialBalanceDebitMinor,totalCreditsMinor:trialBalanceCreditMinor,
       balanced:trialBalanceDebitMinor===trialBalanceCreditMinor,accounts:trialBalanceAccounts},
     cashPosition:{asOf,cashMinor,accounts:cashRows.map(a=>({accountCode:a.code,account:a.name,balanceMinor:signedBalance(a)}))},
+    taxSummary:summarizeTaxAccounts(allAsOf),
     workingCapital:{asOf,receivablesMinor:receivables.reduce((n,r)=>n+r.outstanding_minor,0),payablesMinor:payables.reduce((n,r)=>n+r.outstanding_minor,0),
       receivables:receivables.map(r=>({party:r.party_key,reference:r.external_reference,invoiceDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor})),
       payables:payables.map(r=>({party:r.party_key,reference:r.external_reference,billDate:r.entry_date,originalMinor:r.original_minor,settledMinor:r.settled_minor,advanceAppliedMinor:r.advance_minor,outstandingMinor:r.outstanding_minor}))},
