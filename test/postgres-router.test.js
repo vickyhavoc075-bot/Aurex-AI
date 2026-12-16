@@ -268,12 +268,12 @@ test('document approval and rejection are admin-only, tenant-scoped and audited'
   const approved=await fetch(base+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'Checked source document'})});
   assert.equal(approved.status,200,await approved.clone().text());
   assert.equal(decision,'approved');
-  assert.ok(writes.some(x=>x.sql.includes('document_approved')&&x.values.includes('tenant-a')));
+  assert.ok(writes.some(x=>x.values?.includes('document_approved')&&x.values.includes('tenant-a')));
   decision='pending';
   const missingReason=await fetch(base+'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
   assert.equal(missingReason.status,400);
   const rejected=await fetch(base+'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'Amounts do not match source'})});
   assert.equal(rejected.status,200,await rejected.clone().text());
   assert.equal(decision,'rejected');
-  assert.ok(writes.some(x=>x.sql.includes('document_rejected')&&x.values.includes('tenant-a')));
+  assert.ok(writes.some(x=>x.values?.includes('document_rejected')&&x.values.includes('tenant-a')));
 });
