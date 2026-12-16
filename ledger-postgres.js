@@ -11,6 +11,28 @@ const one=async(client,sql,values=[]) => (await client.query(sql,values)).rows[0
 const many=async(client,sql,values=[]) => (await client.query(sql,values)).rows;
 const num=value=>Number(value||0);
 const reject=(message,status=409)=>{throw new LedgerPostingError(message,status)};
+async function payrollOutstanding(client,companyId,party,reference) {
+  const run=await one(client,`SELECT r.journal_entry_id,
+      COALESCE(SUM(CASE WHEN l.account_code='2160' THEN l.credit_minor-l.debit_minor ELSE 0 END),0) AS employee_minor,
+      COALESCE(SUM(CASE WHEN l.account_code='2170' THEN l.credit_minor-l.debit_minor ELSE 0 END),0) AS employer_minor
+    FROM ledger_references r JOIN journal_lines l ON l.journal_entry_id=r.journal_entry_id AND l.company_id=r.company_id
+    WHERE r.company_id=$1 AND r.source_type='payroll_run' AND r.party_key=$2 AND r.external_reference=$3
+    GROUP BY r.journal_entry_id`,[companyId,party,reference]);
+  if(!run)return null;
+  const paid=await one(client,`SELECT COALESCE(SUM(tax_minor),0) AS employee_paid_minor,
+      COALESCE(SUM(amount_minor-tax_minor),0) AS employer_paid_minor
+    FROM ledger_movements WHERE company_id=$1 AND source_type='payroll_statutory_payment' AND party_key=$2 AND external_reference=$3`,
+    [companyId,party,reference]);
+  return {employeeMinor:Math.max(0,num(run.employee_minor)-num(paid?.employee_paid_minor)),
+    employerMinor:Math.max(0,num(run.employer_minor)-num(paid?.employer_paid_minor))};
+}
+function validatePayrollRemittance(journal,outstanding) {
+  if(!outstanding)reject('No posted payroll run with this period reference was found.');
+  const employee=journal.lines.filter(line=>line.accountCode==='2160'&&line.debitMinor>0).reduce((sum,line)=>sum+line.debitMinor,0);
+  const employer=journal.lines.filter(line=>line.accountCode==='2170'&&line.debitMinor>0).reduce((sum,line)=>sum+line.debitMinor,0);
+  if(employee>outstanding.employeeMinor)reject('Employee deductions remitted exceed the unpaid amount for this payroll period.');
+  if(employer>outstanding.employerMinor)reject('Employer contributions remitted exceed the unpaid amount for this payroll period.');
+}
 
 export async function postTransactionPostgres(db,{companyId,actorUserId,transaction}) {
   const sourceTypeInput=String(transaction?.type||'');
@@ -19,13 +41,14 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const company=await one(db,'SELECT base_currency FROM companies WHERE id=$1',[companyId]);
   if(!company)reject('Company ledger was not found.',404);
   const isOpenItem=['sales','purchase','tax'].includes(sourceTypeInput);
-  const dueDate=isOpenItem?String(transaction.dueDate||transaction.date||''):null;
-  const expectedDate=isOpenItem?String(transaction.expectedDate||transaction.dueDate||transaction.date||''):null;
+  const hasForecastReference=isOpenItem||sourceTypeInput==='payroll';
+  const dueDate=hasForecastReference?String(transaction.dueDate||transaction.date||''):null;
+  const expectedDate=hasForecastReference?String(transaction.expectedDate||transaction.dueDate||transaction.date||''):null;
   const validIsoDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
-  if(isOpenItem&&(!validIsoDate(dueDate)||!validIsoDate(expectedDate)||dueDate<String(transaction.date||'')||expectedDate<String(transaction.date||'')))reject('Enter valid due and expected payment dates on or after the invoice date.',400);
+  if(hasForecastReference&&(!validIsoDate(dueDate)||!validIsoDate(expectedDate)||dueDate<String(transaction.date||'')||expectedDate<String(transaction.date||'')))reject('Enter valid due and expected payment dates on or after the transaction date.',400);
   const journal=buildTransactionJournal(transaction,company.base_currency);
   const party=journal.counterparty.toLowerCase(),reference=journal.externalReference.toLowerCase();
-  const cashOutTypes=['supplier_advance','supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund'];
+  const cashOutTypes=['supplier_advance','supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund','payroll_run','payroll_statutory_payment'];
   const needsSourceBalance=cashOutTypes.includes(journal.sourceType)||journal.sourceType==='cash_transfer'||(journal.sourceType==='cash_balance_adjustment'&&transaction.adjustmentDirection==='decrease');
   let sourceAccount=null,cashRequiredMinor=0;
   if(needsSourceBalance) {
@@ -53,6 +76,11 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     const required=journal.lines.filter(line=>line.accountCode==='2100').reduce((sum,line)=>sum+line.debitMinor,0);
     const available=await one(db,'SELECT COALESCE(SUM(credit_minor-debit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,'2100']);
     if(num(available?.balance_minor)<required)reject('The tax payment exceeds the recorded general tax liability.');
+  }
+
+  if(journal.sourceType==='payroll_statutory_payment') {
+    if(!reference)reject('Enter the original payroll period reference for this remittance.',400);
+    validatePayrollRemittance(journal,await payrollOutstanding(db,companyId,party,reference));
   }
 
   let refundContext=null;
@@ -92,7 +120,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     if(principal>num(movement?.principal_minor))reject('The loan principal repayment exceeds the amount of principal recorded as received from this lender.');
   }
 
-  if(journal.externalReference&&['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance'].includes(journal.sourceType)) {
+  if(journal.externalReference&&['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance','payroll_run'].includes(journal.sourceType)) {
     const duplicate=await one(db,'SELECT journal_entry_id FROM ledger_references WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,journal.sourceType,party,reference]);
     if(duplicate)reject('An invoice or supplier bill with this reference is already recorded for this party.',409);
   }
@@ -121,6 +149,9 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const journalId=crypto.randomUUID();
   await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    if(journal.sourceType==='payroll_statutory_payment') {
+      validatePayrollRemittance(journal,await payrollOutstanding(client,companyId,party,reference));
+    }
     if(refundContext) {
       const originalLines=await many(client,'SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE journal_entry_id=$1 AND company_id=$2',[refundContext.originalJournalId,companyId]);
       const originalGross=journal.sourceType==='customer_refund'
@@ -204,17 +235,21 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
         [journalId,companyId,index+1,line.accountCode,line.debitMinor,line.creditMinor,line.memo]);
     }
-    if(['customer_refund','supplier_refund','loan_received','loan_repayment'].includes(journal.sourceType)) {
+    if(['customer_refund','supplier_refund','loan_received','loan_repayment','payroll_statutory_payment'].includes(journal.sourceType)) {
       const amountMinor=journal.sourceType==='loan_received'
         ?journal.lines.filter(line=>line.accountCode==='2300'&&line.creditMinor>0).reduce((n,line)=>n+line.creditMinor,0)
         :journal.sourceType==='loan_repayment'
           ?journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
-          :journal.totalDebitMinor;
+          :journal.sourceType==='payroll_statutory_payment'
+            ?journal.lines.filter(line=>['2160','2170'].includes(line.accountCode)&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
+            :journal.totalDebitMinor;
       const taxMinor=journal.sourceType==='customer_refund'
         ?journal.lines.filter(line=>OUTPUT_GST_CODES.includes(line.accountCode)&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
         :journal.sourceType==='supplier_refund'
           ?journal.lines.filter(line=>INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0).reduce((n,line)=>n+line.creditMinor,0)
-          :0;
+          :journal.sourceType==='payroll_statutory_payment'
+            ?journal.lines.filter(line=>line.accountCode==='2160'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0)
+            :0;
       await client.query('INSERT INTO ledger_movements(id,company_id,source_type,party_key,external_reference,amount_minor,tax_minor,journal_entry_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
         [crypto.randomUUID(),companyId,journal.sourceType,party,reference,amountMinor,taxMinor,journalId]);
     }

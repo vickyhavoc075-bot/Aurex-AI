@@ -93,7 +93,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
 
   // Management cash-flow classification uses the transaction's recorded source type.
   // Unknown source types remain explicitly unclassified rather than being guessed.
-  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt']);
+  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt','payroll_run','payroll_statutory_payment']);
   const investingTypes=new Set(['fixed_asset_purchase','fixed_asset_disposal','investment_purchase']);
   const financingTypes=new Set(['investor_funding','owner_contribution','loan_received','loan_repayment']);
   const cashFlowEntries=db.prepare(`SELECT e.id,e.entry_date,e.source_type,e.source_id,e.description,
