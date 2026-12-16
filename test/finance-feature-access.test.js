@@ -2,14 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {financeFeatureForRequest} from '../finance-feature-access.js';
 
-test('bank statement review routes require the Banking feature',()=>{
-  assert.equal(financeFeatureForRequest('/bank-statement-lines/line-1/match'),'finance.banking');
-  assert.equal(financeFeatureForRequest('/bank-statement-imports/import-1/reconcile'),'finance.banking');
-  assert.equal(financeFeatureForRequest('/ledger/reconcile-bank'),'finance.banking');
+test('bank statement review and fixed-asset routes require Banking access',()=>{
+  for(const path of [
+    '/bank-statement-lines/line-1/match',
+    '/bank-statement-imports/import-1/reconcile',
+    '/ledger/reconcile-bank',
+    '/ledger/opening-balances',
+    '/ledger/fixed-assets',
+    '/ledger/fixed-assets/asset-1/depreciate'
+  ])assert.equal(financeFeatureForRequest(path),'finance.banking',path);
 });
 test('transaction posting uses the permission for the actual transaction class',()=>{
-  for(const type of ['sales','purchase','tax'])assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type}}),'finance.invoices');
-  for(const type of ['received','paid','tax-paid','loan-in','loan-out','transfer','adjustment'])assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type}}),'finance.banking');
+  for(const type of ['sales','purchase'])assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type}}),'finance.invoices');
+  assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type:'tax'}}),'finance.working_capital');
+  for(const type of ['received','paid','tax-paid','tds-paid','gst-paid','payroll','payroll-settlement','loan-in','loan-out','transfer','adjustment','supplier-advance','advance','investor','capital','income','asset-buy','refund-out','refund-in','investment','asset-sale']) {
+    assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type}}),'finance.banking',type);
+  }
+  assert.equal(financeFeatureForRequest('/ledger/post-transaction',{transaction:{type:'unknown'}}),'finance.overview');
 });
 test('finance features map to their intended access keys',()=>{
   assert.equal(financeFeatureForRequest('/company-documents'),'finance.documents');
