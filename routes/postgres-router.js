@@ -166,7 +166,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
       if(!['developer','admin','user'].includes(role))return res.status(400).json({error:'Choose Developer, Admin or User.'});
       if(role==='admin')return res.status(409).json({error:'The existing Admin account is already configured and will remain unchanged.'});
-      if(role==='developer'&&req.user.role!=='admin')return res.status(403).json({error:'Only the existing Admin account can create the Developer account.'});
+      if(role==='developer'&&req.user.role!=='developer')return res.status(403).json({error:'Developer accounts can only be provisioned by an existing Developer account or a separately authorised platform bootstrap.'});
       const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
       await db.transaction(async client=>{
         await client.query('SELECT pg_advisory_xact_lock(724190342)');
