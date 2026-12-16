@@ -168,7 +168,7 @@ export async function applyAdvancePostgres(db,{companyId,actorUserId,kind,party,
     :{applied:true,journalId,amountMinor,remainingAdvanceMinor:finalBalances.advanceOriginal-finalBalances.advanceApplied-amountMinor,remainingInvoiceMinor:finalBalances.invoiceOriginal-finalBalances.invoiceSettled-finalBalances.invoiceAdvanced-amountMinor};
 }
 
-export async function postBankStatementLinePostgres(db,{companyId,actorUserId,lineId,counterAccountCode,memo=''}) {
+export async function postBankStatementLinePostgres(db,{companyId,actorUserId,lineId,counterAccountCode,cashAccountCode='1010',memo=''}) {
   const id=crypto.randomUUID();
   const result=await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
@@ -196,7 +196,10 @@ export async function postBankStatementLinePostgres(db,{companyId,actorUserId,li
     await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
       VALUES($1,$2,$3,$4,'bank_statement_line',$5,$6,$7,$7)`,
       [id,companyId,String(line.line_date).slice(0,10),currency,line.id,description,total]);
-    const cashCode='1010';
+    const cashCode=String(cashAccountCode||'');
+    if(!['1000','1010'].includes(cashCode))reject('Choose the bank account that owns this statement before posting.');
+    const cashAccount=await one(client,'SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=TRUE',[companyId,cashCode]);
+    if(!cashAccount)reject('The selected bank account is inactive or unavailable.');
     const first=debitCash?{account:cashCode,debit:total,credit:'0'}:{account:accountCode,debit:total,credit:'0'};
     const second=debitCash?{account:accountCode,debit:'0',credit:total}:{account:cashCode,debit:'0',credit:total};
     await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,$3,$4,$5,$6)',
@@ -209,7 +212,7 @@ export async function postBankStatementLinePostgres(db,{companyId,actorUserId,li
     await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
       [companyId,actorUserId,'bank_statement_line_posted',line.id,JSON.stringify({journalId:id,counterAccountCode:accountCode,counterAccountName:account.name,direction,amountMinor:total,currency,description})]);
     await publishBusinessEvent(client,{companyId,actorUserId,sourceType:'bank_statement_line',sourceId:line.id,journalId:id,date:String(line.line_date).slice(0,10),currency,amountMinor:Number(amount),party:line.description,reference:line.reference||'',transaction:{type:'bank_statement_line'}});
-    return {posted:true,journalId:id,lineId:line.id,amountMinor:total,currency,counterAccountCode:accountCode};
+    return {posted:true,journalId:id,lineId:line.id,amountMinor:total,currency,counterAccountCode:accountCode,cashAccountCode:cashCode};
   });
   return result;
 }
