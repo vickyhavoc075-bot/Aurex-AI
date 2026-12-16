@@ -20,7 +20,7 @@ import { sanitizeFinanceWorkspaceState } from './finance-workspace-state.js';
 import { createPostgresDatabase } from './db/postgres.js';
 import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
 import { createPostgresRouter } from './routes/postgres-router.js';
-import { financeFeatureForRequest } from './finance-feature-access.js';
+import { financeFeatureForRequest, hasFinanceFeatureAccess } from './finance-feature-access.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -378,9 +378,7 @@ function requireEmployeeSession(req,res,next){
    const featureKey=financeFeatureForRequest(req.path,req.body);
    if(featureKey&&isPostgresMode){
     const permission=await db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(req.user.id,req.user.company_id,featureKey);
-    const basicFeatureAllowed=(req.user.departments||[]).includes('finance')&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(featureKey);
-    const featureAllowed=permission?Number(permission.allowed)===1:basicFeatureAllowed;
-    if(!featureAllowed)return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
+    if(!hasFinanceFeatureAccess({departments:req.user.departments||[],featureKey,permission}))return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
    }
   }
   if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
