@@ -702,3 +702,20 @@ test('company Finance workspace state restores from and syncs to the server', ()
 test('returning to Finance home hides the platform administration panel', () => {
   assert.match(html, /var panels=\[[^;]*"platform-companies-panel"\]/);
 });
+
+
+test('each department workspace is mounted before Sales and Workforce early returns', async () => {
+  const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+  const start = workspace.indexOf('function openDepartmentWorkspace(key)');
+  const end = workspace.indexOf("department.querySelectorAll('[data-department]')", start);
+  assert.ok(start >= 0 && end > start, 'department workspace router must exist');
+  const router = workspace.slice(start, end);
+  const mount = router.indexOf('document.body.append(view)');
+  assert.ok(mount >= 0, 'department page must be mounted');
+  assert.ok(mount < router.indexOf("if(key==='sales')"), 'Sales page must be mounted before its early return');
+  assert.ok(mount < router.indexOf("if(key==='workforce')"), 'Workforce page must be mounted before its early return');
+  assert.match(router, /if\(key==='sales'\)[\s\S]*LIVE DEPARTMENT · SALES & REVENUE/);
+  assert.match(router, /if\(key==='workforce'\)[\s\S]*LIVE DEPARTMENT · WORKFORCE \/ HR/);
+  assert.match(router, /profile\.name/);
+  assert.doesNotMatch(router, /document\.body\.append\(view\)[\s\S]*document\.body\.append\(view\)/);
+});
