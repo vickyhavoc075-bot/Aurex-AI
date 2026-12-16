@@ -12,19 +12,20 @@ const migrations = (await fs.readdir(migrationDir))
   .filter(name => /^\d{4}_[a-z0-9_-]+\.sql$/.test(name))
   .sort();
 
-test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
+test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
   skip: !process.env.MIGRATION_TEST_DATABASE_URL ? 'Set MIGRATION_TEST_DATABASE_URL to run live PostgreSQL migration integration test.' : false
 }, async () => {
-  const pool = new pg.Pool({
-    connectionString: process.env.MIGRATION_TEST_DATABASE_URL,
-    ssl: process.env.MIGRATION_TEST_DATABASE_SSL==='disable'?false:{rejectUnauthorized:true},
-    max: 1
-  });
-  const client = await pool.connect();
-  const schema = 'aurex_test_' + crypto.randomBytes(8).toString('hex');
+  const ssl=process.env.MIGRATION_TEST_DATABASE_SSL==='disable'?false:{rejectUnauthorized:true};
+  const adminPool=new pg.Pool({connectionString:process.env.MIGRATION_TEST_DATABASE_URL,ssl,max:1});
+  const databaseName='aurex_migration_'+crypto.randomBytes(8).toString('hex');
+  let pool=null,client=null,created=false;
   try {
-    await client.query('CREATE SCHEMA ' + schema);
-    await client.query('SET search_path TO ' + schema);
+    await adminPool.query('CREATE DATABASE "'+databaseName+'"');
+    created=true;
+    const targetUrl=new URL(process.env.MIGRATION_TEST_DATABASE_URL);
+    targetUrl.pathname='/'+databaseName;
+    pool=new pg.Pool({connectionString:targetUrl.toString(),ssl,max:1});
+    client=await pool.connect();
     for (const migration of migrations) {
       const sql = await fs.readFile(path.join(migrationDir, migration), 'utf8');
       await client.query('BEGIN');
@@ -48,38 +49,34 @@ test('PostgreSQL Finance migrations apply cleanly in an isolated schema', {
       'business_event_outbox','business_event_deliveries'
     ];
     const result = await client.query(
-      'SELECT table_name FROM information_schema.tables WHERE table_schema=$1',
-      [schema]
+      "SELECT table_name FROM information_schema.tables WHERE table_schema='public'"
     );
     const actual = new Set(result.rows.map(row => row.table_name));
     for (const table of expected) assert.ok(actual.has(table), 'missing table: ' + table);
     const fk = await client.query(`
       SELECT count(*)::int AS count
       FROM information_schema.table_constraints
-      WHERE constraint_schema=$1 AND constraint_type='FOREIGN KEY'
-    `, [schema]);
+      WHERE constraint_schema='public' AND constraint_type='FOREIGN KEY'
+    `);
     assert.ok(fk.rows[0].count >= 15, 'expected tenant and ledger foreign keys');
     const index = await client.query(`
       SELECT 1 FROM pg_indexes
-      WHERE schemaname=$1 AND indexname='app_users_email_lower_uq'
-    `, [schema]);
+      WHERE schemaname='public' AND indexname='app_users_email_lower_uq'
+    `);
     assert.equal(index.rowCount, 1, 'case-insensitive unique email index must exist');
-    const documentDedup=await client.query(`SELECT 1 FROM pg_indexes WHERE schemaname=$1 AND indexdef ILIKE '%(company_id, client_name, sha256)%'`,[schema]);
+    const documentDedup=await client.query(`SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexdef ILIKE '%(company_id, client_name, sha256)%'`);
     assert.equal(documentDedup.rowCount,1,'company-scoped document duplicate protection must exist');
     const flags = await client.query(`
       SELECT table_name,column_name,data_type FROM information_schema.columns
-      WHERE table_schema=$1 AND ((table_name='app_users' AND column_name IN ('active','email_verified'))
+      WHERE table_schema='public' AND ((table_name='app_users' AND column_name IN ('active','email_verified'))
         OR (table_name='ledger_accounts' AND column_name='is_active'))
-    `, [schema]);
+    `);
     assert.equal(flags.rows.length, 3);
     assert.ok(flags.rows.every(row => row.data_type === 'smallint'), 'legacy 0/1 flags must remain compatible');
   } finally {
-    try {
-      await client.query('RESET search_path');
-      await client.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
-    } finally {
-      client.release();
-      await pool.end();
-    }
+    if(client)client.release();
+    if(pool)await pool.end();
+    if(created)await adminPool.query('DROP DATABASE IF EXISTS "'+databaseName+'"');
+    await adminPool.end();
   }
 });
