@@ -12,6 +12,7 @@ const BANKING_PATHS=[
 ];
 export function financeFeatureForRequest(pathname,body={}) {
   const path=String(pathname||'').split('?')[0];
+  if(path.startsWith('/departments/finance/business-events'))return 'finance.activity';
   if(path.startsWith('/company-documents')||path.startsWith('/documents'))return 'finance.documents';
   if(path.startsWith('/clients'))return 'finance.clients';
   if(path.startsWith('/finance/reports'))return 'finance.reports';
