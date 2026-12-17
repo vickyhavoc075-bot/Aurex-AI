@@ -560,7 +560,7 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     const allowedDepartments=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
     if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
     if(!departments.length||departments.some(value=>!allowedDepartments.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
     if (await db.prepare('SELECT 1 FROM app_users WHERE lower(email)=lower(?)').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
     const countRow=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
