@@ -542,9 +542,14 @@ app.post('/api/auth/logout',(req,res)=>{
 app.get('/api/account/config', accountManagementRequired, (_req,res) => {
  res.json({maxActiveUsers:3,selfRegistrationEnabled,emailVerificationEnabled,signInEnabled:true});
 });
-app.get('/api/account/users', accountManagementRequired, userManagementLimiter, (req,res) => {
-  const users=db.prepare('SELECT id,email,active,email_verified,role,departments_json,created_at FROM app_users WHERE company_id=? ORDER BY created_at,id').all(req.user.company_id);
-  res.json({activeCount:users.filter(u=>u.active===1).length,users:users.map(u=>({id:u.id,email:u.email,active:u.active===1,emailVerified:u.email_verified===1,role:u.role,departments:JSON.parse(u.departments_json||'[]'),createdAt:u.created_at}))});
+app.get('/api/account/users', accountManagementRequired, userManagementLimiter, async (req,res) => {
+  try {
+    const users=await db.prepare('SELECT id,email,active,email_verified,role,departments_json,created_at FROM app_users WHERE company_id=? ORDER BY created_at,id').all(req.user.company_id);
+    res.json({activeCount:users.filter(u=>Number(u.active)===1||u.active===true).length,users:users.map(u=>({id:u.id,email:u.email,active:Number(u.active)===1||u.active===true,emailVerified:Number(u.email_verified)===1||u.email_verified===true,role:u.role,departments:Array.isArray(u.departments_json)?u.departments_json:JSON.parse(u.departments_json||'[]'),createdAt:u.created_at}))});
+  } catch (err) {
+    console.error('BUSINEST employee list failed:',err?.message||err);
+    res.status(500).json({error:'Employee accounts could not be loaded. Please retry.'});
+  }
 });
 app.post('/api/account/users', accountManagementRequired, userManagementLimiter, async (req,res) => {
   try {
@@ -555,20 +560,34 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     const allowedDepartments=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
     if(!['admin','user'].includes(role))return res.status(400).json({error:'Choose Admin or User. Developer access is reserved for platform operators.'});
     if(!departments.length||departments.some(value=>!allowedDepartments.has(value)))return res.status(400).json({error:'Select valid department permissions.'});
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
-    if (db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
-    const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id).count;
-    if (activeCount>=3) return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
+    if (await db.prepare('SELECT 1 FROM app_users WHERE lower(email)=lower(?)').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
+    const countRow=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
+    if(Number(countRow?.count||0)>=3)return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
-    const createUser=db.transaction(()=>{if(db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id).count>=3)throw new Error('COMPANY_USER_LIMIT');db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));});
-    createUser();
+    if(isPostgresMode){
+      await db.runTransaction(async()=>{
+        const current=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
+        if(Number(current?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
+        await db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+        await db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));
+      });
+    }else{
+      db.transaction(()=>{
+        const current=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
+        if(Number(current?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
+        db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+        db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));
+      })();
+    }
     res.status(201).json({id,email,active:true,emailVerified:false,role,departments,message:'Employee account created and ready to sign in. Email verification is not enabled.'});
   } catch (err) {
-    if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({error:'An account with that email already exists.'});
+    if (String(err?.code||'').startsWith('SQLITE_CONSTRAINT')||String(err?.code||'').startsWith('23505')) return res.status(409).json({error:'An account with that email already exists.'});
     if(err?.message==='COMPANY_USER_LIMIT')return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
-    res.status(500).json({error:'The user account could not be created.'});
+    console.error('BUSINEST employee creation failed:',{message:err?.message,code:err?.code});
+    res.status(500).json({error:'The user account could not be created. Please retry or contact support if the problem continues.'});
   }
 });
 app.put('/api/account/users/:id/permissions',accountManagementRequired,userManagementLimiter,(req,res)=>{
