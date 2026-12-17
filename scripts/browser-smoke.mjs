@@ -25,12 +25,12 @@ server.stderr.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
 async function waitForServer() {
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
-      const response = await fetch(baseUrl);
+      const response = await fetch(baseUrl, { signal: AbortSignal.timeout(3000) });
       if (response.ok) return;
     } catch {}
     await delay(400);
   }
-  throw new Error('AUREX test server did not start.');
+  throw new Error('AUREX test server did not start within 20 seconds. Server output: ' + serverLogs.slice(-20).join(' | '));
 }
 
 const testAccounts = {
@@ -40,13 +40,15 @@ const testAccounts = {
 };
 
 async function provisionTestAccounts() {
-  const bootstrap = await fetch(baseUrl + '/api/auth/bootstrap-admin', {
+  process.stdout.write('SETUP bootstrap admin account\\n');
+  const bootstrap = await fetch(baseUrl + '/api/auth/bootstrap-admin', { signal: AbortSignal.timeout(10000),
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...testAccounts.admin, companyName: 'AUREX Browser Test' })
   });
   assert.equal(bootstrap.status, 201, await bootstrap.clone().text());
 
-  const login = await fetch(baseUrl + '/api/auth/login', {
+  process.stdout.write('SETUP authenticate admin account\\n');
+  const login = await fetch(baseUrl + '/api/auth/login', { signal: AbortSignal.timeout(10000),
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(testAccounts.admin)
   });
@@ -54,7 +56,8 @@ async function provisionTestAccounts() {
   const adminSession = await login.json();
   const cookie = String(login.headers.get('set-cookie') || '').split(';')[0];
   assert.ok(cookie.startsWith('aurex_session='));
-  const createUser = await fetch(baseUrl + '/api/account/users', {
+  process.stdout.write('SETUP create user account\\n');
+  const createUser = await fetch(baseUrl + '/api/account/users', { signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json', Cookie: cookie,
@@ -64,7 +67,8 @@ async function provisionTestAccounts() {
   });
   assert.equal(createUser.status, 201, await createUser.clone().text());
 
-  const developer = await fetch(baseUrl + '/api/auth/bootstrap-developer', {
+  process.stdout.write('SETUP bootstrap developer account\\n');
+  const developer = await fetch(baseUrl + '/api/auth/bootstrap-developer', { signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -315,39 +319,50 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   }
 }
 
-try {
-  await waitForServer();
-  await provisionTestAccounts();
-  await runDevice({
-    label: 'Laptop / desktop Chromium',
+const browserTargets = {
+  'desktop-admin': {
+    label: 'Laptop / desktop Chromium — Admin',
     engine: chromium,
     contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 },
     accessType: 'admin'
-  });
-  await runDevice({
-    label: 'Laptop / desktop Chromium — Developer access',
+  },
+  'desktop-developer': {
+    label: 'Laptop / desktop Chromium — Developer',
     engine: chromium,
     contextOptions: { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 },
     accessType: 'developer'
-  });
-  await runDevice({
-    label: 'Android Chrome (Pixel emulation) — Admin tab rail',
+  },
+  'android-admin': {
+    label: 'Android Chrome (Pixel emulation) — Admin',
     engine: chromium,
     contextOptions: { ...devices['Pixel 7'] },
     accessType: 'admin'
-  });
-  await runDevice({
-    label: 'Android Chrome (Pixel emulation) — User access',
+  },
+  'android-user': {
+    label: 'Android Chrome (Pixel emulation) — User',
     engine: chromium,
     contextOptions: { ...devices['Pixel 7'] },
     accessType: 'user'
-  });
-  await runDevice({
-    label: 'iPhone Safari (WebKit emulation)',
+  },
+  'iphone-user': {
+    label: 'iPhone Safari (WebKit emulation) — User',
     engine: webkit,
     contextOptions: { ...devices['iPhone 13'] },
     accessType: 'user'
-  });
+  }
+};
+
+try {
+  const target = process.env.AUREX_BROWSER_SMOKE_TARGET;
+  if (!target || !browserTargets[target]) {
+    throw new Error('Set AUREX_BROWSER_SMOKE_TARGET to one of: ' + Object.keys(browserTargets).join(', '));
+  }
+  process.stdout.write('SETUP start local test server for ' + target + '\\n');
+  await waitForServer();
+  process.stdout.write('SETUP local test server ready\\n');
+  await provisionTestAccounts();
+  process.stdout.write('SETUP test accounts ready\\n');
+  await runDevice(browserTargets[target]);
 } finally {
   server.kill('SIGTERM');
 }
