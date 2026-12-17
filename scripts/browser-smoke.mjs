@@ -107,9 +107,12 @@ async function auditVisibleButtonHitTargets(page, label) {
 }
 
 async function runDevice({ label, engine, contextOptions, accessType = 'developer' }) {
-  const browser = await engine.launch({ headless: true });
+  process.stdout.write(`START ${label}\n`);
+  const browser = await engine.launch({ headless: true, timeout: 30000 });
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(20000);
   const pageErrors = [];
   const failedRequests=[];
   const apiResponses=[];
