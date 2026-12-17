@@ -126,6 +126,14 @@ main,.grid,.kpis,.settings-grid,.company-fields,.company-stat-grid,.company-work
 @media(hover:none) and (pointer:coarse){
   html,body,#demo-login{ -webkit-overflow-scrolling:touch; }
 }
+
+/* Settings horizontal canvas: keep a wider layout reachable on narrow touch screens. */
+html,body{overflow-x:auto}
+#settings-panel{max-width:none}
+@media(max-width:820px) and (hover:none) and (pointer:coarse){
+  #settings-panel{width:680px;min-width:680px;margin-left:0;margin-right:0}
+  #settings-panel .settings-grid{grid-template-columns:repeat(2,minmax(210px,1fr))}
+}
 </style>
 <script>
 (function(){
@@ -2160,13 +2168,3 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
 <script src="/aurex-access-control.js" defer></script>
 </body>
 </html>
-
-
-/* Settings panel: provide a real horizontal scroll surface on narrow touch screens. */
-#settings-panel{width:100%;max-width:100%;overflow-x:auto;overflow-y:visible;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y}
-@media(max-width:820px) and (hover:none) and (pointer:coarse){
-  #settings-panel{width:680px;min-width:680px;max-width:none;margin-left:0;margin-right:0}
-  #settings-panel>.settings-grid,
-  #settings-panel>section,
-  #settings-panel>div{min-width:0}
-}
