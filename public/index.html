@@ -1735,7 +1735,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     var email=emailInput.value.trim(),password=passwordInput.value;
     try{
       var creating=mode==='create',firstSetup=creating&&!setupComplete;
-      var endpoint=firstSetup?'/api/auth/bootstrap-admin':creating?'/api/auth/create-account':'/api/auth/login';
+      var endpoint=firstSetup?'/api/auth/bootstrap-admin':creating?'/api/account/users':'/api/auth/login';
       var payload={email:email,password:password};if(firstSetup)payload.companyName=companyInput.value.trim();if(creating&&!firstSetup)payload.role=roleInput.value;
       var requestHeaders={'Content-Type':'application/json'};if(window.aurexCsrfToken)requestHeaders['X-AUREX-CSRF']=window.aurexCsrfToken;var response=await fetch(endpoint,{method:'POST',headers:requestHeaders,body:JSON.stringify(payload)});
       var result=await response.json();if(!response.ok)throw new Error(result.error||(creating?'Workspace creation failed.':'Sign in failed.'));
