@@ -1575,3 +1575,26 @@ main,
 .department-workspace-preview *{
   touch-action:auto!important;
 }
+
+
+/* Businest responsive viewport and zoom safety: keep the app inside the
+   browser viewport while preserving native vertical scrolling, pinch zoom,
+   and horizontal scrolling for wide tables/tabs. */
+html,body{
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  -webkit-text-size-adjust:100%;
+}
+body{overflow-x:clip!important}
+main{min-width:0;max-width:100%}
+main,header,section,article,aside,nav,form,.card,.kpi,.grid,.company-workspace,
+.department-overlay,.department-dialog,.constellation-dialog,.department-workspace-preview{
+  min-width:0;
+}
+img,video,canvas,svg,iframe{max-width:100%}
+input,select,textarea,button{max-width:100%}
+.grid>*{min-width:0}
+.scroll,.company-tabs{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.card table,.company-workspace table{display:block;width:100%;max-width:100%;overflow-x:auto}
+pre{max-width:100%;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
