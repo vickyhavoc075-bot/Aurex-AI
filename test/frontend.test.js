@@ -21,6 +21,8 @@ test('employee login and first-company workspace setup are available', () => {
   assert.match(html, /id="demo-login-toggle"/);
   assert.match(html, /\/api\/auth\/bootstrap-admin/);
   assert.match(html, /\/api\/auth\/login/);
+  assert.match(html, /\/api\/account\/users/);
+  assert.doesNotMatch(html, /\/api\/auth\/create-account/);
   assert.match(html, /Your company workspace has been created/);
   assert.doesNotMatch(html, /email:'demo@aurex\.ai',password:'AurexDemo@2026'/);
 });
@@ -781,7 +783,8 @@ test('User Access Management provisions Users and protects Developer bootstrap',
   assert.match(access,/value="admin" disabled/);
   assert.match(access,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
   assert.match(access,/auth\/bootstrap-developer/);
-  assert.match(access,/auth\/create-account/);
+  assert.match(access,/account\/users/);
+  assert.doesNotMatch(access,/auth\/create-account/);
   assert.match(router,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
   assert.match(router,/only be provisioned by an existing Developer/);
 });
