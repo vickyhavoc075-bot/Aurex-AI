@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>BUSINEST Finance Intelligence</title>
 <meta name="claude:search" content="A cash and working-capital dashboard prototype called BUSINEST. It forecasts 60 days of cash from invoices, bills and payroll, flags cash dips, late payers and early supplier payments, and lets you approve actions that update the forecast. Similar to a treasury or cash-flow forecasting tool. Uses sample data.">
-<meta name="viewport" content="width=1280, initial-scale=0.3, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=0.5, maximum-scale=5, user-scalable=yes, viewport-fit=cover">
 <style>
 :root{--bg:#ffffff;--surface:#ffffff;--ink:#14201b;--mute:#5d6b64;--line:#e2e8f0;--accent:#0f766e;--chart:#15803d;--link:#0f766e;--accent-ink:#ffffff;--warn:#a16207;--bad:#b42318;--good:#15803d;--band:rgba(15,118,110,.12);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -1650,7 +1650,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     if(['admin','developer'].includes(value.role)){
       if(!addAccount){addAccount=document.createElement('button');addAccount.id='aurex-add-account';addAccount.type='button';addAccount.textContent='Create account';addAccount.style.cssText='position:fixed;right:22px;bottom:22px;z-index:10001;padding:12px 18px;border:0;border-radius:10px;background:#14201b;color:#fff;font-weight:700;box-shadow:0 8px 28px #0002;cursor:pointer';document.body.appendChild(addAccount);}
       addAccount.hidden=false;
-      addAccount.onclick=function(){setMode('create');gate.hidden=false;document.body.classList.add('demo-locked');emailInput.value='';passwordInput.value='';if(roleInput)roleInput.value='developer';};
+      addAccount.onclick=function(){setMode('create');gate.hidden=false;document.body.classList.add('demo-locked');emailInput.value='';passwordInput.value='';if(roleInput)roleInput.value='user';};
     }else if(addAccount){addAccount.hidden=true;}
     if(typeof window.aurexLoadCompanyFinanceState==='function')await window.aurexLoadCompanyFinanceState();
     var role=value.role==='developer'?'developer':value.role==='admin'?'admin':'user';
