@@ -111,6 +111,21 @@ body.demo-locked main{display:none}
 #demo-continue{width:100%;padding:13px;font-size:14px;margin-top:8px}
 .demo-temporary{font-size:11px!important;text-align:center;margin-top:14px}
 
+
+/* Android zoom and accessibility scrolling: keep the document and sign-in gate scrollable. */
+html,body{min-height:100%;overflow-x:auto;overflow-y:auto;overscroll-behavior-x:auto}
+body{min-height:100vh;min-height:100dvh}
+main,.grid,.kpis,.settings-grid,.company-fields,.company-stat-grid,.company-workspace,.card{min-width:0}
+#demo-login{overflow:auto;overscroll-behavior:contain;align-content:start;justify-items:center;padding:76px 16px 24px}
+.demo-login-card{width:min(440px,100%);margin:0 auto}
+@media(max-width:560px){
+  main{width:100%;padding-left:12px;padding-right:12px}
+  .demo-login-card{padding:22px 18px}
+  .demo-access-picker{top:10px;right:12px;min-width:132px}
+}
+@media(hover:none) and (pointer:coarse){
+  html,body,#demo-login{ -webkit-overflow-scrolling:touch; }
+}
 </style>
 <script>
 (function(){
