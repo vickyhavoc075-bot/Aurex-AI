@@ -44,8 +44,19 @@ jobs:
         run: npm audit --audit-level=moderate
       - name: Run syntax checks and test suite
         run: npm test
+
   browser-smoke:
+    name: Browser smoke (${{ matrix.target }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - desktop-admin
+          - desktop-developer
+          - android-admin
+          - android-user
+          - iphone-user
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -61,7 +72,8 @@ jobs:
           npx playwright install --with-deps chromium webkit
       - name: Map test hostname for WebKit
         run: echo '127.0.0.1 aurex.test' | sudo tee -a /etc/hosts
-      - name: Test desktop, Android Chrome and iPhone Safari
+      - name: Run isolated browser smoke
         env:
           AUREX_BROWSER_SMOKE_HOST: aurex.test
+          AUREX_BROWSER_SMOKE_TARGET: ${{ matrix.target }}
         run: node scripts/browser-smoke.mjs
