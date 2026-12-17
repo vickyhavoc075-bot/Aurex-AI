@@ -20,7 +20,7 @@ import { sanitizeFinanceWorkspaceState } from './finance-workspace-state.js';
 import { createPostgresDatabase } from './db/postgres.js';
 import { createDocumentStorage, isDocumentStorageConfigured } from './storage/neon-object-storage.js';
 import { createPostgresRouter } from './routes/postgres-router.js';
-import { financeFeatureForRequest } from './finance-feature-access.js';
+import { financeFeatureForRequest, hasFinanceFeatureAccess } from './finance-feature-access.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -378,7 +378,7 @@ function requireEmployeeSession(req,res,next){
    const featureKey=financeFeatureForRequest(req.path,req.body);
    if(featureKey&&isPostgresMode){
     const permission=await db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(req.user.id,req.user.company_id,featureKey);
-    if(permission&&Number(permission.allowed)===0)return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
+    if(!hasFinanceFeatureAccess({departments:req.user.departments||[],featureKey,permission}))return res.status(403).json({error:'Your account is not authorized for this Finance feature.'});
    }
   }
   if(req.path.startsWith('/settings/')&&req.user.role!=='developer'&&req.user.role!=='admin'&&!req.user.departments.includes('finance'))return res.status(403).json({error:'Your account is not authorized for company settings.'});
@@ -1212,17 +1212,50 @@ app.get('/api/ledger/trial-balance', (req,res) => {
   }
 });
 
+function hasWorkspaceFeature(user,featureKey){
+  if(['admin','developer'].includes(user.role))return true;
+  const saved=db.prepare('SELECT allowed FROM app_user_feature_permissions WHERE user_id=? AND company_id=? AND feature_key=?').get(user.id,user.company_id,featureKey);
+  if(saved)return Number(saved.allowed)===1;
+  return (user.departments||[]).includes('finance')&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(featureKey);
+}
+function restrictWorkspaceStateForUser(user,state){
+  if(!state||typeof state!=='object'||user.role!=='user')return state;
+  const safe={...state};
+  if(!hasWorkspaceFeature(user,'finance.intelligence')){
+    for(const key of ['cash','buffer','speed','swept','recurringFlows'])delete safe[key];
+  }
+  if(!hasWorkspaceFeature(user,'finance.banking')){
+    for(const key of ['advances','capital','log'])delete safe[key];
+    if(Array.isArray(safe.transactions))safe.transactions=safe.transactions.filter(item=>['sales','purchase'].includes(String(item?.type||'')));
+  }
+  return safe;
+}
 app.get('/api/finance/workspace-state',(req,res)=>{
   try{
     const row=db.prepare('SELECT state_json,updated_at FROM finance_workspace_state WHERE company_id=?').get(req.user.company_id);
     let state=null;
     if(row?.state_json){try{state=JSON.parse(row.state_json)}catch{}}
+    state=restrictWorkspaceStateForUser(req.user,state);
     res.json({state,updatedAt:row?.updated_at||null});
   }catch{res.status(500).json({error:'Finance workspace state could not be loaded.'})}
 });
 app.put('/api/finance/workspace-state',(req,res)=>{
   try{
-    const state=sanitizeFinanceWorkspaceState(req.body?.state),serialized=JSON.stringify(state);
+    let state=sanitizeFinanceWorkspaceState(req.body?.state);
+    if(req.user.role==='user'){
+      const existingRow=db.prepare('SELECT state_json FROM finance_workspace_state WHERE company_id=?').get(req.user.company_id);
+      let existing={};try{existing=existingRow?.state_json?sanitizeFinanceWorkspaceState(JSON.parse(existingRow.state_json)):{};}catch{}
+      if(!hasWorkspaceFeature(req.user,'finance.intelligence')){
+        for(const key of ['cash','buffer','speed','swept','recurringFlows'])if(existing[key]!==undefined)state[key]=existing[key];else delete state[key];
+      }
+      if(!hasWorkspaceFeature(req.user,'finance.banking')){
+        for(const key of ['advances','capital','log'])if(existing[key]!==undefined)state[key]=existing[key];else delete state[key];
+        const restricted=(existing.transactions||[]).filter(item=>!['sales','purchase'].includes(String(item?.type||'')));
+        const permitted=(state.transactions||[]).filter(item=>['sales','purchase'].includes(String(item?.type||'')));
+        state.transactions=[...restricted,...permitted].slice(-5000);
+      }
+    }
+    const serialized=JSON.stringify(state);
     if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)return res.status(413).json({error:'Finance workspace state exceeds the 2 MB limit.'});
     db.prepare(`INSERT INTO finance_workspace_state(company_id,state_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
       ON CONFLICT(company_id) DO UPDATE SET state_json=excluded.state_json,updated_at=CURRENT_TIMESTAMP`).run(req.user.company_id,serialized);
@@ -1322,9 +1355,13 @@ app.get('/api/finance/dashboard-summary', (req,res) => {
   }
 });
 
+function requirePlatformDeveloper(req,res,next){
+  if(req.user?.role!=='developer')return res.status(403).json({error:'Only a platform Developer can access database backup controls.'});
+  next();
+}
 const backupLimiter=rateLimit({windowMs:60_000,limit:2,standardHeaders:true,legacyHeaders:false});
-app.get('/api/backup/status',(req,res)=>res.json(databaseBackup.getStatus()));
-app.post('/api/backup/run',backupLimiter,async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
+app.get('/api/backup/status',requirePlatformDeveloper,(req,res)=>res.json(databaseBackup.getStatus()));
+app.post('/api/backup/run',requirePlatformDeveloper,backupLimiter,async(req,res)=>{const status=await databaseBackup.runNow();if(status.lastError)return res.status(503).json({error:status.lastError,status});if(!status.enabled)return res.status(503).json({error:'Configure DB_PATH on persistent storage to enable database backups.',status});res.json({created:true,status})});
 app.get('/api/health', (_req,res) => res.json({
   status:'ok',
   aiConfigured:Boolean(openai),

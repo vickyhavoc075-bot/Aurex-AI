@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toMinorUnits, validateJournalEntry, buildTransactionJournal, DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
+import { toSignedMinorUnits, toMinorUnits, validateJournalEntry, buildTransactionJournal, DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
 
 const entry = {
   date: '2026-12-12',
@@ -319,4 +319,11 @@ test('payroll rejects deductions that consume or exceed gross pay',()=>{
 });
 test('payroll statutory remittance requires exact allocation to employee and employer balances',()=>{
  assert.throws(()=>buildTransactionJournal({id:'payroll-remit-bad',type:'payroll-settlement',party:'Payroll',amount:100,employeeDeductionPayment:80,employerContributionPayment:10,date:'2027-01-15',status:'completed',reference:'PAY-2026-12'},'INR'),/must equal employee deductions/i);
+});
+
+test('signed bank balances support zero and overdrafts',()=>{
+  assert.equal(toSignedMinorUnits(0,'INR'),0);
+  assert.equal(toSignedMinorUnits(125.50,'INR'),12550);
+  assert.equal(toSignedMinorUnits(-125.50,'INR'),-12550);
+  assert.throws(()=>toSignedMinorUnits(Number.NaN,'INR'));
 });

@@ -237,8 +237,9 @@
     const ledgerForecastRefresh=document.createElement('button');ledgerForecastRefresh.type='button';ledgerForecastRefresh.textContent='Refresh';
     ledgerForecastHead.append(ledgerForecastCopy,ledgerForecastRefresh);
     const ledgerForecastGrid=document.createElement('div');ledgerForecastGrid.className='finance-ledger-forecast-grid';
+    const ledgerPipelineNote=document.createElement('p');ledgerPipelineNote.className='finance-ledger-forecast-status';ledgerPipelineNote.textContent='Sales pipeline is kept separate from posted cash until an opportunity becomes an invoice.';
     const ledgerForecastStatus=document.createElement('p');ledgerForecastStatus.className='finance-ledger-forecast-status';ledgerForecastStatus.setAttribute('role','status');ledgerForecastStatus.setAttribute('aria-live','polite');ledgerForecastStatus.textContent='Loading ledger-based cash outlook…';
-    ledgerForecast.append(ledgerForecastHead,ledgerForecastGrid,ledgerForecastStatus);overview.append(ledgerForecast);
+    ledgerForecast.append(ledgerForecastHead,ledgerForecastGrid,ledgerPipelineNote,ledgerForecastStatus);overview.append(ledgerForecast);
     const moneyMinor=(value,currency)=>{try{const digits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;return new Intl.NumberFormat('en-IN',{style:'currency',currency,maximumFractionDigits:0}).format(Number(value||0)/(10**digits))}catch(error){return String(value||0)}};
     async function refreshLedgerCashForecast(){
       ledgerForecastRefresh.disabled=true;ledgerForecastStatus.textContent='Calculating from posted ledger records…';ledgerForecastGrid.replaceChildren();
@@ -247,6 +248,7 @@
         const data=await response.json();if(!response.ok)throw new Error(data.error||'Cash outlook is unavailable.');
         const values=[['Cash today',data.openingCashMinor],['Lowest projected cash',data.lowestCashMinor],['Expected inflows',data.expectedInflowsMinor],['Expected outflows',data.expectedOutflowsMinor]];
         values.forEach(([label,value])=>{const metric=document.createElement('div');metric.className='finance-ledger-forecast-metric';const caption=document.createElement('span');caption.textContent=label;const amount=document.createElement('b');amount.textContent=moneyMinor(value,data.currency||'INR');metric.append(caption,amount);ledgerForecastGrid.append(metric)});
+         const pipeline=data.salesPipeline||{};ledgerPipelineNote.textContent=pipeline.opportunityCount?'Uncommitted Sales pipeline: '+moneyMinor(pipeline.grossAmountMinor,data.currency||'INR')+' gross · '+moneyMinor(pipeline.weightedAmountMinor,data.currency||'INR')+' probability-weighted. '+moneyMinor(pipeline.weightedCloseWithinHorizonMinor,data.currency||'INR')+' weighted close value falls within this forecast window. Not included in projected cash until invoiced.':'No open Sales opportunities are currently contributing pipeline context. Pipeline never counts as posted cash.';
         ledgerForecastStatus.dataset.state=data.bufferStatus==='needs_attention'?'attention':data.bufferStatus==='healthy'?'healthy':'';
         const dateText=data.lowestDate?' · Lowest point '+data.lowestDate:'';
         ledgerForecastStatus.textContent=(data.bufferStatus==='needs_attention'?'Needs attention: projected cash falls below the configured minimum buffer.':data.bufferStatus==='healthy'?'Healthy: projected cash remains above the configured minimum buffer.':'Limited data: add and reconcile opening cash balances to establish a reliable forecast.')+dateText+' · '+data.days+' days · '+data.openItemCount+' open ledger items · '+data.recurringFlowCount+' recurring assumptions.';
@@ -489,19 +491,22 @@
     const ledgerWorkingCapital=document.createElement('section');
     ledgerWorkingCapital.className='company-stat';
     ledgerWorkingCapital.style.padding='14px';
-    ledgerWorkingCapital.innerHTML='<div class="company-head"><div><h3>Posted ledger receivables & payables</h3><p class="sub">Outstanding customer invoices and supplier bills calculated from server-posted journals and settlements.</p></div><button class="btn ghost" type="button" data-ledger-wc-refresh>Refresh</button></div><p class="sub" data-ledger-wc-status role="status" aria-live="polite">Loading ledger working capital…</p><div class="company-stat-grid" data-ledger-wc-totals></div><div data-ledger-wc-tables></div>';
+    ledgerWorkingCapital.innerHTML='<div class="company-head"><div><h3>Posted ledger receivables & payables</h3><p class="sub">Outstanding customer invoices and supplier bills calculated from server-posted journals and settlements.</p></div><button class="btn ghost" type="button" data-ledger-wc-refresh>Refresh</button></div><p class="sub" data-ledger-wc-status role="status" aria-live="polite">Loading ledger working capital…</p><div class="company-stat-grid" data-ledger-wc-totals></div><h3>GST &amp; TDS ledger position</h3><p class="sub">Posted ledger balances only. This is a management view, not a statutory return or filing.</p><div class="company-stat-grid" data-ledger-wc-tax></div><div data-ledger-wc-tables></div>';
     panelMap['working-capital'].append(ledgerWorkingCapital);
     async function refreshLedgerWorkingCapital(){
       const status=ledgerWorkingCapital.querySelector('[data-ledger-wc-status]');
       const totals=ledgerWorkingCapital.querySelector('[data-ledger-wc-totals]');
+      const taxTotals=ledgerWorkingCapital.querySelector('[data-ledger-wc-tax]');
       const tables=ledgerWorkingCapital.querySelector('[data-ledger-wc-tables]');
       const refresh=ledgerWorkingCapital.querySelector('[data-ledger-wc-refresh]');
-      refresh.disabled=true;status.textContent='Loading server-posted receivables and payables…';totals.replaceChildren();tables.replaceChildren();
+      refresh.disabled=true;status.textContent='Loading server-posted receivables, payables and tax balances…';totals.replaceChildren();taxTotals.replaceChildren();tables.replaceChildren();
       try{
         const response=await fetch('/api/finance/reports?asOf='+encodeURIComponent(new Date().toISOString().slice(0,10)),{headers:{Accept:'application/json'}});
         const payload=await response.json();if(!response.ok)throw new Error(payload.error||'Ledger working capital is unavailable.');
         const report=payload.report,exponent=new Intl.NumberFormat('en',{style:'currency',currency:report.currency||'INR'}).resolvedOptions().maximumFractionDigits;
         const money=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:report.currency||'INR'}).format(Number(value||0)/(10**exponent));
+        const tax=report.taxSummary||{};
+        [['GST input credits',tax.gstInputCreditMinor],['GST output liabilities',tax.gstOutputLiabilityMinor],['Net GST payable',tax.netGstPayableMinor],['TDS receivable',tax.tdsReceivableMinor],['TDS payable',tax.tdsPayableMinor],['Other tax liabilities',tax.otherTaxLiabilityMinor],['Net tax position',tax.netTaxPositionMinor]].forEach(([label,value])=>{const card=document.createElement('div');card.className='company-stat';const name=document.createElement('span');name.textContent=label;const amount=document.createElement('b');amount.textContent=money(value);card.append(name,amount);taxTotals.append(card)});
         [['Outstanding receivables',report.workingCapital.receivablesMinor],['Outstanding payables',report.workingCapital.payablesMinor]].forEach(([label,value])=>{
           const card=document.createElement('div');card.className='company-stat';const name=document.createElement('span');name.textContent=label;const amount=document.createElement('b');amount.textContent=money(value);card.append(name,amount);totals.append(card);
         });
@@ -522,12 +527,43 @@
     refreshLedgerWorkingCapital();
     panelMap.intelligence.append(intro('Intelligence','AI-powered insights, explanations and business signals for your Finance workspace.'));
     if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
-    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));if(activity)panelMap.activity.append(activity);
+    panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));
+    const impactInbox=document.createElement('section');impactInbox.className='finance-user-recent-activity';impactInbox.style.marginBottom='16px';
+    const impactHead=document.createElement('div');impactHead.className='finance-user-activity-head';
+    const impactCopy=document.createElement('div'),impactTitle=document.createElement('h3'),impactNote=document.createElement('p');
+    impactTitle.textContent='Business impact inbox';impactNote.textContent='Sales and Workforce changes that may affect financial forecasts and business capacity. These are signals, not posted cash.';
+    impactCopy.append(impactTitle,impactNote);const impactRefresh=document.createElement('button');impactRefresh.type='button';impactRefresh.textContent='Refresh';impactHead.append(impactCopy,impactRefresh);
+    const impactList=document.createElement('div');impactList.className='finance-user-activity-list';impactList.setAttribute('aria-live','polite');impactInbox.append(impactHead,impactList);panelMap.activity.append(impactInbox);
+    async function refreshFinanceImpactInbox(){
+      impactRefresh.disabled=true;impactList.textContent='Loading cross-department business events…';
+      try{
+        const response=await fetch('/api/departments/finance/business-events?limit=100',{headers:{Accept:'application/json'}}),data=await response.json();
+        if(!response.ok)throw new Error(data.error||'Business impact inbox is unavailable.');
+        impactList.replaceChildren();const events=data.events||[];
+        if(!events.length){impactList.textContent='No pending Sales or Workforce changes.';return}
+        events.forEach(event=>{
+          const payload=event.payload_json&&typeof event.payload_json==='object'?event.payload_json:{};
+          const row=document.createElement('div');row.className='finance-user-activity-row';
+          const marker=document.createElement('span');marker.className='finance-user-activity-marker is-edit';marker.textContent='↔';marker.setAttribute('aria-hidden','true');
+          const detail=document.createElement('div');detail.className='finance-user-activity-detail';
+          const title=document.createElement('strong');title.textContent=String(event.event_type||'Business event').replace(/_/g,' ').replace(/\./g,' · ');
+          const facts=[payload.name,payload.customer,payload.stage,payload.amountMinor!=null?moneyMinor(payload.amountMinor,payload.currency||'INR'):null,payload.expectedCloseDate,payload.fullName,payload.employeeId,payload.jobTitle,payload.department,payload.employmentType,payload.status,payload.leaveType,payload.startDate&&payload.endDate?payload.startDate+' to '+payload.endDate:null].filter(Boolean);
+          const summary=document.createElement('span');summary.textContent=facts.join(' · ')||'A department record changed. Review the source department for details.';
+          const ack=document.createElement('button');ack.type='button';ack.className='btn ghost';ack.textContent='Acknowledge review';ack.style.marginTop='6px';
+          ack.addEventListener('click',async()=>{ack.disabled=true;try{const result=await fetch('/api/departments/finance/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}),body=await result.json();if(!result.ok)throw new Error(body.error||'Could not acknowledge event.');await refreshFinanceImpactInbox()}catch(error){summary.textContent=error.message;ack.disabled=false}});
+          detail.append(title,summary,ack);const when=document.createElement('time');when.textContent=event.created_at?new Date(event.created_at).toLocaleString():'';row.append(marker,detail,when);impactList.append(row);
+        });
+      }catch(error){impactList.textContent='Business impact inbox unavailable: '+error.message}
+      finally{impactRefresh.disabled=false}
+    }
+    impactRefresh.addEventListener('click',refreshFinanceImpactInbox);
+    if(activity)panelMap.activity.append(activity);
     function selectTab(key,options){
       const targetButton=byId('finance-tab-'+key);
       if(!panelMap[key]||(targetButton&&targetButton.hidden))return;
       Object.entries(panelMap).forEach(([tabKey,panel])=>{const active=tabKey===key,button=byId('finance-tab-'+tabKey);if(button){button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;}panel.hidden=!active;});
       if(key==='invoices'||key==='banking')setEntryMode(key==='invoices'?'invoices':'transactions');
+      if(key==='activity')refreshFinanceImpactInbox();
       if(!(options&&options.keepScroll))window.scrollTo({top:Math.max(0,nav.getBoundingClientRect().top+window.scrollY-8),behavior:'smooth'});
       try{sessionStorage.setItem('aurex-finance-active-tab',key)}catch(error){}
     }

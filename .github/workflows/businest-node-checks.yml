@@ -1,5 +1,9 @@
 name: Businest Node checks
 
+concurrency:
+  group: businest-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -10,6 +14,23 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: businest_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d businest_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      MIGRATION_TEST_DATABASE_SSL: disable
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -19,5 +40,40 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: npm install
+      - name: Audit dependencies
+        run: npm audit --audit-level=moderate
       - name: Run syntax checks and test suite
         run: npm test
+
+  browser-smoke:
+    name: Browser smoke (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - desktop-admin
+          - desktop-developer
+          - android-admin
+          - android-user
+          - iphone-user
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install
+      - name: Install Playwright browsers
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium webkit
+      - name: Map test hostname for WebKit
+        run: echo '127.0.0.1 aurex.test' | sudo tee -a /etc/hosts
+      - name: Run isolated browser smoke
+        env:
+          AUREX_BROWSER_SMOKE_HOST: aurex.test
+          AUREX_BROWSER_SMOKE_TARGET: ${{ matrix.target }}
+        run: node scripts/browser-smoke.mjs

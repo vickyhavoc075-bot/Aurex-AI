@@ -185,6 +185,37 @@
     if(!response.ok)throw new Error(data.error||'The department request could not be completed.');
     return data;
   }
+  function mountDepartmentEventInbox(key,view){
+    const apiDepartment=key==='customer'?'customer_success':key;
+    const section=document.createElement('section');section.className='department-module-form';section.style.marginTop='22px';
+    const heading=document.createElement('h2');heading.textContent='Business impact inbox';
+    const note=document.createElement('p');note.className='sub';note.textContent='Verified Finance events routed to this department. Acknowledging confirms review only; it does not create or change departmental records.';
+    const list=document.createElement('div');list.className='company-empty';list.textContent='Loading routed events…';section.append(heading,note,list);
+    const host=view.querySelector('.department-preview-content');if(host)host.append(section);else view.append(section);
+    async function load(){
+      try{
+        const data=await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/business-events?limit=100');
+        list.replaceChildren();
+        const events=data.events||[];
+        if(!events.length){list.textContent='No pending Finance events for this department.';return}
+        events.forEach(event=>{
+          const payload=event.payload_json&&typeof event.payload_json==='object'?event.payload_json:(()=>{try{return JSON.parse(event.payload_json||'{}')}catch{return {}}})();
+          const card=document.createElement('article');card.className='department-preview-card';card.style.margin='8px 0';
+          const title=document.createElement('b');title.textContent=String(event.event_type||'Finance event').replace(/^finance\./,'').replace(/_/g,' ');
+          const detail=document.createElement('p');detail.className='sub';
+          const currency=String(payload.currency||'INR');
+          const digits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+          const amount=Number(payload.amountMinor||0)/Math.pow(10,digits);
+          const money=Number.isFinite(amount)?new Intl.NumberFormat('en-IN',{style:'currency',currency,maximumFractionDigits:digits}).format(amount):'Amount unavailable';
+          detail.textContent=[payload.party||'Counterparty not specified',money,payload.date||'',payload.reference||'',event.journal_id?'Journal '+event.journal_id:''].filter(Boolean).join(' · ');
+          const action=document.createElement('button');action.type='button';action.className='btn ghost';action.textContent='Acknowledge review';
+          action.addEventListener('click',async()=>{action.disabled=true;try{await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/business-events/'+encodeURIComponent(event.id)+'/acknowledge',{method:'POST',body:'{}'});await load()}catch(error){alert(error.message);action.disabled=false}});
+          card.append(title,detail,action);list.append(card);
+        });
+      }catch(error){list.textContent='Business impact inbox unavailable: '+error.message}
+    }
+    load();
+  }
   function openDepartmentWorkspace(key){
     const profile=departmentProfiles[key];if(!profile)return;
     document.querySelector('.department-workspace-preview')?.remove();
@@ -222,6 +253,7 @@
       }
       form.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(form);status.textContent='Saving…';const payload={name:data.get('name'),customerName:data.get('customerName'),stage:data.get('stage'),amountMinor:Math.round(Number(data.get('amount')||0)*100),probability:Number(data.get('probability')||0),expectedCloseDate:data.get('expectedCloseDate')||null,ownerEmail:data.get('ownerEmail'),nextAction:data.get('nextAction'),notes:data.get('notes'),currency:'INR'};try{await departmentApi('/api/departments/sales/opportunities',{method:'POST',body:JSON.stringify(payload)});form.reset();status.textContent='Opportunity saved.';await loadSales()}catch(error){status.textContent=error.message}});
       loadSales().catch(error=>{list.textContent=error.message});
+      mountDepartmentEventInbox(key,view);
       return;
     }
     if(key==='workforce'){
@@ -238,6 +270,7 @@
       employeeForm.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(employeeForm),payload=Object.fromEntries(data.entries());employeeStatus.textContent='Saving…';try{await departmentApi('/api/departments/workforce/employees',{method:'POST',body:JSON.stringify(payload)});employeeForm.reset();employeeStatus.textContent='Employee saved.';await loadWorkforce()}catch(error){employeeStatus.textContent=error.message}});
       leaveForm.addEventListener('submit',async event=>{event.preventDefault();const data=new FormData(leaveForm),payload=Object.fromEntries(data.entries());leaveStatus.textContent='Saving…';try{await departmentApi('/api/departments/workforce/leave-requests',{method:'POST',body:JSON.stringify(payload)});leaveForm.reset();leaveStatus.textContent='Leave request saved.';await loadWorkforce()}catch(error){leaveStatus.textContent=error.message}});
       loadWorkforce().catch(error=>{employeeList.textContent=error.message;leaveList.textContent=error.message});
+      mountDepartmentEventInbox(key,view);
       return;
     }
     const workflowSteps={
@@ -273,6 +306,7 @@
     workflowSteps.forEach((step,index)=>{const item=document.createElement('article');item.className='department-flow-step';const number=document.createElement('small');number.textContent='STEP 0'+(index+1);const title=document.createElement('b');title.textContent=step;const detail=document.createElement('span');detail.textContent=['Bring the right records into one place.','Make patterns and dependencies easier to understand.','Keep decisions reviewable and approval-led.','Feed verified outcomes back into the business.'][index];item.append(number,title,detail);flow.append(item);});
     const grid=view.querySelector('.department-preview-grid');
     profile.features.forEach(item=>{const card=document.createElement('article');card.className='department-preview-card';const number=document.createElement('small');number.textContent=item[0]+' / CAPABILITY';const heading=document.createElement('b');heading.textContent=item[1];const detail=document.createElement('span');detail.textContent=item[2];card.append(number,heading,detail);grid.append(card);});
+    mountDepartmentEventInbox(key,view);
     view.querySelector('.department-preview-back').addEventListener('click',()=>{view.remove();department.classList.add('open');department.querySelector('[data-department="'+key+'"]')?.focus();});
   }
   department.querySelectorAll('[data-department]').forEach(button=>button.addEventListener('click',()=>{

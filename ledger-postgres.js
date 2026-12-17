@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { buildTransactionJournal } from './ledger-engine.js';
+import { publishBusinessEvent } from './business-event-engine.js';
 
 const OUTPUT_GST_CODES=['2100','2110','2120','2130','2140'];
 const INPUT_GST_CODES=['1400','1410','1420','1430','1440'];
@@ -34,7 +35,7 @@ function validatePayrollRemittance(journal,outstanding) {
   if(employer>outstanding.employerMinor)reject('Employer contributions remitted exceed the unpaid amount for this payroll period.');
 }
 
-export async function postTransactionPostgres(db,{companyId,actorUserId,transaction}) {
+export async function postTransactionPostgres(db,{companyId,actorUserId,transaction,documentId=null}) {
   const sourceTypeInput=String(transaction?.type||'');
   if(['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='pending')reject('Invoices, supplier bills and tax liabilities must be recorded as pending. Record the actual receipt or payment as a separate verified transaction.',400);
   if(!['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='completed')reject('Receipts, payments and other completed transactions must be verified and recorded as completed.',400);
@@ -149,6 +150,17 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const journalId=crypto.randomUUID();
   await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    let linkedDocument=null;
+    if(documentId) {
+      linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
+      if(!linkedDocument)reject('The source document was not found in this company workspace.',404);
+      if(linkedDocument.review_status!=='approved')reject('A source document must be explicitly approved before its transaction can be posted.',403);
+      if(linkedDocument.posted_journal_id)reject('This source document has already been posted to the ledger.',409);
+      const expectedDocumentType=sourceTypeInput==='sales'?'sales_invoice':sourceTypeInput==='purchase'?'supplier_bill':null;
+      let extractedDocument=null;
+      try{extractedDocument=typeof linkedDocument.extraction_json==='string'?JSON.parse(linkedDocument.extraction_json):linkedDocument.extraction_json;}catch{}
+      if(!expectedDocumentType||extractedDocument?.document_type!==expectedDocumentType)reject('The approved source document type does not match this sales invoice or supplier bill. No journal was posted.',409);
+    }
     if(journal.sourceType==='payroll_statutory_payment') {
       validatePayrollRemittance(journal,await payrollOutstanding(client,companyId,party,reference));
     }
@@ -257,6 +269,14 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType]);
     await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
       [companyId,actorUserId,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''})]);
+    await publishBusinessEvent(client,{companyId,actorUserId,sourceType:journal.sourceType,sourceId:journal.sourceId,journalId,date:journal.date,currency:journal.currency,amountMinor:journal.totalDebitMinor,party,reference,transaction});
+    if(linkedDocument) {
+      const linked=await client.query("UPDATE company_documents SET posted_journal_id=$1,updated_at=now() WHERE id=$2 AND company_id=$3 AND review_status='approved' AND posted_journal_id IS NULL",
+        [journalId,linkedDocument.id,companyId]);
+      if(!linked.rowCount)reject('The source document changed during posting. No journal was committed.',409);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [companyId,actorUserId,'document_posted_to_ledger',linkedDocument.id,JSON.stringify({journalId,sourceType:journal.sourceType,sourceId:journal.sourceId})]);
+    }
   });
   return {posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency};
 }

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { toMinorUnits } from './ledger-engine.js';
+import { toMinorUnits, toSignedMinorUnits } from './ledger-engine.js';
+import { publishBusinessEvent } from './business-event-engine.js';
 
 export class LedgerOperationError extends Error {
   constructor(message,status=400) { super(message); this.name='LedgerOperationError'; this.status=status; }
@@ -57,7 +58,7 @@ export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCod
   const company=await one(db,'SELECT base_currency FROM companies WHERE id=$1',[companyId]);
   if(!company)reject('Company ledger was not found.',404);
   if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd)reject('Enter a valid statement date range.');
-  const statementClosing=toMinorUnits(statementClosingBalance,company.base_currency);
+  let statementClosing;try{statementClosing=toSignedMinorUnits(statementClosingBalance,company.base_currency)}catch(error){reject(error.message)}
   if(!Array.isArray(matchedEntries)||matchedEntries.length>500)reject('Provide the bank statement transactions matched to ledger entries (maximum 500).');
   const seen=new Set(),matched=[];
   for(const [index,item] of matchedEntries.entries()) {
@@ -165,4 +166,54 @@ export async function applyAdvancePostgres(db,{companyId,actorUserId,kind,party,
   return supplier
     ?{applied:true,journalId,amountMinor,remainingAdvanceMinor:finalBalances.advanceOriginal-finalBalances.advanceApplied-amountMinor,remainingBillMinor:finalBalances.invoiceOriginal-finalBalances.invoiceSettled-finalBalances.invoiceAdvanced-amountMinor}
     :{applied:true,journalId,amountMinor,remainingAdvanceMinor:finalBalances.advanceOriginal-finalBalances.advanceApplied-amountMinor,remainingInvoiceMinor:finalBalances.invoiceOriginal-finalBalances.invoiceSettled-finalBalances.invoiceAdvanced-amountMinor};
+}
+
+export async function postBankStatementLinePostgres(db,{companyId,actorUserId,lineId,counterAccountCode,cashAccountCode='1010',memo=''}) {
+  const id=crypto.randomUUID();
+  const result=await db.transaction(async client=>{
+    await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    const line=await one(client,`SELECT l.*,i.currency,i.status AS import_status,i.account_last4,i.bank_name
+      FROM bank_statement_import_lines l JOIN bank_statement_imports i ON i.id=l.import_id AND i.company_id=l.company_id
+      WHERE l.id=$1 AND l.company_id=$2 FOR UPDATE OF l,i`,[lineId,companyId]);
+    if(!line)reject('Bank statement line was not found in this company.',404);
+    if(line.status!=='pending_review')reject('Only an unmatched statement line can be posted. It may already be matched or processed.',409);
+    if(line.import_status==='reconciled')reject('A reconciled bank statement cannot be changed. Create a reviewed adjustment instead.',409);
+    const amount=BigInt(String(line.amount_minor||0));
+    if(amount<=0n||amount>BigInt(Number.MAX_SAFE_INTEGER))reject('The statement line amount is invalid or exceeds safe posting precision.');
+    const direction=String(line.direction||'');
+    if(!['credit','debit'].includes(direction))reject('The statement line direction is invalid.');
+    const accountCode=String(counterAccountCode||'').trim();
+    if(!/^[0-9]{3,6}$/.test(accountCode)||['1000','1010','1020'].includes(accountCode))reject('Choose a valid non-cash counter-account.');
+    const account=await one(client,'SELECT code,name,account_type FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=TRUE',[companyId,accountCode]);
+    if(!account)reject('The selected counter-account is inactive or does not belong to this company.');
+    const company=await one(client,'SELECT base_currency FROM companies WHERE id=$1',[companyId]);
+    const currency=String(line.currency||company?.base_currency||'').toUpperCase();
+    if(!company||currency!==String(company.base_currency).toUpperCase())reject('The statement currency must match the company ledger currency before posting.');
+    const lineDate=line.line_date instanceof Date?line.line_date.toISOString().slice(0,10):String(line.line_date||'').slice(0,10);
+    if(!validDate(lineDate))reject('The statement line must have a valid transaction date.');
+    const debitCash=direction==='credit';
+    const total=amount.toString();
+    const description=String(memo||line.description||'Bank statement transaction').trim().slice(0,240);
+    const cashCode=String(cashAccountCode||'');
+    if(!['1000','1010'].includes(cashCode))reject('Choose the bank account that owns this statement before posting.');
+    const cashAccount=await one(client,'SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=TRUE',[companyId,cashCode]);
+    if(!cashAccount)reject('The selected bank account is inactive or unavailable.');
+    await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+      VALUES($1,$2,$3,$4,'bank_statement_line',$5,$6,$7,$7)`,
+      [id,companyId,lineDate,currency,line.id,description,total]);
+    const first=debitCash?{account:cashCode,debit:total,credit:'0'}:{account:accountCode,debit:total,credit:'0'};
+    const second=debitCash?{account:accountCode,debit:'0',credit:total}:{account:cashCode,debit:'0',credit:total};
+    await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,$3,$4,$5,$6)',
+      [id,companyId,first.account,first.debit,first.credit,description]);
+    await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,$4,$5,$6)',
+      [id,companyId,second.account,second.debit,second.credit,description]);
+    const updated=await client.query(`UPDATE bank_statement_import_lines SET status='matched',matched_journal_id=$1,review_note=$2
+      WHERE id=$3 AND company_id=$4 AND status='pending_review'`,[id,'Posted from bank statement after explicit account classification: '+accountCode,line.id,companyId]);
+    if(updated.rowCount!==1)reject('The statement line changed during posting. Refresh and review it again.',409);
+    await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+      [companyId,actorUserId,'bank_statement_line_posted',line.id,JSON.stringify({journalId:id,counterAccountCode:accountCode,counterAccountName:account.name,direction,amountMinor:total,currency,description})]);
+    await publishBusinessEvent(client,{companyId,actorUserId,sourceType:'bank_statement_line',sourceId:line.id,journalId:id,date:lineDate,currency,amountMinor:Number(amount),party:line.description,reference:line.reference||'',transaction:{type:'bank_statement_line'}});
+    return {posted:true,journalId:id,lineId:line.id,amountMinor:total,currency,counterAccountCode:accountCode,cashAccountCode:cashCode};
+  });
+  return result;
 }

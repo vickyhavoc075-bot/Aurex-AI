@@ -61,10 +61,21 @@ export function calculateLedgerCashForecast({asOf,days=60,openingCashMinor=0,cas
     limitations:['No live bank feed is assumed.','Payroll and operational costs are included only when recorded as ledger items or recurring assumptions.','Expected invoice settlement dates are estimates, not confirmed receipts.'],
     events:eventRows.sort((a,b)=>a.date.localeCompare(b.date)),points};
 }
+export function summarizeSalesPipeline(row={},currency='INR'){
+  const count=Math.max(0,Math.trunc(Number(row.open_opportunity_count)||0));
+  const gross=Math.max(0,Math.trunc(Number(row.gross_minor)||0));
+  const weighted=Math.max(0,Math.trunc(Number(row.weighted_minor)||0));
+  const horizon=Math.max(0,Math.trunc(Number(row.within_horizon_weighted_minor)||0));
+  return {opportunityCount:count,grossAmountMinor:gross,weightedAmountMinor:weighted,
+    weightedCloseWithinHorizonMinor:horizon,missingCloseDateCount:Math.max(0,Math.trunc(Number(row.missing_close_date_count)||0)),
+    excludedOtherCurrencyCount:Math.max(0,Math.trunc(Number(row.other_currency_count)||0)),currency:String(currency||'INR').toUpperCase(),
+    includedInCashForecast:false,basis:'Open Sales opportunities weighted by their recorded probability. Excluded from cash balances until converted to posted invoices and settlement assumptions.'};
+}
 export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Date().toISOString().slice(0,10)}={}){
   const date=validDate(asOf,'Forecast date');
+  const horizon=Math.max(7,Math.min(180,Math.trunc(Number(days)||60))),horizonEnd=shiftDate(date,horizon);
   const report=await buildLedgerFinancialReport(db,companyId,{asOf:date});
-  const [preferences,items,cashActivity]=await Promise.all([
+  const [preferences,items,cashActivity,salesPipelineRows]=await Promise.all([
     db.query('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=$1',[companyId]),
     db.query(`SELECT r.source_type,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,
       SUM(CASE WHEN r.source_type='customer_invoice' THEN l.debit_minor ELSE l.credit_minor END) AS gross_minor,
@@ -95,7 +106,14 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
       GROUP BY r.company_id,r.source_type,r.party_key,r.external_reference,r.due_date,r.expected_date,e.id,e.entry_date
       ORDER BY COALESCE(r.expected_date,r.due_date,e.entry_date),e.entry_date`,[companyId,date]),
     db.query(`SELECT COUNT(*)::int AS count FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id
-      WHERE l.company_id=$1 AND l.account_code IN ('1000','1010','1020') AND e.entry_date<=$2`,[companyId,date])
+      WHERE l.company_id=$1 AND l.account_code IN ('1000','1010','1020') AND e.entry_date<=$2`,[companyId,date]),
+    db.query(`SELECT COUNT(*) FILTER(WHERE currency=$4)::int AS open_opportunity_count,
+      COALESCE(SUM(amount_minor) FILTER(WHERE currency=$4),0) AS gross_minor,
+      COALESCE(SUM(ROUND(amount_minor*probability/100.0)) FILTER(WHERE currency=$4),0) AS weighted_minor,
+      COALESCE(SUM(CASE WHEN currency=$4 AND expected_close_date BETWEEN $2 AND $3 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS within_horizon_weighted_minor,
+      COUNT(*) FILTER(WHERE currency=$4 AND expected_close_date IS NULL)::int AS missing_close_date_count,
+      COUNT(*) FILTER(WHERE currency<>$4)::int AS other_currency_count
+      FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost')`,[companyId,date,horizonEnd,report.currency])
   ]);
   const preferencesRow=preferences.rows[0]||{},flows=Array.isArray(preferencesRow.recurring_flows_json)?preferencesRow.recurring_flows_json:[];
   const receivables=[],payables=[],taxes=[],payrollDues=[];
@@ -112,6 +130,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
   const result=calculateLedgerCashForecast({asOf:date,days,openingCashMinor:report.cashPosition.cashMinor,
     cashBufferMinor:preferencesRow.cash_buffer_minor,collectionSpeedDays:preferencesRow.collection_speed_days,
     receivables,payables,taxes,payrollDues,recurringFlows:flows,hasCashLedgerActivity:Number(cashActivity.rows[0]?.count||0)>0});
-  return {...result,currency:report.currency,companyId,receivablesCount:receivables.length,payablesCount:payables.length,taxLiabilityCount:taxes.length,payrollDuesCount:payrollDues.length,
+  const salesPipeline=summarizeSalesPipeline(salesPipelineRows.rows[0]||{},report.currency);
+  return {...result,currency:report.currency,companyId,receivablesCount:receivables.length,payablesCount:payables.length,taxLiabilityCount:taxes.length,payrollDuesCount:payrollDues.length,salesPipeline,
     source:'server-posted-ledger'};
 }

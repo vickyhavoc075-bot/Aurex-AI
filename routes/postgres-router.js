@@ -2,7 +2,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { cleanSnapshot, calculateSnapshot } from '../finance-engine.js';
 import crypto from 'node:crypto';
-import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits } from '../ledger-engine.js';
+import { DEFAULT_CHART_OF_ACCOUNTS, toMinorUnits, toSignedMinorUnits } from '../ledger-engine.js';
 import { buildLedgerFinancialReport } from '../finance-reporting-engine.js';
 import { buildLedgerCashForecast } from '../finance-cash-forecast.js';
 import { saveBudgetTarget, listBudgetTargets, listAutonomyInsights } from '../autonomy-engine.js';
@@ -10,12 +10,13 @@ import { fetchFxRate, validateCurrencyCode } from '../fx-engine.js';
 import { postTransactionPostgres } from '../ledger-postgres.js';
 import { extractDocument } from '../document-worker.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
-import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres } from '../ledger-operations-postgres.js';
+import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres, postBankStatementLinePostgres } from '../ledger-operations-postgres.js';
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
+import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
-const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.activity','finance.reports','finance.clients','finance.settings']);
+const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.charts','finance.activity','finance.reports','finance.clients','finance.settings']);
 
 function parseJsonArray(value) {
   if(Array.isArray(value))return value;
@@ -111,12 +112,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query("SELECT pg_advisory_xact_lock(724190339)");
         const already=await client.query("SELECT 1 FROM app_users WHERE role='developer' LIMIT 1");
         if(already.rowCount)throw new Error('DEVELOPER_EXISTS');
-        await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
-        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,'aurex-platform','developer','[]'::jsonb)",
-          [crypto.randomUUID(),email,hash,salt]);
+        const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
+        if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
+        await client.query("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,'developer','[]'::jsonb)",
+          [crypto.randomUUID(),email,hash,salt,owner.rows[0].company_id]);
       });
       res.status(201).json({created:true});
-    } catch(error) { if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A platform developer account already exists.'});res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
+    } catch(error) { if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A platform developer account already exists.'});if(error.message==='ADMIN_COMPANY_MISSING')return res.status(409).json({error:'The existing Admin workspace could not be found.'});res.status(pgError(error)).json({error:'Platform developer account could not be created.'}); }
   });
 
   router.post('/auth/bootstrap-admin',sessionLimiter,async(req,res)=>{
@@ -165,7 +167,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
       if(!['developer','admin','user'].includes(role))return res.status(400).json({error:'Choose Developer, Admin or User.'});
       if(role==='admin')return res.status(409).json({error:'The existing Admin account is already configured and will remain unchanged.'});
-      if(role==='developer'&&req.user.role!=='admin')return res.status(403).json({error:'Only the existing Admin account can create the Developer account.'});
+      if(role==='developer'&&req.user.role!=='developer')return res.status(403).json({error:'Developer accounts can only be provisioned by an existing Developer account or a separately authorised platform bootstrap.'});
       const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
       await db.transaction(async client=>{
         await client.query('SELECT pg_advisory_xact_lock(724190342)');
@@ -173,17 +175,23 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(duplicate.rowCount)throw new Error('EMAIL_EXISTS');
         const existingRole=await client.query('SELECT 1 FROM app_users WHERE role=$1 LIMIT 1',[role]);
         if(existingRole.rowCount)throw new Error(role.toUpperCase()+'_EXISTS');
-        let companyId;
-        if(role==='developer'){
-          await client.query("INSERT INTO companies(id,name,base_currency) VALUES('aurex-platform','AUREX Platform','INR') ON CONFLICT(id) DO NOTHING");
-          companyId='aurex-platform';
-        }else{
-          const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
-          if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
-          companyId=owner.rows[0].company_id;
-        }
+        const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
+        if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
+        const companyId=owner.rows[0].company_id;
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,companyId,role,JSON.stringify(role==='user'?['finance']:[])]);
+        if(role==='user'){
+          const inheritedRows=await client.query(`SELECT DISTINCT ON (p.feature_key) p.feature_key,p.allowed
+            FROM app_user_feature_permissions p
+            JOIN app_users u ON u.id=p.user_id AND u.company_id=p.company_id
+            WHERE p.company_id=$1 AND u.role='user' AND u.active=1 AND u.departments_json @> '["finance"]'::jsonb
+            ORDER BY p.feature_key,u.created_at DESC`,[companyId]);
+          const inherited=new Map(inheritedRows.rows.map(row=>[row.feature_key,Number(row.allowed)]));
+          for(const key of FEATURE_KEYS){
+            const allowed=inherited.has(key)?inherited.get(key):(['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key)?1:0);
+            await client.query('INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',[id,companyId,key,allowed,req.user.id]);
+          }
+        }
         if(role==='user')await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'employee_created',id,JSON.stringify({email,role,departments:['finance']})]);
       });
@@ -262,7 +270,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.get('/permissions/me',async(req,res)=>{
     try {
       const rows=await db.query('SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[req.user.id,req.user.company_id]);
-      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,req.user.role==='developer'||req.user.role==='admin'||(req.user.departments||[]).includes('finance')]));
+      const financeMember=(req.user.departments||[]).includes('finance');
+      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,['developer','admin'].includes(req.user.role)||(financeMember&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key))]));
       for(const row of rows.rows)permissions[row.feature_key]=Number(row.allowed)===1;
       res.json({permissions});
     } catch { res.status(500).json({error:'Feature permissions could not be loaded.'}); }
@@ -275,7 +284,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!target.rowCount||target.rows[0].role!=='user')return res.status(404).json({error:'Department User account not found.'});
       const rows=await db.query('SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2',[id,req.user.company_id]);
       const inherited=(parseJsonArray(target.rows[0].departments_json)||[]).includes('finance');
-      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,inherited]));
+      const permissions=Object.fromEntries([...FEATURE_KEYS].map(key=>[key,inherited&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key)]));
       for(const row of rows.rows)permissions[row.feature_key]=Number(row.allowed)===1;
       res.json({permissions});
     } catch { res.status(500).json({error:'Feature permissions could not be loaded.'}); }
@@ -308,6 +317,42 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   const employeeStatuses=new Set(['active','on_leave','inactive']);
   const leaveTypes=new Set(['annual','sick','personal','unpaid','other']);
 
+  router.get('/departments/:department/business-events',userLimiter,async(req,res)=>{
+    const department=String(req.params.department||'');
+    if(!DEPARTMENTS.has(department))return res.status(404).json({error:'Department not found.'});
+    return requireDepartment(department)(req,res,async()=>{
+      try {
+        const limit=Math.min(200,Math.max(1,Number(req.query.limit)||50));
+        const status=req.query.status==='all'?'all':'pending';
+        const values=[req.user.company_id,department];
+        const filter=status==='all'?'':' AND d.status=\'pending\'';
+        const rows=await db.query(`SELECT d.id,d.event_id,d.status,d.created_at,o.source_department,o.event_type,o.source_id,o.journal_id,o.payload_json,o.created_at AS event_created_at
+          FROM business_event_deliveries d JOIN business_event_outbox o ON o.id=d.event_id AND o.company_id=d.company_id
+          WHERE d.company_id=$1 AND d.target_department=$2${filter}
+          ORDER BY d.created_at DESC LIMIT ${values.length+1}`,[...values,limit]);
+        res.json({department,events:rows.rows});
+      } catch { res.status(500).json({error:'Department business events could not be loaded.'}); }
+    });
+  });
+  router.post('/departments/:department/business-events/:deliveryId/acknowledge',userLimiter,async(req,res)=>{
+    const department=String(req.params.department||'');
+    if(!DEPARTMENTS.has(department))return res.status(404).json({error:'Department not found.'});
+    return requireDepartment(department)(req,res,async()=>{
+      try {
+        const result=await db.transaction(async client=>{
+          const delivery=(await client.query('SELECT id,event_id,status FROM business_event_deliveries WHERE id=$1 AND company_id=$2 AND target_department=$3 FOR UPDATE',[req.params.deliveryId,req.user.company_id,department])).rows[0];
+          if(!delivery)return {status:404,error:'Department event not found.'};
+          if(delivery.status==='acknowledged')return {status:200,alreadyAcknowledged:true};
+          await client.query("UPDATE business_event_deliveries SET status='acknowledged',acknowledged_by=$1,acknowledged_at=now() WHERE id=$2 AND company_id=$3 AND target_department=$4 AND status='pending'",[req.user.id,delivery.id,req.user.company_id,department]);
+          await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'business_event_acknowledged',delivery.event_id,JSON.stringify({deliveryId:delivery.id,department})]);
+          return {status:200,acknowledged:true};
+        });
+        if(result.error)return res.status(result.status).json({error:result.error});
+        res.json(result);
+      } catch { res.status(500).json({error:'Department event could not be acknowledged.'}); }
+    });
+  });
+
   router.get('/departments/sales/opportunities',salesAccess,userLimiter,async(req,res)=>{
     try {
       const rows=await db.query('SELECT id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_at,updated_at FROM sales_opportunities WHERE company_id=$1 ORDER BY updated_at DESC LIMIT 500',[req.user.company_id]);
@@ -322,9 +367,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!salesStages.has(stage)||!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(probability)||probability<0||probability>100||!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Check the sales stage, amount, currency and probability.'});
       if(expected&&!/^\d{4}-\d{2}-\d{2}$/.test(expected))return res.status(400).json({error:'Expected close date must use YYYY-MM-DD.'});
       const id=crypto.randomUUID();
-      await db.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',
-        [id,req.user.company_id,name,customer,stage,amount,currency,probability,expected,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id]);
-      await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_created',id,JSON.stringify({name,customer,stage,amountMinor:amount,currency})]);
+      await db.transaction(async client=>{
+        await client.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',
+          [id,req.user.company_id,name,customer,stage,amount,currency,probability,expected,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_created',id,JSON.stringify({name,customer,stage,amountMinor:amount,currency})]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_created',sourceId:id,payload:{opportunityId:id,name,customer,stage,amountMinor:amount,currency,probability,expectedCloseDate:expected}});
+      });
       res.status(201).json({id,created:true});
     } catch(error) { res.status(error.code==='23505'?409:500).json({error:'Sales opportunity could not be saved.'}); }
   });
@@ -332,16 +380,29 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try {
       const id=String(req.params.id||''),name=String(req.body?.name||'').trim(),customer=String(req.body?.customerName||'').trim(),stage=String(req.body?.stage||'lead'),currency=String(req.body?.currency||'INR').toUpperCase(),amount=Number(req.body?.amountMinor||0),probability=Number(req.body?.probability??10);
       if(!name||!customer||!salesStages.has(stage)||!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(probability)||probability<0||probability>100||!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Check the opportunity details.'});
-      const result=await db.query('UPDATE sales_opportunities SET name=$1,customer_name=$2,stage=$3,amount_minor=$4,currency=$5,probability=$6,expected_close_date=$7,owner_email=$8,next_action=$9,notes=$10,updated_by=$11,updated_at=now() WHERE id=$12 AND company_id=$13',
-        [name,customer,stage,amount,currency,probability,req.body?.expectedCloseDate||null,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id,id,req.user.company_id]);
-      if(!result.rowCount)return res.status(404).json({error:'Opportunity not found.'});
+      const result=await db.transaction(async client=>{
+        const updated=await client.query('UPDATE sales_opportunities SET name=$1,customer_name=$2,stage=$3,amount_minor=$4,currency=$5,probability=$6,expected_close_date=$7,owner_email=$8,next_action=$9,notes=$10,updated_by=$11,updated_at=now() WHERE id=$12 AND company_id=$13 RETURNING updated_at',
+          [name,customer,stage,amount,currency,probability,req.body?.expectedCloseDate||null,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id,id,req.user.company_id]);
+        if(!updated.rowCount)return {notFound:true};
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_updated',id,JSON.stringify({name,customer,stage,amountMinor:amount,currency,probability})]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_updated',sourceId:id+':'+String(updated.rows[0].updated_at),payload:{opportunityId:id,name,customer,stage,amountMinor:amount,currency,probability,expectedCloseDate:req.body?.expectedCloseDate||null}});
+        return {updated:true};
+      });
+      if(result.notFound)return res.status(404).json({error:'Opportunity not found.'});
       res.json({updated:true});
     } catch { res.status(500).json({error:'Sales opportunity could not be updated.'}); }
   });
   router.delete('/departments/sales/opportunities/:id',salesAccess,userLimiter,async(req,res)=>{
     const id=String(req.params.id||'');
-    const result=await db.query('DELETE FROM sales_opportunities WHERE id=$1 AND company_id=$2',[id,req.user.company_id]);
-    if(!result.rowCount)return res.status(404).json({error:'Opportunity not found.'});
+    const result=await db.transaction(async client=>{
+      const row=(await client.query('SELECT id,name,customer_name,stage,amount_minor,currency FROM sales_opportunities WHERE id=$1 AND company_id=$2 FOR UPDATE',[id,req.user.company_id])).rows[0];
+      if(!row)return {notFound:true};
+      await client.query('DELETE FROM sales_opportunities WHERE id=$1 AND company_id=$2',[id,req.user.company_id]);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_deleted',id,JSON.stringify(row)]);
+      await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_deleted',sourceId:id,payload:{opportunityId:id,name:row.name,customer:row.customer_name,stage:row.stage,amountMinor:Number(row.amount_minor),currency:row.currency}});
+      return {deleted:true};
+    });
+    if(result.notFound)return res.status(404).json({error:'Opportunity not found.'});
     res.json({deleted:true});
   });
 
@@ -356,8 +417,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const fullName=String(req.body?.fullName||'').trim(),email=String(req.body?.workEmail||'').trim().toLowerCase(),title=String(req.body?.jobTitle||'').trim(),department=String(req.body?.department||'').trim(),employmentType=String(req.body?.employmentType||'full_time'),status=String(req.body?.status||'active');
       if(!fullName||fullName.length>160||!validEmail(email)||!title||title.length>160||!department||department.length>120||!employmentTypes.has(employmentType)||!employeeStatuses.has(status))return res.status(400).json({error:'Complete the employee name, work email, job title and department.'});
       const id=crypto.randomUUID();
-      await db.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',
-        [id,req.user.company_id,fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id]);
+      await db.transaction(async client=>{
+        await client.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',
+          [id,req.user.company_id,fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_employee_created',id,JSON.stringify({fullName,email,title,department,employmentType,status,startDate:req.body?.startDate||null})]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_created',sourceId:id,payload:{employeeId:id,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
+      });
       res.status(201).json({id,created:true});
     } catch(error) { res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be saved.'}); }
   });
@@ -365,9 +430,15 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try {
       const id=String(req.params.id||''),fullName=String(req.body?.fullName||'').trim(),email=String(req.body?.workEmail||'').trim().toLowerCase(),title=String(req.body?.jobTitle||'').trim(),department=String(req.body?.department||'').trim(),employmentType=String(req.body?.employmentType||'full_time'),status=String(req.body?.status||'active');
       if(!fullName||!validEmail(email)||!title||!department||!employmentTypes.has(employmentType)||!employeeStatuses.has(status))return res.status(400).json({error:'Check the employee details and status.'});
-      const result=await db.query('UPDATE hr_employees SET full_name=$1,work_email=$2,job_title=$3,department=$4,manager_email=$5,employment_type=$6,status=$7,start_date=$8,updated_by=$9,updated_at=now() WHERE id=$10 AND company_id=$11',
-        [fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id,id,req.user.company_id]);
-      if(!result.rowCount)return res.status(404).json({error:'Employee record not found.'});
+      const result=await db.transaction(async client=>{
+        const updated=await client.query('UPDATE hr_employees SET full_name=$1,work_email=$2,job_title=$3,department=$4,manager_email=$5,employment_type=$6,status=$7,start_date=$8,updated_by=$9,updated_at=now() WHERE id=$10 AND company_id=$11 RETURNING updated_at',
+          [fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id,id,req.user.company_id]);
+        if(!updated.rowCount)return {notFound:true};
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_employee_updated',id,JSON.stringify({fullName,email,title,department,employmentType,status,startDate:req.body?.startDate||null})]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_updated',sourceId:id+':'+String(updated.rows[0].updated_at),payload:{employeeId:id,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
+        return {updated:true};
+      });
+      if(result.notFound)return res.status(404).json({error:'Employee record not found.'});
       res.json({updated:true});
     } catch(error) { res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be updated.'}); }
   });
@@ -384,15 +455,26 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const employee=await db.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2',[employeeId,req.user.company_id]);
       if(!employee.rowCount)return res.status(404).json({error:'Employee record not found.'});
       const id=crypto.randomUUID();
-      await db.query('INSERT INTO hr_leave_requests(id,company_id,employee_id,leave_type,start_date,end_date,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,req.user.company_id,employeeId,leaveType,start,end,String(req.body?.reason||'').trim()||null,req.user.id]);
+      await db.transaction(async client=>{
+        await client.query('INSERT INTO hr_leave_requests(id,company_id,employee_id,leave_type,start_date,end_date,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,req.user.company_id,employeeId,leaveType,start,end,String(req.body?.reason||'').trim()||null,req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_leave_requested',id,JSON.stringify({employeeId,leaveType,start,end})]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'leave_requested',sourceId:id,payload:{leaveRequestId:id,employeeId,leaveType,startDate:start,endDate:end,status:'pending'}});
+      });
       res.status(201).json({id,created:true});
     } catch { res.status(500).json({error:'Leave request could not be saved.'}); }
   });
   router.patch('/departments/workforce/leave-requests/:id',workforceAccess,userLimiter,async(req,res)=>{
     const status=String(req.body?.status||'');
     if(!['approved','rejected'].includes(status))return res.status(400).json({error:'Choose Approved or Rejected.'});
-    const result=await db.query('UPDATE hr_leave_requests SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 AND company_id=$4 AND status=$5',[status,req.user.id,String(req.params.id||''),req.user.company_id,'pending']);
-    if(!result.rowCount)return res.status(404).json({error:'Pending leave request not found.'});
+    const result=await db.transaction(async client=>{
+      const updated=await client.query('UPDATE hr_leave_requests SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 AND company_id=$4 AND status=$5 RETURNING employee_id,leave_type,start_date,end_date',[status,req.user.id,String(req.params.id||''),req.user.company_id,'pending']);
+      if(!updated.rowCount)return {notFound:true};
+      const row=updated.rows[0];
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_leave_'+status,String(req.params.id||''),JSON.stringify({employeeId:row.employee_id,leaveType:row.leave_type,startDate:row.start_date,endDate:row.end_date})]);
+      await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'leave_'+status,sourceId:String(req.params.id||'')+':'+status,payload:{leaveRequestId:String(req.params.id||''),employeeId:row.employee_id,leaveType:row.leave_type,startDate:row.start_date,endDate:row.end_date,status}});
+      return {updated:true};
+    });
+    if(result.notFound)return res.status(404).json({error:'Pending leave request not found.'});
     res.json({updated:true,status});
   });
 
@@ -458,6 +540,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(Number(count.rows[0]?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments)]);
+        if(role==='user')for(const key of FEATURE_KEYS)await client.query(
+          'INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed,updated_by) VALUES($1,$2,$3,$4,$5)',
+          [id,req.user.company_id,key,departments.includes('finance')&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key)?1:0,req.user.id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments})]);
       });
@@ -546,7 +631,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/post-transaction',async(req,res)=>{
     try {
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction,documentId:req.body?.documentId||null});
       res.status(201).json(result);
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
@@ -703,6 +788,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({matched:true,lineId:line.id,journalEntryId:journalId});
     } catch(error) { res.status(error.status||400).json({error:error.message||'Statement line could not be matched.'}); }
   });
+  router.post('/bank-statement-lines/:id/post',requireAdmin,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
+    try {
+      const result=await postBankStatementLinePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,
+        lineId:String(req.params.id||''),counterAccountCode:req.body?.counterAccountCode,cashAccountCode:req.body?.cashAccountCode,memo:req.body?.memo||''});
+      res.status(201).json(result);
+    } catch(error) { res.status(error.status||pgError(error)).json({error:error.message||'The bank statement transaction could not be posted.'}); }
+  });
+
   router.post('/bank-statement-imports/:id/reconcile',requirePrivateDocumentStorage,async(req,res)=>{
     try {
       const companyId=req.user.company_id,item=(await db.query('SELECT * FROM bank_statement_imports WHERE id=$1 AND company_id=$2',[req.params.id,companyId])).rows[0];
@@ -711,7 +804,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||'');
       const closingBalance=Number(req.body?.closingBalance??item.closing_balance);
       const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
-      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});
+      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance))return res.status(400).json({error:'Enter and verify valid statement dates and a finite closing balance (zero and overdraft balances are supported).'});
       const accountCode=String(req.body?.accountCode||'1010');
       if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
@@ -723,7 +816,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const book=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
       const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4',[companyId,accountCode,statementStart,statementEnd])).rows[0];
       const outstanding=Number(period?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
-      const closingMinor=toMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
+      const closingMinor=toSignedMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
       if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
@@ -766,6 +859,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         FROM bank_reconciliations WHERE company_id=$1 ORDER BY statement_end DESC,created_at DESC LIMIT 100`,[req.user.company_id])).rows;
       res.json({reconciliations:rows.map(row=>({...row,statement_closing_minor:Number(row.statement_closing_minor),book_closing_minor:Number(row.book_closing_minor),difference_minor:Number(row.difference_minor)}))});
     } catch { res.status(500).json({error:'Bank reconciliation history could not be loaded.'}); }
+  });
+  router.get('/ledger/accounts',async(req,res)=>{
+    try {
+      const result=await db.query('SELECT code,name,account_type FROM ledger_accounts WHERE company_id=$1 AND is_active=TRUE ORDER BY code',[req.user.company_id]);
+      res.json({accounts:result.rows});
+    } catch { res.status(500).json({error:'Ledger accounts could not be loaded.'}); }
   });
   router.get('/ledger/journals',async(req,res)=>{
     try {
@@ -883,6 +982,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [id,companyId,asset.name,asset.reference,costMinor,residualMinor,asset.usefulLifeMonths,asset.method,asset.acquisitionDate,asset.inServiceDate,journalId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'fixed_asset_registered',id,JSON.stringify({reference:asset.reference,name:asset.name,costMinor,residualMinor,usefulLifeMonths:asset.usefulLifeMonths,acquisitionJournalId:journalId})]);
+        await publishBusinessEvent(client,{companyId,actorUserId:req.user.id,sourceType:'fixed_asset_registered',sourceId:id,journalId,date:asset.acquisitionDate,currency:company.base_currency,amountMinor:costMinor,party:asset.name,reference:asset.reference,transaction:{type:'fixed_asset_registered'}});
       });
       res.status(201).json({registered:true,assetId:id});
     } catch(error) {
@@ -925,6 +1025,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [companyId,req.user.id,'fixed_asset_depreciation_posted',journalId,JSON.stringify({assetId:row.id,throughDate,depreciationMinor:recalculated.depreciationMinor,accumulatedAfterMinor:recalculated.accumulatedAfterMinor})]);
+        await publishBusinessEvent(client,{companyId,actorUserId:req.user.id,sourceType:'fixed_asset_depreciation',sourceId:sourceId,journalId,date:throughDate,currency:company.base_currency,amountMinor:recalculated.depreciationMinor,party:row.name,reference:row.reference,transaction:{type:'fixed_asset_depreciation'}});
       });
       res.status(201).json({posted:true,journalId,depreciationMinor:postedCalc.depreciationMinor,accumulatedDepreciationMinor:postedCalc.accumulatedAfterMinor,remainingDepreciableMinor:postedCalc.remainingDepreciableMinor});
     } catch(error) {
@@ -1011,7 +1112,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.get('/company-documents',requirePrivateDocumentStorage,async(req,res)=>{
     const clientName=String(req.query.clientName||'').trim().slice(0,120);
     if(!clientName)return res.status(400).json({error:'A client name is required.'});
-    const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,
+    const rows=(await db.query(`SELECT id,client_name,category,file_name,mime_type,size_bytes,extraction_status,review_status,reviewed_by,reviewed_at,review_note,posted_journal_id,
       extraction_json,extraction_error,created_at,updated_at FROM company_documents
       WHERE company_id=$1 AND client_name=$2 ORDER BY created_at DESC`,[req.user.company_id,clientName])).rows;
     res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
@@ -1085,6 +1186,43 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const result=await db.query("UPDATE company_documents SET extraction_status='reviewed',updated_at=now() WHERE id=$1 AND company_id=$2 AND extraction_status IN ('ready_for_review','needs_review')",[req.params.id,req.user.company_id]);
     if(!result.rowCount)return res.status(409).json({error:'Only completed document extractions can be marked reviewed.'});
     res.json({reviewed:true});
+  });
+
+  router.post('/company-documents/:id/approve',requireAdmin,requirePrivateDocumentStorage,async(req,res)=>{
+    const note=String(req.body?.note||'').trim().slice(0,1000);
+    try {
+      const result=await db.transaction(async client=>{
+        const doc=(await client.query('SELECT id,extraction_status,review_status,posted_journal_id FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!doc)return {status:404,error:'Document not found.'};
+        if(!['ready_for_review','needs_review','reviewed'].includes(doc.extraction_status))return {status:409,error:'Only successfully extracted documents can be approved.'};
+        if(doc.review_status!=='pending'||doc.posted_journal_id)return {status:409,error:'This document has already received a decision or has been posted.'};
+        await client.query("UPDATE company_documents SET review_status='approved',reviewed_by=$1,reviewed_at=now(),review_note=$2,updated_at=now() WHERE id=$3 AND company_id=$4",
+          [req.user.id,note||null,doc.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'document_approved',doc.id,JSON.stringify({note})]);
+        return {approved:true,documentId:doc.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    } catch { res.status(500).json({error:'Document approval could not be saved.'}); }
+  });
+  router.post('/company-documents/:id/reject',requireAdmin,requirePrivateDocumentStorage,async(req,res)=>{
+    const note=String(req.body?.note||'').trim().slice(0,1000);
+    if(!note)return res.status(400).json({error:'Provide a reason for rejecting this document.'});
+    try {
+      const result=await db.transaction(async client=>{
+        const doc=(await client.query('SELECT id,review_status,posted_journal_id FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!doc)return {status:404,error:'Document not found.'};
+        if(doc.review_status!=='pending'||doc.posted_journal_id)return {status:409,error:'This document has already received a decision or has been posted.'};
+        await client.query("UPDATE company_documents SET review_status='rejected',reviewed_by=$1,reviewed_at=now(),review_note=$2,updated_at=now() WHERE id=$3 AND company_id=$4",
+          [req.user.id,note,doc.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'document_rejected',doc.id,JSON.stringify({note})]);
+        return {rejected:true,documentId:doc.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    } catch { res.status(500).json({error:'Document rejection could not be saved.'}); }
   });
 
   router.get('/clients',async(req,res)=>{

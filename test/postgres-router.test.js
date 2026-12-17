@@ -16,6 +16,8 @@ test('PostgreSQL router registers its async Finance and account routes', () => {
   assert.ok(paths.includes('/finance/reports'));
   assert.ok(paths.includes('/company-documents'));
   assert.ok(paths.includes('/budgets'));
+  assert.ok(paths.includes('/departments/:department/business-events'));
+  assert.ok(paths.includes('/departments/:department/business-events/:deliveryId/acknowledge'));
 });
 
 
@@ -137,8 +139,10 @@ test('PostgreSQL router covers every API endpoint used by the Finance frontend',
     .map(match => match[1].replace(/\/+$/, '')));
   const routes = [...router.matchAll(/router\.(?:get|post|put|patch|delete)\s*\(\s*['"](\/[^'"]+)/g)]
     .map(match => '/api' + match[1]);
-  const unmatched = [...apiBases].filter(path => !routes.some(route => path === route || route.startsWith(path + '/') ||
-    path.startsWith(route.replace(/:[^/]+/g, ''))));
+  const routePattern=value=>'^'+value.split('/').map(segment=>segment.startsWith(':')?'[^/]+':segment).join('/')+'(?:/|$)';
+  const unmatched = [...apiBases].filter(path => !routes.some(route =>
+    new RegExp(routePattern(route)).test(path)||new RegExp(routePattern(path)).test(route)
+  ));
   assert.deepEqual(unmatched, [], 'Finance UI API calls missing PostgreSQL routes');
 });
 
@@ -211,4 +215,203 @@ test('company employee routes cannot duplicate, demote or disable the existing A
   assert.equal(updates.length,2);
   assert.ok(updates.every(item=>item.sql.includes('role=$')));
   assert.ok(updates.every(item=>item.values.includes('user')));
+});
+
+
+test('department event inbox enforces employee department access and company scoping',async t=>{
+  const express=(await import('express')).default;
+  const queries=[];
+  const db={
+    async query(sql,values=[]){queries.push({sql,values});if(sql.includes('FROM business_event_deliveries'))return {rows:[{id:'delivery-1',event_id:'event-1',status:'pending',payload_json:{party:'Client A'}}],rowCount:1};return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){queries.push({sql,values});if(sql.includes('SELECT id,event_id,status FROM business_event_deliveries'))return {rows:[{id:'delivery-1',event_id:'event-1',status:'pending'}],rowCount:1};return {rows:[],rowCount:1};}});}
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'sales-user',company_id:'tenant-a',role:'user',departments:['sales']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/departments';
+  const forbidden=await fetch(base+'/workforce/business-events');
+  assert.equal(forbidden.status,403);
+  assert.equal(queries.length,0);
+  const inbox=await fetch(base+'/sales/business-events');
+  assert.equal(inbox.status,200);
+  assert.equal((await inbox.json()).events[0].id,'delivery-1');
+  const read=queries.find(x=>x.sql.includes('FROM business_event_deliveries'));
+  assert.ok(read.values.includes('tenant-a'));
+  assert.ok(read.values.includes('sales'));
+  const ack=await fetch(base+'/sales/business-events/delivery-1/acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(ack.status,200,await ack.clone().text());
+  const lock=queries.find(x=>x.sql.includes('SELECT id,event_id,status FROM business_event_deliveries'));
+  assert.ok(lock.values.includes('tenant-a'));
+  assert.ok(lock.values.includes('sales'));
+});
+
+
+test('document approval and rejection are admin-only, tenant-scoped and audited',async t=>{
+  const express=(await import('express')).default;
+  const writes=[];
+  let decision='pending';
+  const client={async query(sql,values=[]){
+    writes.push({sql,values});
+    if(sql.includes('SELECT id,extraction_status,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',extraction_status:'ready_for_review',review_status:decision,posted_journal_id:null}],rowCount:1};
+    if(sql.includes('SELECT id,review_status,posted_journal_id FROM company_documents'))return {rows:[{id:'doc-1',review_status:decision,posted_journal_id:null}],rowCount:1};
+    if(sql.includes("SET review_status='approved'")){decision='approved';return {rows:[],rowCount:1};}
+    if(sql.includes("SET review_status='rejected'")){decision='rejected';return {rows:[],rowCount:1};}
+    return {rows:[],rowCount:1};
+  }};
+  const db={async query(){return {rows:[],rowCount:0};},async transaction(work){return work(client);}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true,documentStorage:{upload:async()=>({}),download:async()=>Buffer.alloc(0),remove:async()=>{}}}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/company-documents/doc-1';
+  const approved=await fetch(base+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'Checked source document'})});
+  assert.equal(approved.status,200,await approved.clone().text());
+  assert.equal(decision,'approved');
+  assert.ok(writes.some(x=>x.values?.includes('document_approved')&&x.values.includes('tenant-a')));
+  decision='pending';
+  const missingReason=await fetch(base+'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(missingReason.status,400);
+  const rejected=await fetch(base+'/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:'Amounts do not match source'})});
+  assert.equal(rejected.status,200,await rejected.clone().text());
+  assert.equal(decision,'rejected');
+  assert.ok(writes.some(x=>x.values?.includes('document_rejected')&&x.values.includes('tenant-a')));
+});
+
+test('Sales opportunities and Workforce changes publish Finance events atomically',async t=>{
+  const express=(await import('express')).default;
+  const calls=[];
+  const client={async query(sql,values=[]){
+    calls.push({sql,values});
+    if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-'+calls.length}],rowCount:1};
+    return {rows:[],rowCount:1};
+  }};
+  const db={async query(){return {rows:[],rowCount:0};},async transaction(work){return work(client);}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance','sales','workforce']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api';
+  const sales=await fetch(base+'/departments/sales/opportunities',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Expansion deal',customerName:'Client A',stage:'qualified',amountMinor:250000,currency:'INR',probability:40,expectedCloseDate:'2027-01-15'})});
+  const salesBody=await sales.text();assert.equal(sales.status,201,salesBody);
+  const workforce=await fetch(base+'/departments/workforce/employees',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullName:'Employee A',workEmail:'employee-a@example.test',jobTitle:'Analyst',department:'Finance',employmentType:'full_time',status:'active',startDate:'2027-01-01'})});
+  const workforceBody=await workforce.text();assert.equal(workforce.status,201,workforceBody);
+  const events=calls.filter(x=>x.sql.includes('INSERT INTO business_event_outbox'));
+  assert.equal(events.length,2);
+  assert.ok(events.some(x=>x.values.includes('sales')&&x.values.includes('sales.opportunity_created')&&x.values.includes('tenant-a')));
+  assert.ok(events.some(x=>x.values.includes('workforce')&&x.values.includes('workforce.employee_created')&&x.values.includes('tenant-a')));
+  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,6);
+  assert.ok(calls.some(x=>x.sql.includes('INSERT INTO sales_opportunities')));
+  assert.ok(calls.some(x=>x.sql.includes('INSERT INTO hr_employees')));
+});
+
+
+test('normal Admin cannot provision a platform Developer account',async t=>{
+  const express=(await import('express')).default;
+  const db={async query(){throw new Error('database should not be reached')},async transaction(){throw new Error('database should not be reached')}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/create-account',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'developer@example.test',password:'StrongPassword123!',role:'developer'})
+  });
+  assert.equal(response.status,403,await response.clone().text());
+});
+
+
+test('Admin account creation provisions a Finance User with safe default feature permissions',async t=>{
+  const express=(await import('express')).default;
+  const calls=[];
+  const db={
+    async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){
+      calls.push({sql,values});
+      if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
+      return {rows:[],rowCount:0};
+    }});}
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/create-account',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'finance-user@example.test',password:'StrongPassword123!',role:'user'})
+  });
+  assert.equal(response.status,201,await response.clone().text());
+  const permissionWrites=calls.filter(x=>x.sql.includes('INSERT INTO app_user_feature_permissions'));
+  assert.ok(permissionWrites.some(x=>x.values[2]==='finance.documents'&&x.values[3]===1));
+  assert.ok(permissionWrites.some(x=>x.values[2]==='finance.charts'&&x.values[3]===0));
+  assert.ok(permissionWrites.some(x=>x.values[2]==='finance.banking'&&x.values[3]===0));
+});
+
+test('platform Developer bootstrap requires its secret and binds the account to the existing Admin workspace',async t=>{
+  const express=(await import('express')).default;
+  const original=process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET;
+  process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET='test-platform-bootstrap-secret-value-32-chars';
+  t.after(()=>{if(original===undefined)delete process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET;else process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET=original;});
+  const calls=[];
+  const db={
+    async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){
+      calls.push({sql,values});
+      if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
+      return {rows:[],rowCount:0};
+    }});}
+  };
+  const app=express();app.use(express.json());app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/auth/bootstrap-developer';
+  const denied=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'developer@example.test',password:'StrongPassword123!'})});
+  assert.equal(denied.status,403);
+  const created=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json','X-AUREX-Platform-Bootstrap':process.env.AUREX_PLATFORM_BOOTSTRAP_SECRET},body:JSON.stringify({email:'developer@example.test',password:'StrongPassword123!'})});
+  assert.equal(created.status,201,await created.clone().text());
+  const insert=calls.find(x=>x.sql.includes("INSERT INTO app_users")&&x.sql.includes("'developer'"));
+  assert.ok(insert);
+  assert.ok(insert.values.includes('tenant-a'));
+});
+
+
+test('new Finance Users inherit the current department feature policy',async t=>{
+  const express=(await import('express')).default;
+  const calls=[];
+  const db={
+    async query(sql,values=[]){calls.push({sql,values});return {rows:[],rowCount:0};},
+    async transaction(work){return work({async query(sql,values=[]){
+      calls.push({sql,values});
+      if(sql.includes("SELECT company_id FROM app_users WHERE role='admin'"))return {rows:[{company_id:'tenant-a'}],rowCount:1};
+      if(sql.includes('SELECT DISTINCT ON (p.feature_key)'))return {rows:[
+        {feature_key:'finance.documents',allowed:0},
+        {feature_key:'finance.banking',allowed:1},
+        {feature_key:'finance.charts',allowed:1},
+        {feature_key:'finance.reports',allowed:1}
+      ],rowCount:4};
+      return {rows:[],rowCount:0};
+    }});}
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/auth/create-account',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'next-finance-user@example.test',password:'StrongPassword123!',role:'user'})
+  });
+  assert.equal(response.status,201,await response.clone().text());
+  const writes=calls.filter(x=>x.sql.includes('INSERT INTO app_user_feature_permissions'));
+  const allowed=Object.fromEntries(writes.map(x=>[x.values[2],x.values[3]]));
+  assert.equal(allowed['finance.documents'],0);
+  assert.equal(allowed['finance.banking'],1);
+  assert.equal(allowed['finance.charts'],1);
+  assert.equal(allowed['finance.reports'],1);
+  assert.equal(allowed['finance.invoices'],1);
 });

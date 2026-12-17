@@ -733,3 +733,72 @@ test('foundation departments show an honest starter overview and empty work queu
   assert.match(workspace, /Nothing queued yet/);
   assert.match(workspace, /will appear here after this workspace is configured/);
 });
+
+
+test('document workflow exposes durable approval, rejection and source-linked posting controls',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  const ledger=await readFile(new URL('../ledger-postgres.js',import.meta.url),'utf8');
+  assert.match(html,/data-doc-approve/);
+  assert.match(html,/data-doc-reject/);
+  assert.match(html,/reviewStatus==='approved'/);
+  assert.match(html,/documentId:window\.aurexPendingDocumentId/);
+  assert.match(router,/company-documents\/:id\/approve/);
+  assert.match(router,/company-documents\/:id\/reject/);
+  assert.match(ledger,/must be explicitly approved/);
+  assert.match(ledger,/posted_journal_id/);
+  assert.match(ledger,/expectedDocumentType/);
+});
+
+test('Finance outcomes are delivered through a tenant-scoped department event inbox',async()=>{
+  const workspace=await readFile(new URL('../public/aurex-workspace.js',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  const engine=await readFile(new URL('../business-event-engine.js',import.meta.url),'utf8');
+  const financeLayout=await readFile(new URL('../public/aurex-finance-layout.js',import.meta.url),'utf8');
+  assert.match(financeLayout,/Business impact inbox/);
+  assert.match(financeLayout,/departments\/finance\/business-events/);
+  assert.match(workspace,/Business impact inbox/);
+  assert.match(workspace,/business-events/);
+  assert.match(router,/target_department=\$2/);
+  assert.match(router,/business_event_acknowledged/);
+  assert.match(engine,/business_event_outbox/);
+  assert.match(engine,/business_event_deliveries/);
+});
+
+test('Finance working capital displays GST and TDS ledger positions with filing caveat',async()=>{
+  const layout=await readFile(new URL('../public/aurex-finance-layout.js',import.meta.url),'utf8');
+  assert.match(layout,/GST &amp; TDS ledger position/);
+  assert.match(layout,/report\.taxSummary/);
+  assert.match(layout,/not a statutory return or filing/);
+});
+
+
+test('User Access Management provisions Users and protects Developer bootstrap',async()=>{
+  const access=await readFile(new URL('../public/aurex-access-control.js',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  assert.match(access,/User Access Management/);
+  assert.match(access,/value="developer"/);
+  assert.match(access,/value="admin" disabled/);
+  assert.match(access,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
+  assert.match(access,/auth\/bootstrap-developer/);
+  assert.match(access,/auth\/create-account/);
+  assert.match(router,/AUREX_PLATFORM_BOOTSTRAP_SECRET/);
+  assert.match(router,/only be provisioned by an existing Developer/);
+});
+
+
+test('basic Finance Users cannot see cash KPIs, ledger summary or AI insight panels by default',async()=>{
+  const access=await readFile(new URL('../public/aurex-access-control.js',import.meta.url),'utf8');
+  assert.match(access,/cashKpis.hidden=!p\['finance.intelligence'\]/);
+  assert.match(access,/ledgerSummary.hidden=!p\['finance.intelligence'\]/);
+  assert.match(access,/aiInsights.closest\('\.card'\).hidden=!p\['finance.intelligence'\]/);
+  assert.match(access,/card.hidden=!p\['finance.charts'\]/);
+});
+
+
+test('platform-wide database backup controls require Developer authorization',async()=>{
+  const server=await readFile(new URL('../server.js',import.meta.url),'utf8');
+  assert.match(server,/function requirePlatformDeveloper\(req,res,next\)/);
+  assert.match(server,/app\.get\('\/api\/backup\/status',requirePlatformDeveloper/);
+  assert.match(server,/app\.post\('\/api\/backup\/run',requirePlatformDeveloper/);
+});
