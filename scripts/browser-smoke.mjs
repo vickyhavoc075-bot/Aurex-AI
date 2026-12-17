@@ -4,6 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, webkit, devices } from 'playwright';
 
 const port = 4173;
+const watchdog = setTimeout(() => {
+  process.stderr.write('FATAL browser smoke exceeded 180 seconds; terminating stuck browser test.\\n');
+  server.kill('SIGKILL');
+  process.exit(124);
+}, 180000);
 const smokeHost = process.env.AUREX_BROWSER_SMOKE_HOST || '127.0.0.1';
 const baseUrl = `http://${smokeHost}:${port}`;
 const serverLogs=[];
@@ -21,11 +26,13 @@ const server = spawn(process.execPath, ['server.js'], {
 });
 server.stdout.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
 server.stderr.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
+server.on('error',error=>{serverLogs.push('SERVER SPAWN ERROR: '+error.message);});
+server.on('exit',(code,signal)=>{process.stdout.write('SERVER EXIT '+JSON.stringify({code,signal})+'\\n');});
 
 async function waitForServer() {
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     try {
-      const response = await fetch(baseUrl, { signal: AbortSignal.timeout(3000) });
+      const response = await fetch(baseUrl, { signal: AbortSignal.timeout(1000) });
       if (response.ok) return;
     } catch {}
     await delay(400);
@@ -112,7 +119,9 @@ async function auditVisibleButtonHitTargets(page, label) {
 
 async function runDevice({ label, engine, contextOptions, accessType = 'developer' }) {
   process.stdout.write(`START ${label}\n`);
+  process.stdout.write('STEP browser launch\\n');
   const browser = await engine.launch({ headless: true, timeout: 30000 });
+  process.stdout.write('STEP browser launched\\n');
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
@@ -127,11 +136,15 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   try {
     const account = testAccounts[accessType];
     assert.ok(account, `Missing browser test credentials for ${accessType}`);
+    process.stdout.write('STEP navigate app\\n');
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    process.stdout.write('STEP app loaded\\n');
     await page.locator('#demo-login-form').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('#demo-login-email').fill(account.email);
     await page.locator('#demo-login-password').fill(account.password);
+    process.stdout.write('STEP submit login for ' + accessType + '\\n');
     await page.locator('#demo-login-form button[type="submit"]').click();
+    process.stdout.write('STEP login submitted\\n');
     try {
       await page.waitForSelector('#department-overlay.open', { timeout: 15000 });
     } catch (error) {
@@ -172,18 +185,22 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     }));
     assert.ok(loginTransition.overlayDisplay !== 'none' && loginTransition.overlayVisibility !== 'hidden' && loginTransition.overlayRect.width > 0 && loginTransition.overlayRect.height > 0,
       `${label}: Login did not show the department selector: ${JSON.stringify(loginTransition)}`);
+    process.stdout.write('STEP department selector visible\\n');
     await page.locator('#department-overlay').waitFor({ state: 'visible' });
     await auditVisibleButtonHitTargets(page, label + ' department selector');
 
     if (contextOptions.isMobile) {
       // Use the DOM click workaround for the department selector only.
       // Finance tabs below are still verified with real mobile touch taps.
+      process.stdout.write('STEP select Finance via mobile DOM click\\n');
       await page.locator('#select-finance').evaluate(button => button.click());
     } else {
+      process.stdout.write('STEP select Finance\\n');
       await page.locator('#select-finance').click();
     }
     try {
       await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible', timeout: 10000 });
+      process.stdout.write('STEP Finance workspace visible\\n');
     } catch (error) {
       const state = await page.evaluate(() => ({
         bodyClass: document.body.className,
@@ -358,11 +375,13 @@ try {
     throw new Error('Set AUREX_BROWSER_SMOKE_TARGET to one of: ' + Object.keys(browserTargets).join(', '));
   }
   process.stdout.write('SETUP start local test server for ' + target + '\\n');
+  process.stdout.write('SETUP waiting for local test server\\n');
   await waitForServer();
   process.stdout.write('SETUP local test server ready\\n');
   await provisionTestAccounts();
   process.stdout.write('SETUP test accounts ready\\n');
   await runDevice(browserTargets[target]);
 } finally {
+  clearTimeout(watchdog);
   server.kill('SIGTERM');
 }
