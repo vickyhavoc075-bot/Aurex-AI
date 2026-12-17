@@ -173,11 +173,17 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('SELECT pg_advisory_xact_lock(724190342)');
         const duplicate=await client.query('SELECT 1 FROM app_users WHERE lower(email)=lower($1) LIMIT 1',[email]);
         if(duplicate.rowCount)throw new Error('EMAIL_EXISTS');
-        const existingRole=await client.query('SELECT 1 FROM app_users WHERE role=$1 LIMIT 1',[role]);
-        if(existingRole.rowCount)throw new Error(role.toUpperCase()+'_EXISTS');
-        const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' ORDER BY created_at,id LIMIT 1");
+        if(role==='developer'){
+          const existingDeveloper=await client.query("SELECT 1 FROM app_users WHERE role='developer' AND active=1 LIMIT 1");
+          if(existingDeveloper.rowCount)throw new Error('DEVELOPER_EXISTS');
+        }
+        const owner=await client.query("SELECT company_id FROM app_users WHERE role='admin' AND active=1 ORDER BY created_at,id LIMIT 1");
         if(!owner.rows[0]?.company_id)throw new Error('ADMIN_COMPANY_MISSING');
         const companyId=owner.rows[0].company_id;
+        if(role==='user'){
+          const activeUsers=await client.query("SELECT COUNT(*)::int AS count FROM app_users WHERE company_id=$1 AND role='user' AND active=1",[companyId]);
+          if(Number(activeUsers.rows[0]?.count||0)>=3)throw new Error('USER_LIMIT');
+        }
         await client.query('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES($1,$2,$3,$4,1,0,$5,$6,$7::jsonb)',
           [id,email,hash,salt,companyId,role,JSON.stringify(role==='user'?['finance']:[])]);
         if(role==='user'){
@@ -200,7 +206,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(error.message==='EMAIL_EXISTS'||error?.code==='23505')return res.status(409).json({error:'That email address already has an AUREX account.'});
       if(error.message==='ADMIN_EXISTS')return res.status(409).json({error:'The existing Admin account is already configured.'});
       if(error.message==='DEVELOPER_EXISTS')return res.status(409).json({error:'A Developer account already exists.'});
-      if(error.message==='USER_EXISTS')return res.status(409).json({error:'A User account already exists.'});
+      if(error.message==='USER_LIMIT')return res.status(409).json({error:'This company has reached the limit of 3 active employee accounts. Disable an existing employee account before adding another.'});
       if(error.message==='ADMIN_COMPANY_MISSING')return res.status(409).json({error:'The existing Admin workspace could not be found.'});
       res.status(pgError(error)).json({error:'The account could not be created.'});
     }
