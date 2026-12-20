@@ -112,6 +112,20 @@ async function secondTenantFetch(path, options = {}) {
 assert.deepEqual(db.prepare("SELECT name,account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='1000'").get(),{name:'Legacy cash account',account_type:'asset'});
 assert.equal(db.prepare("SELECT account_type FROM ledger_accounts WHERE company_id='demo-company' AND code='4050'").get()?.account_type,'contra_income');
 
+test('SQLite creates the tenant-scoped Finance lifecycle tables and integrity constraints',()=>{
+  const expected=['payroll_runs','payroll_run_lines','payroll_statutory_liabilities','payroll_statutory_payments',
+    'fixed_asset_depreciation_runs','finance_loans','finance_loan_installments','finance_fx_revaluations',
+    'finance_credit_debit_notes','recurring_finance_documents','recurring_finance_document_runs',
+    'accounting_periods','finance_idempotency_keys','finance_recovery_operations','finance_backup_restore_drills'];
+  const present=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row=>row.name));
+  for(const table of expected)assert.ok(present.has(table),'missing SQLite lifecycle table '+table);
+  assert.ok(db.prepare('PRAGMA foreign_key_list(payroll_run_lines)').all().some(row=>row.table==='payroll_runs'));
+  assert.ok(db.prepare('PRAGMA foreign_key_list(fixed_asset_depreciation_runs)').all().some(row=>row.table==='fixed_assets'));
+  assert.ok(db.prepare('PRAGMA foreign_key_list(finance_loan_installments)').all().some(row=>row.table==='finance_loans'));
+  assert.ok(db.prepare('PRAGMA index_list(recurring_finance_document_runs)').all().length>0);
+});
+
+
 after(async () => {
   await new Promise(resolve => server.close(resolve));
   db.close();
