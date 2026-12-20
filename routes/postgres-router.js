@@ -339,7 +339,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           WHERE d.company_id=$1 AND d.target_department=$2${filter}
           ORDER BY d.created_at DESC LIMIT ${values.length+1}`,[...values,limit]);
         res.json({department,events:rows.rows});
-      } catch { res.status(500).json({error:'Department business events could not be loaded.'}); }
+      } catch(error) { console.error('[business-events] Failed to load department events:',error); res.status(500).json({error:'Department business events could not be loaded.'}); }
     });
   });
   router.post('/departments/:department/business-events/:deliveryId/acknowledge',userLimiter,async(req,res)=>{
