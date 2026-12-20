@@ -1618,6 +1618,68 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     return [...grouped.values()];
   };
 
+
+  router.get('/finance/recurring',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,document_type,party_key,currency,frequency,interval_count,next_run_date,end_date,last_generated_date,status,created_at,updated_at FROM recurring_finance_documents WHERE company_id=$1 ORDER BY next_run_date',[req.user.company_id]);
+      res.json({schedules:rows.rows});
+    }catch{res.status(500).json({error:'Recurring Finance schedules could not be loaded.'});}
+  });
+  router.post('/finance/recurring',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},documentType=String(body.documentType||''),partyKey=String(body.partyKey||'').trim().slice(0,160);
+      const frequency=String(body.frequency||''),intervalCount=Number(body.intervalCount||1),nextRunDate=String(body.nextRunDate||''),endDate=body.endDate?String(body.endDate):null;
+      const template=body.template&&typeof body.template==='object'&&!Array.isArray(body.template)?body.template:{};
+      const amountMinor=Number(template.amountMinor),taxMinor=Number(template.taxMinor||0);
+      if(!['customer_invoice','supplier_bill'].includes(documentType)||!partyKey||!['weekly','monthly','quarterly','yearly'].includes(frequency)||!Number.isSafeInteger(intervalCount)||intervalCount<1||intervalCount>120||!validFinanceDate(nextRunDate)||(endDate&&(!validFinanceDate(endDate)||endDate<nextRunDate)))return res.status(400).json({error:'Provide a valid document type, party, frequency, interval and schedule date.'});
+      if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||!Number.isSafeInteger(taxMinor)||taxMinor<0||taxMinor>amountMinor)return res.status(400).json({error:'Recurring template must contain a positive integer-minor-unit amount and valid tax amount.'});
+      const currency=validateCurrencyCode(body.currency||'INR');
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company||currency!==company.base_currency)return res.status(409).json({error:'Recurring documents must use the company base currency.'});
+      const dueOffset=Number(template.dueDateOffsetDays??0),expectedOffset=Number(template.expectedDateOffsetDays??dueOffset);
+      if(!Number.isSafeInteger(dueOffset)||dueOffset<0||dueOffset>365||!Number.isSafeInteger(expectedOffset)||expectedOffset<0||expectedOffset>365)return res.status(400).json({error:'Due and expected payment offsets must be between 0 and 365 days.'});
+      if(documentType==='supplier_bill'&&(!['5100','1200','1500'].includes(String(template.purchaseAccountCode||'5100'))||!['recoverable','nonrecoverable'].includes(String(template.taxTreatment||'nonrecoverable'))))return res.status(400).json({error:'Supplier bill template needs a valid purchase account and tax treatment.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        await client.query(`INSERT INTO recurring_finance_documents(id,company_id,document_type,party_key,template_json,currency,frequency,interval_count,next_run_date,end_date,created_by)
+          VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11)`,
+          [id,req.user.company_id,documentType,partyKey,JSON.stringify({...template,amountMinor,taxMinor,dueDateOffsetDays:dueOffset,expectedDateOffsetDays:expectedOffset}),currency,frequency,intervalCount,nextRunDate,endDate,req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'recurring_finance_schedule_created',id,JSON.stringify({documentType,partyKey,currency,frequency,intervalCount,nextRunDate,endDate})]);
+      });
+      res.status(201).json({created:true,id,status:'active',nextRunDate});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Recurring Finance schedule could not be created.'});}
+  });
+  router.post('/finance/recurring/:id/pause',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT id,status FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Recurring schedule not found.'};
+        if(row.status!=='active')return {status:409,error:'Only an active recurring schedule can be paused.'};
+        await client.query("UPDATE recurring_finance_documents SET status='paused',updated_at=now() WHERE id=$1 AND company_id=$2",[row.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'recurring_finance_schedule_paused',row.id,'{}']);
+        return {status:200,paused:true,id:row.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch{res.status(500).json({error:'Recurring schedule could not be paused.'});}
+  });
+  router.post('/finance/recurring/:id/resume',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT id,status,end_date,next_run_date FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Recurring schedule not found.'};
+        if(row.status!=='paused')return {status:409,error:'Only a paused recurring schedule can be resumed.'};
+        if(row.end_date&&String(row.end_date).slice(0,10)<String(row.next_run_date).slice(0,10))return {status:409,error:'Recurring schedule has passed its end date.'};
+        await client.query("UPDATE recurring_finance_documents SET status='active',updated_at=now() WHERE id=$1 AND company_id=$2",[row.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'recurring_finance_schedule_resumed',row.id,'{}']);
+        return {status:200,resumed:true,id:row.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch{res.status(500).json({error:'Recurring schedule could not be resumed.'});}
+  });
   router.get('/finance/loans',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const loans=(await db.query(`SELECT l.*,COALESCE(SUM(i.principal_due_minor-i.principal_paid_minor),0) AS scheduled_principal_remaining_minor,
