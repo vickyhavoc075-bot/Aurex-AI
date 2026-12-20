@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
 
 test('all inline browser scripts parse before deployment', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -37,6 +38,13 @@ test('dashboard value and forecast containers exist', () => {
 test('company uploads use the current category-based inputs', () => {
   assert.match(html, /id="upload-'\+cat\.id\+'"/);
   assert.doesNotMatch(html, /company-file-input/);
+});
+
+test('Workforce employee records support editing and lifecycle status updates', () => {
+  assert.ok(workspace.includes('name="status"'));
+  assert.ok(workspace.includes("edit.textContent='Edit employee'"));
+  assert.ok(workspace.includes("method:updating?'PUT':'POST'"));
+  assert.ok(workspace.includes('encodeURIComponent(editingEmployeeId)'));
 });
 
 test('static dashboard element references resolve and IDs are unique', () => {
