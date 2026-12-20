@@ -188,7 +188,7 @@ test('unmatched bank statement line posts one balanced cash journal only after e
   assert.equal(lines[1].values[4],'12500');
   assert.ok(calls.some(x=>x.values?.includes('bank_statement_line_posted')));
   assert.ok(calls.some(x=>x.sql.includes('UPDATE bank_statement_import_lines')));
-  assert.ok(calls.some(x=>x.sql.includes('INSERT INTO business_event_outbox')));
+  assert.equal(calls.some(x=>x.sql.includes('INSERT INTO business_event_outbox')),false,'bank reconciliation remains a Finance-only workflow in the initial three-department release');
 });
 
 test('bank statement posting rejects a line belonging to another tenant or already processed',async()=>{
