@@ -1671,7 +1671,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         let closingJournalId=null;
         if(req.body?.yearEndClose===true){
           const accounts=(await client.query(`SELECT a.code,a.account_type,a.normal_balance,
-            COALESCE(SUM(l.debit_minor),0) AS debits,COALESCE(SUM(l.credit_minor),0) AS credits
+            COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.debit_minor ELSE 0 END),0) AS debits,COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.credit_minor ELSE 0 END),0) AS credits
             FROM ledger_accounts a LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
             LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id AND e.entry_date BETWEEN $2 AND $3
             WHERE a.company_id=$1 AND a.account_type IN ('income','contra_income','expense')
