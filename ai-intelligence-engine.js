@@ -125,6 +125,32 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           eventDeliveries:events.rows.filter(item=>item.target_department===department),
           domainRecords:departmentRecords.rows.filter(item=>item.department===department)
         })),
+      pairwiseConnections:(()=>{
+        const visible=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
+          .filter(department=>['admin','developer'].includes(role)||departments.includes(department));
+        const coverage=visible.map(department=>({
+          department,
+          records:departmentRecords.rows.filter(item=>item.department===department),
+          workItems:workItems.rows.find(item=>item.department===department)||{total:0,open:0},
+          inboundEvents:events.rows.filter(item=>item.target_department===department)
+        }));
+        const pairs=[];
+        for(let i=0;i<coverage.length;i++)for(let j=i+1;j<coverage.length;j++){
+          const a=coverage[i],b=coverage[j];
+          pairs.push({
+            departments:[a.department,b.department],
+            connection:'shared operational context and routed events',
+            firstDepartment:{recordGroups:a.records,workItems:a.workItems},
+            secondDepartment:{recordGroups:b.records,workItems:b.workItems},
+            eventDeliveryCounts:{
+              firstDepartment:a.inboundEvents.reduce((sum,item)=>sum+Number(item.count||0),0),
+              secondDepartment:b.inboundEvents.reduce((sum,item)=>sum+Number(item.count||0),0)
+            },
+            interpretation:'A relationship for review, not proof of causation. Use only the records and events shown; do not infer missing values.'
+          });
+        }
+        return pairs;
+      })(),
       pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
@@ -340,7 +366,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     };
   };
   if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
-  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, but do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. The crossDepartment.pairwiseConnections array provides pair-by-pair visibility only for departments the user is authorised to access; use it to identify operational dependencies and coordination opportunities across all nine departments, but never imply causation or expose restricted departments. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, but do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
       input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\n'+JSON.stringify(context)+'\nQUESTION:\n'+question}],store:false},{timeout:30000,maxRetries:2});
