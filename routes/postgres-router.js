@@ -1795,7 +1795,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           for(const account of accounts){
             const debits=Number(account.debits||0),credits=Number(account.credits||0);
             const balance=account.account_type==='income'?credits-debits:debits-credits;
-            if(account.account_type==='income')totalRevenue+=balance;else totalExpense+=balance;
+            if(account.account_type==='income')totalRevenue+=balance;else if(account.account_type==='contra_income')totalRevenue-=balance;else totalExpense+=balance;
             if(balance>0)closingLines.push(account.account_type==='income'?{code:account.code,debit:balance,credit:0}:{code:account.code,debit:0,credit:balance});
             else if(balance<0)closingLines.push(account.account_type==='income'?{code:account.code,debit:0,credit:-balance}:{code:account.code,debit:-balance,credit:0});
           }
