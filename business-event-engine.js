@@ -40,6 +40,7 @@ export async function publishBusinessEvent(client, {companyId,actorUserId,source
 export { eventTargets };
 
 const DEPARTMENT_EVENT_ROUTES = {
+  finance:['sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'],
   sales:['finance','customer_success','operations','workforce','inventory','strategy','risk'],
   workforce:['finance','operations','risk','sales','strategy'],
   inventory:['finance','procurement','operations','sales','customer_success','risk','strategy'],
@@ -53,7 +54,8 @@ const DEPARTMENT_EVENT_ROUTES = {
 export function departmentEventTargets(sourceDepartment,eventType) {
   const source=String(sourceDepartment||'');
   const type=String(eventType||'');
-  if(!DEPARTMENT_KEYS.has(source)||source==='finance')return [];
+  if(!DEPARTMENT_KEYS.has(source))return [];
+  if(source==='finance'&&!/^(budget_target_updated|supplier_payment_instruction_approved|work_item_created|work_item_status_changed|operational_record_created|operational_record_status_changed)$/.test(type))return [];
   if(source==='sales'&&!/^(opportunity_(created|updated|deleted)|sales_(lead|account|contact|activity|quote|target)_created|sales_(lead|account|contact|activity|quote|target)_status_changed)$/.test(type))return [];
   if(source==='workforce'&&!/^(employee_(created|updated)|leave_(requested|approved|rejected)|workforce_(attendance_recorded|leave_balance_created|requisition_created|candidate_created|onboarding_task_created|performance_review_created|employee_created|leave_requested|leave_approved|leave_rejected)(?:_status_changed)?)$/.test(type))return [];
   return DEPARTMENT_EVENT_ROUTES[source].filter(key=>DEPARTMENT_KEYS.has(key));
@@ -76,7 +78,5 @@ export async function publishDepartmentEvent(client,{companyId,actorUserId,sourc
 }
 
 export function departmentConnectionMatrix() {
-  const matrix={finance:['sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']};
-  for(const [source,targets] of Object.entries(DEPARTMENT_EVENT_ROUTES))matrix[source]=[...targets];
-  return matrix;
+  return Object.fromEntries(Object.entries(DEPARTMENT_EVENT_ROUTES).map(([source,targets])=>[source,[...targets]]));
 }
