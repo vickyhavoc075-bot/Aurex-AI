@@ -160,7 +160,7 @@ export function hasDepartmentAccess(role,departments=[],department=''){return ['
 
 export function actionDepartment(type,payload={}){
   if(type==='sales.set_next_action')return 'sales';
-  if(type==='finance.set_budget_target')return 'finance';
+  if(type==='finance.set_budget_target'||type==='finance.prepare_supplier_payment')return 'finance';
   if(type==='workforce.review_leave_request')return 'workforce';
   if(type==='department.create_work_item'||type==='department.update_work_item'||type==='department.create_record'||type==='department.update_record')return String(payload.department||'');
   return '';
@@ -186,6 +186,13 @@ export function normalizeActionPayload(type,payload={}){
     const decision=String(payload.decision||'').trim();
     if(!leaveRequestId||!['approved','rejected'].includes(decision))throw new Error('A leave request and approve/reject decision are required.');
     return {leaveRequestId,decision};
+  }
+  if(type==='finance.prepare_supplier_payment'){
+    const billJournalEntryId=String(payload.billJournalEntryId||'').trim();
+    const amountMinor=Number(payload.amountMinor);
+    const executionDate=String(payload.executionDate||'');
+    if(!billJournalEntryId||!Number.isSafeInteger(amountMinor)||amountMinor<=0||!validDate(executionDate))throw new Error('A supplier bill, positive amount in minor currency units and valid execution date are required.');
+    return {billJournalEntryId,amountMinor,executionDate};
   }
   if(type==='department.create_work_item'){
     const department=String(payload.department||'').trim();
