@@ -49,7 +49,7 @@ test('the nine-department connection matrix exposes every department and approve
   assert.deepEqual(Object.keys(matrix).sort(),[...departments].sort());
   for(const department of departments)assert.ok(matrix[department].length>=5,'insufficient partner coverage for '+department);
   assert.deepEqual(departmentEventTargets('finance','budget_target_updated'),matrix.finance);
-  assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),matrix.finance);
+  assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),['procurement','operations','risk']);
   assert.deepEqual(departmentEventTargets('finance','unknown'),[]);
 });
 test('department event publishing writes one tenant-scoped outbox event and all target deliveries',async()=>{
