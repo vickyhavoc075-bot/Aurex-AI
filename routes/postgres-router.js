@@ -1547,7 +1547,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
   router.get('/ai/context',aiLimiter,async(req,res)=>{
-    try { const context=await buildVerifiedCompanyContext(db,req.user.company_id); res.json({context,source:'server_verified_records'}); }
+    try { const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role}); res.json({context,source:'server_verified_records'}); }
     catch(error) { console.error('[AI context]',error?.message||error);res.status(500).json({error:'Verified company context could not be assembled.'}); }
   });
   router.get('/ai/actions',aiLimiter,async(req,res)=>{
@@ -1557,8 +1557,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/ai/actions',aiLimiter,async(req,res)=>{
     try {
       const actionType=String(req.body?.actionType||''),payload=normalizeActionPayload(actionType,req.body?.payload||{}),rationale=String(req.body?.rationale||'').trim().slice(0,1200);
+      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes('sales'))return res.status(403).json({error:'Sales department access is required to propose this action.'});
       if(!rationale)return res.status(400).json({error:'Provide the recommendation rationale.'});
-      const context=await buildVerifiedCompanyContext(db,req.user.company_id);
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
       const opportunity=(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
       if(!opportunity)return res.status(404).json({error:'Sales opportunity not found in this company.'});
       const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):['sales'];
@@ -1599,7 +1600,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/ai/ask',aiLimiter,async(req,res)=>{
     try {
       const question=String(req.body?.question||'').trim(); if(!question||question.length>1500)return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
-      const context=await buildVerifiedCompanyContext(db,req.user.company_id),companyId=req.user.company_id;
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role}),companyId=req.user.company_id;
       await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'user',question]);
       let answer,provider='rules_fallback',model=null;
       if(openai){ try {
