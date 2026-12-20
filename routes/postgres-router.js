@@ -1720,6 +1720,36 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){console.error('[ai-workflow-approve]',error?.message||error);res.status(400).json({error:error.message||'Workflow could not be approved.'});}
   });
 
+  router.post('/ai/workflows/:id/steps/:stepId/status',aiLimiter,async(req,res)=>{
+    try{
+      const status=String(req.body?.status||''),statusNote=String(req.body?.statusNote||'').trim().slice(0,1000);
+      if(!['open','in_progress','blocked'].includes(status))return res.status(400).json({error:'Choose Open, In progress or Blocked.'});
+      if(status==='blocked'&&statusNote.length<10)return res.status(400).json({error:'Explain the blocker in at least 10 characters.'});
+      const result=await db.transaction(async client=>{
+        const workflow=(await client.query('SELECT id,status FROM business_workflows WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!workflow)return {status:404,error:'Workflow not found.'};
+        if(!['in_progress','completed'].includes(workflow.status))return {status:409,error:'The workflow must be approved before its tasks can change.'};
+        const step=(await client.query('SELECT * FROM business_workflow_steps WHERE id=$1 AND workflow_id=$2 AND company_id=$3 FOR UPDATE',[req.params.stepId,workflow.id,req.user.company_id])).rows[0];
+        if(!step)return {status:404,error:'Workflow step not found.'};
+        if(!hasDepartmentAccess(req.user.role,req.user.departments||[],step.department))return {status:403,error:'Access to the step department is required.'};
+        if(!step.work_item_id)return {status:409,error:'This workflow step has no approved work item.'};
+        const updated=await client.query('UPDATE department_work_items SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 AND workflow_id=$6 RETURNING id,status,updated_at',[status,req.user.id,step.work_item_id,req.user.company_id,step.department,workflow.id]);
+        if(!updated.rowCount)return {status:409,error:'The linked department work item could not be found.'};
+        const persisted=(await client.query('SELECT id,status,updated_at FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[step.work_item_id,req.user.company_id,step.department])).rows[0];
+        if(!persisted||persisted.status!==status)throw new Error('The workflow task status could not be re-read and verified.');
+        await client.query('UPDATE business_workflow_steps SET status=$1,status_note=$2,completed_by=NULL,completed_at=NULL,verified_at=NULL,verification_json=NULL,updated_at=now() WHERE id=$3 AND company_id=$4',[status,status==='blocked'?statusNote:null,step.id,req.user.company_id]);
+        const progress=(await client.query("SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status='verified')::int AS verified FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2",[workflow.id,req.user.company_id])).rows[0]||{};
+        const verification={method:'workflow_reopened_or_progress_updated',verifiedSteps:Number(progress.verified),totalSteps:Number(progress.total),checkedAt:new Date().toISOString(),changedStepId:step.id};
+        await client.query("UPDATE business_workflows SET status='in_progress',completed_at=NULL,verification_json=$1::jsonb,updated_at=now() WHERE id=$2 AND company_id=$3",[JSON.stringify(verification),workflow.id,req.user.company_id]);
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:step.department,eventType:'work_item_status_changed',sourceId:persisted.id+':'+status+':'+String(persisted.updated_at),payload:{workItemId:persisted.id,workflowId:workflow.id,stepId:step.id,status,origin:'workflow_step_status_update'}});
+        await auditDepartment(client,req.user,'business_workflow_step_status_changed',step.id,{workflowId:workflow.id,workItemId:persisted.id,status,statusNote:status==='blocked'?statusNote:null,departmentEventId:event?.eventId||null});
+        return {status:200,updated:true,stepStatus:status,workflowStatus:'in_progress'};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch(error){console.error('[ai-workflow-step-status]',error?.message||error);res.status(500).json({error:'Workflow step status could not be updated.'});}
+  });
+
   router.post('/ai/workflows/:id/steps/:stepId/complete',aiLimiter,async(req,res)=>{
     try{
       const completionNote=String(req.body?.completionNote||'').trim().slice(0,1200);
