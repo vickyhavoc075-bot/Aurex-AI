@@ -19,9 +19,9 @@ test('HR and Sales migration creates tenant-scoped operational records', () => {
 test('Sales API supports lead conversion, CRM records, quotes and targets', () => {
   for (const route of [
     '/departments/sales/leads', '/departments/sales/leads/:id/convert',
-    '/departments/sales/accounts', '/departments/sales/activities',
-    '/departments/sales/quotes', '/departments/sales/targets'
   ]) assert.ok(router.includes(route), 'missing route '+route);
+  for (const resource of ['accounts','activities','quotes','targets']) assert.ok(router.includes(resource+":{table:'sales_"), 'missing Sales resource '+resource);
+  assert.ok(router.includes("router.get('/departments/:department/:resource'"));
   assert.ok(router.includes('converted_opportunity_id IS NULL FOR UPDATE'));
   assert.ok(router.includes('sales_lead_converted'));
   assert.ok(router.includes('Quote total must equal subtotal plus tax'));
@@ -29,7 +29,7 @@ test('Sales API supports lead conversion, CRM records, quotes and targets', () =
 
 test('HR API supports attendance, leave balances, hiring, onboarding and reviews', () => {
   for (const resource of ['attendance','leaveBalances','requisitions','candidates','onboarding','reviews']) {
-    assert.ok(router.includes("resource:'"+resource+"'"), 'missing HR resource '+resource);
+    assert.ok(router.includes(resource+":{table:'hr_"), 'missing HR resource '+resource);
   }
   assert.ok(router.includes('UNIQUE(company_id,employee_id,leave_year,leave_type)'));
   assert.ok(router.includes('hr_leave_balances'));
