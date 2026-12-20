@@ -12,6 +12,7 @@ test('all inline browser scripts parse before deployment', () => {
   scripts.forEach((match, index) => {
     assert.doesNotThrow(() => new Function(match[1]), 'inline script ' + (index + 1) + ' must parse');
   });
+  assert.doesNotThrow(() => new Function(workspace), 'workspace script must parse');
 });
 
 test('employee login and first-company workspace setup are available', () => {
