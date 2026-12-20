@@ -2218,6 +2218,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const verified=(await client.query("SELECT id,status,amount_minor,currency FROM finance_payment_intents WHERE id=$1 AND company_id=$2",[intentId,req.user.company_id])).rows[0];
         outcome={...outcome,verified:Boolean(verified&&verified.status==='awaiting_bank_execution'&&Number(verified.amount_minor)===payload.amountMinor),entityId:intentId,value:outcomeDetails};
         if(!outcome.verified)throw new Error('Payment instruction could not be verified after saving.');
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'bank_payment',$3,$4,'verified',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,intentId,row.id,JSON.stringify({verified:true,bankInstructionCreated:true,externalTransferSent:false,status:'awaiting_bank_execution'})]);
         const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'finance',eventType:'supplier_payment_instruction_approved',sourceId:intentId,payload:{paymentIntentId:intentId,billJournalEntryId:payload.billJournalEntryId,amountMinor:payload.amountMinor,currency:company?.base_currency||'INR',status:'awaiting_bank_execution',externalTransferSent:false}});
         outcome.departmentEventId=event?.eventId||null;
       } else if(row.action_type==='workforce.review_leave_request'){
