@@ -106,8 +106,13 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       :`SELECT COALESCE(SUM(l.credit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.journal_entry_id=s.settlement_journal_entry_id AND l.company_id=s.company_id WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='supplier_payment' AND l.account_code IN ('1000','1010','1020')`;
     const cash=await one(db,cashSql,[companyId,original.journal_entry_id]);
     const prior=await one(db,'SELECT COALESCE(SUM(amount_minor),0) AS amount_minor,COALESCE(SUM(tax_minor),0) AS tax_minor FROM ledger_movements WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,journal.sourceType,party,reference]);
+    const noteAdjustments=await one(db,`SELECT
+      COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN amount_minor ELSE 0 END),0) AS amount_minor,
+      COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN tax_minor ELSE 0 END),0) AS tax_minor
+      FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded') AND ($3::text IS NULL OR id<>$3)`,
+      [companyId,original.journal_entry_id,transaction.creditDebitNoteId||null]);
     const refundGross=journal.totalDebitMinor;
-    if(refundGross>originalGross-num(prior?.amount_minor))reject('The refund exceeds the remaining original invoice or bill value.');
+    if(refundGross>originalGross-num(prior?.amount_minor)-num(noteAdjustments?.amount_minor))reject('The refund exceeds the remaining original invoice or bill value after linked credit/debit notes.');
     if(refundGross>num(cash?.amount_minor)-num(prior?.amount_minor))reject('The refund exceeds the cash actually received from the customer or the net cash actually paid to the supplier.');
     const refundTaxLines=journal.lines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.includes(line.accountCode)&&line.debitMinor>0:INPUT_GST_CODES.includes(line.accountCode)&&line.creditMinor>0);
     const originalTaxLines=originalLines.filter(line=>journal.sourceType==='customer_refund'?OUTPUT_GST_CODES.includes(line.account_code)&&num(line.credit_minor)>0:INPUT_GST_CODES.includes(line.account_code)&&num(line.debit_minor)>0);
@@ -115,10 +120,10 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     if(refundTaxLines.some(line=>!originalTaxCodes.has(line.accountCode)))reject('The refund GST treatment does not match the original invoice or bill tax accounts.');
     const originalTaxMinor=originalTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?num(line.credit_minor):num(line.debit_minor)),0);
     const refundTaxMinor=refundTaxLines.reduce((n,line)=>n+(journal.sourceType==='customer_refund'?line.debitMinor:line.creditMinor),0);
-    if(refundTaxMinor>originalTaxMinor-num(prior?.tax_minor))reject('The tax reversal exceeds the original tax amount remaining to be refunded.');
+    if(refundTaxMinor>originalTaxMinor-num(prior?.tax_minor)-num(noteAdjustments?.tax_minor))reject('The tax reversal exceeds the original tax amount remaining after linked notes and refunds.');
     const originalPurchaseAccount=journal.sourceType==='supplier_refund'?originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&num(line.debit_minor)>0)?.account_code:null;
     if(journal.sourceType==='supplier_refund'&&(!originalPurchaseAccount||transaction.refundAccountCode!==originalPurchaseAccount))reject('The supplier refund must reverse the same expense, inventory or asset account as the original bill.');
-    refundContext={originalJournalId:original.journal_entry_id,originalTaxCodes:[...originalTaxCodes],originalPurchaseAccount};
+    refundContext={originalJournalId:original.journal_entry_id,originalTaxCodes:[...originalTaxCodes],originalPurchaseAccount,refundTaxMinor,linkedNoteId:transaction.creditDebitNoteId?String(transaction.creditDebitNoteId):null};
   }
 
   if(journal.sourceType==='loan_repayment') {
@@ -190,6 +195,13 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       if(principalDue<=0||interestDue<0||principalPosted!==principalDue||interestPosted!==interestDue)reject('The payment must exactly settle the remaining principal and interest of this installment.',409);
       if(principalPosted>num(loan.outstanding_principal_minor))reject('Loan installment principal exceeds the registered outstanding loan balance.',409);
       loanSettlementContext={loanId,installmentId:installment.id,installmentNumber,principalPosted,interestPosted,remainingPrincipal:num(loan.outstanding_principal_minor)-principalPosted};
+    }
+    if(refundContext?.linkedNoteId){
+      const note=await one(client,'SELECT id,direction,note_type,amount_minor,tax_minor,original_journal_id,status,refund_journal_id FROM finance_credit_debit_notes WHERE id=$1 AND company_id=$2 FOR UPDATE',[refundContext.linkedNoteId,companyId]);
+      const expectedDirection=journal.sourceType==='customer_refund'?'customer':'supplier',expectedType=journal.sourceType==='customer_refund'?'credit':'debit';
+      if(!note||note.status!=='posted'||note.refund_journal_id||note.original_journal_id!==refundContext.originalJournalId||note.direction!==expectedDirection||note.note_type!==expectedType)reject('The linked credit/debit note is not eligible for this refund.',409);
+      if(journal.totalDebitMinor!==num(note.amount_minor)||refundContext.refundTaxMinor!==num(note.tax_minor))reject('A linked note refund must exactly match the remaining note amount and tax.',409);
+      refundContext.noteId=note.id;
     }
     let recurringContext=null;
     if(recurringSchedule){
@@ -334,6 +346,13 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
         [recurringContext.scheduledDate,nextDate,status,recurringContext.scheduleId,companyId]);
       await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
         [companyId,actorUserId,'recurring_finance_document_generated',recurringContext.scheduleId,JSON.stringify({scheduledDate:recurringContext.scheduledDate,journalId,nextRunDate:nextDate,status})]);
+    }
+    if(refundContext?.noteId){
+      const linked=await client.query("UPDATE finance_credit_debit_notes SET refund_journal_id=$1,status='refunded' WHERE id=$2 AND company_id=$3 AND status='posted' AND refund_journal_id IS NULL",
+        [journalId,refundContext.noteId,companyId]);
+      if(!linked.rowCount)reject('The credit/debit note refund link changed before posting.',409);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [companyId,actorUserId,'credit_debit_note_refunded',refundContext.noteId,JSON.stringify({refundJournalId:journalId,originalJournalId:refundContext.originalJournalId})]);
     }
     if(loanSettlementContext){
       const installmentUpdate=await client.query(`UPDATE finance_loan_installments SET principal_paid_minor=principal_due_minor,interest_paid_minor=interest_due_minor,payment_journal_id=$1,status='paid'
