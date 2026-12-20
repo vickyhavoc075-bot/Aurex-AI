@@ -476,7 +476,7 @@ html,body{overflow-x:auto}
     <label id="tx-adjustment-reason-wrap" hidden>Adjustment reason<input id="tx-adjustment-reason" maxlength="240" placeholder="Explain the verified correction"></label>
     <label id="tx-loan-interest-wrap" hidden>Interest included in loan repayment<input id="tx-loan-interest" type="number" min="0" step="0.01" value="0"></label>
     <label>Due in (days)<input id="tx-due" type="number" min="0" max="365" step="1" value="14"></label>
-    <label>Expected payment / receipt in (days)<input id="tx-expected" type="number" min="0" max="365" step="1" value="14"></label><label>Transaction date<input id="tx-date" type="date" required></label><label>Reference / invoice / bank ID<input id="tx-reference" maxlength="120" placeholder="Optional reference"></label><label>Record status<select id="tx-status-type"><option value="completed">Paid / received</option><option value="pending">Pending</option></select></label><label>Upload supporting document<input id="tx-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx"></label>
+    <label>Expected payment / receipt in (days)<input id="tx-expected" type="number" min="0" max="365" step="1" value="14"></label><label>Transaction date<input id="tx-date" type="date" required></label><label>Reference / invoice / bank ID<input id="tx-reference" maxlength="120" placeholder="Optional reference"></label><label>Record status<select id="tx-status-type"><option value="completed">Paid / received</option><option value="pending">Pending</option></select></label><label>Upload supporting document<input id="tx-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx,.csv"></label>
     <div style="display:flex;align-items:end"><button class="btn" type="submit">Record transaction</button></div>
   </form>
   <div class="sub" id="tx-status" role="status"></div>
@@ -948,8 +948,7 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
   if(file){entry.attachmentId=docId}
   try{
    var ledgerResponse=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:window.aurexPendingDocumentId||null,transaction:{id:entry.id,type:entry.type,party:entry.party,amount:entry.amount,taxAmount:entry.taxAmount,tdsAmount:entry.tdsAmount,tdsSection:entry.tdsSection,gstType:entry.gstType,gstCreditUsed:entry.gstCreditUsed,gstOutputAccountCode:entry.gstOutputAccountCode,gstInputAccountCode:entry.gstInputAccountCode,interestAmount:entry.interestAmount,cashAccountCode:entry.cashAccountCode,purchaseAccountCode:entry.purchaseAccountCode,taxTreatment:entry.taxTreatment,refundAccountCode:$('tx-refund-account').value,assetCost:Number($('tx-asset-cost').value||0),accumulatedDepreciation:Number($('tx-asset-dep').value||0),fromAccountCode:$('tx-transfer-from').value,toAccountCode:$('tx-transfer-to').value,adjustmentAccountCode:$('tx-adjustment-account').value,adjustmentDirection:$('tx-adjustment-direction').value,adjustmentReason:$('tx-adjustment-reason').value,date:date,dueDate:dateAfterDays(due),expectedDate:dateAfterDays(expected),currency:window.aurexFxState.base||'INR',status:entry.status,reference:entry.reference}})});
-   var ledgerResult=await ledgerResponse.json();
-   if(!ledgerResponse.ok)throw new Error(ledgerResult.error||'Ledger posting failed.');
+   var ledgerResult=await readFinanceApiResponse(ledgerResponse,'Ledger posting failed.');
    entry.journalId=ledgerResult.journalId;window.aurexPendingDocumentId=null;
    window.dispatchEvent(new Event('aurex-ledger-updated'));
   }catch(ledgerError){if(docId&&docId!==window.aurexPendingDocumentId)deleteCompanyDoc(docId);window.aurexPendingDocumentId=null;$('tx-status').textContent='Ledger posting failed: '+ledgerError.message+' No dashboard balances or transaction history were changed.';return}
@@ -1169,15 +1168,25 @@ function ensureInvoiceCompany(name,extracted,kind){
 function listCompanyDocs(name){
  return fetch('/api/company-documents?clientName='+encodeURIComponent(name)).then(async function(r){var data=await r.json();if(!r.ok)throw new Error(data.error||'Could not load company documents.');return(data.documents||[]).map(function(d){return{id:d.id,company:d.client_name,category:d.category,name:d.file_name,type:d.mime_type,size:d.size_bytes,addedAt:d.created_at,extractionStatus:d.extraction_status,reviewStatus:d.review_status||'pending',reviewNote:d.review_note||'',postedJournalId:d.posted_journal_id||null,extracted:d.extracted,extractionError:d.extraction_error}})});
 }
+async function readFinanceApiResponse(response,fallback){
+ const raw=await response.text();let data={};
+ try{data=raw?JSON.parse(raw):{}}
+ catch(error){
+  if(response.status===429||/^\\s*Too many requests/i.test(raw))throw new Error('Too many requests. Please wait a moment and try again.');
+  throw new Error('The server returned an unreadable response ('+response.status+').');
+ }
+ if(!response.ok)throw new Error(data.error||data.message||fallback||'The Finance request failed.');
+ return data;
+}
 function addCompanyDoc(name,file,category){
  return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=async function(){try{
   var dataBase64=String(reader.result).split(',')[1]||'';
   var mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[(file.name.split('.').pop()||'').toLowerCase()])||'application/octet-stream';
   var response=await fetch('/api/company-documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientName:name,category:category||'other',fileName:file.name,mimeType:mime,dataBase64:dataBase64})});
-  var data=await response.json();if(!response.ok)throw new Error(data.error||'Document upload failed.');if(category==='sales-invoices'||category==='purchase-invoices')recordInvoiceActivity('uploaded',{type:category==='purchase-invoices'?'purchase':'sales',party:name,fileName:file.name});resolve(data.documentId);
+  var data=await readFinanceApiResponse(response,'Document upload failed.');if(category==='sales-invoices'||category==='purchase-invoices')recordInvoiceActivity('uploaded',{type:category==='purchase-invoices'?'purchase':'sales',party:name,fileName:file.name});resolve(data.documentId);
  }catch(error){reject(error)}};reader.onerror=function(){reject(new Error('Could not read the selected file.'))};reader.readAsDataURL(file)});
 }
-function deleteCompanyDoc(id){return fetch('/api/company-documents/'+encodeURIComponent(id),{method:'DELETE'}).then(async function(r){var d=await r.json();if(!r.ok)throw new Error(d.error||'Could not delete document.');return d})}
+function deleteCompanyDoc(id){return fetch('/api/company-documents/'+encodeURIComponent(id),{method:'DELETE'}).then(function(r){return readFinanceApiResponse(r,'Could not delete document.')})}
 var activeCompany='',activeCompanyTab='overview';
 function companyPanel(){var p=$('company-panel');if(!p){p=document.createElement('section');p.id='company-panel';p.className='company-workspace';p.hidden=true;var main=document.querySelector('main'),workspace=$('finance-workspace-container'),anchor=workspace&&workspace.parentElement===main?workspace:$('kpis');if(anchor&&anchor.parentElement===main)main.insertBefore(p,anchor);else main.append(p)}return p}
 function openCompany(name){
@@ -1559,7 +1568,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    try{
      const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(file)});
      const response=await fetch('/api/documents/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileName:file.name,mimeType:mime,dataBase64:base64})});
-     const data=await response.json();if(!response.ok)throw new Error(data.error||'Document extraction failed.');
+     const data=await readFinanceApiResponse(response,'Document extraction failed.');
      latestExtraction=data.extracted;latestFile=file;showResult(latestExtraction);review.hidden=false;status.textContent='Extraction complete. Check every field before using it. No document or financial record has been saved.';
    }catch(err){status.textContent='BUSINEST could not extract this document: '+err.message}
    finally{readButton.disabled=false}
