@@ -323,6 +323,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#settings-back').click();
     }
 
+    const menuTrigger = page.locator('.aurex-menu-trigger');
+    if (await menuTrigger.isVisible()) await menuTrigger.click();
     await page.locator('.sidebar-nav [data-view="departments"]').click();
       await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
       await page.locator('[data-department="sales"]').click();
