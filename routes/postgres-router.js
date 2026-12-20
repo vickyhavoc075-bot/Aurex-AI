@@ -1762,6 +1762,42 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Delivery commitment could not be recorded.'});}
   });
 
+  router.get('/departments/sales/delivery-commitments',salesAccess,workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,opportunity_id,commitment_title,delivery_start,delivery_end,required_headcount,capacity_snapshot_json,status,capacity_checked_at,approved_by,approved_at,created_at FROM sales_delivery_commitments WHERE company_id=$1 ORDER BY delivery_start DESC LIMIT 300',[req.user.company_id]);
+      res.json({commitments:rows.rows});
+    }catch{res.status(500).json({error:'Delivery commitments could not be loaded.'});}
+  });
+  router.post('/departments/sales/delivery-commitments/:id/approve',salesAccess,workforceAccess,userLimiter,async(req,res)=>{
+    if(!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator approval is required before making a delivery commitment.'});
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query("SELECT * FROM sales_delivery_commitments WHERE id=$1 AND company_id=$2 FOR UPDATE",[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Delivery commitment not found.'};
+        if(row.status!=='capacity_checked')return {status:409,error:'Only a capacity-checked commitment can be approved.'};
+        const [employees,attendance,leaves,shifts]=await Promise.all([
+          client.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
+          client.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date BETWEEN $2::date AND $3::date",[req.user.company_id,row.delivery_start.toISOString?.().slice(0,10)||String(row.delivery_start).slice(0,10),row.delivery_end.toISOString?.().slice(0,10)||String(row.delivery_end).slice(0,10)]),
+          client.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,row.delivery_start.toISOString?.().slice(0,10)||String(row.delivery_start).slice(0,10),row.delivery_end.toISOString?.().slice(0,10)||String(row.delivery_end).slice(0,10)]),
+          client.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3 AND shift_end>$2",[req.user.company_id,row.delivery_start,row.delivery_end])
+        ]);
+        const start=new Date(row.delivery_start),end=new Date(row.delivery_end);
+        const capacity=calculateWorkforceCapacity({employees:employees.rows,attendance:attendance.rows,approvedLeaves:leaves.rows,shifts:shifts.rows,start,end});
+        if(capacity.availableHeadcount<Number(row.required_headcount)){
+          await client.query("UPDATE sales_delivery_commitments SET status='at_risk',capacity_snapshot_json=$1::jsonb,capacity_checked_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3",[JSON.stringify({...capacity,requiredHeadcount:Number(row.required_headcount),sufficient:false}),row.id,req.user.company_id]);
+          return {status:409,error:'Workforce capacity is no longer sufficient. The commitment has been marked at risk.',capacity};
+        }
+        await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.delivery_commitment.approve',payload:{requiredHeadcount:Number(row.required_headcount),status:'approved'},evidence:['sales_delivery_commitments','workforce_capacity']});
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.capacity.commit',payload:{requiredHeadcount:Number(row.required_headcount),status:'approved'},evidence:['sales_delivery_commitments','workforce_capacity']});
+        await client.query("UPDATE sales_delivery_commitments SET status='approved',capacity_snapshot_json=$1::jsonb,capacity_checked_at=now(),approved_by=$2,approved_at=now(),updated_at=now() WHERE id=$3 AND company_id=$4",[JSON.stringify({...capacity,requiredHeadcount:Number(row.required_headcount),sufficient:true}),req.user.id,row.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'sales_delivery_commitment_approved',row.id,{availableHeadcount:capacity.availableHeadcount,requiredHeadcount:Number(row.required_headcount)});
+        return {status:200,approved:true,capacity};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error,capacity:result.capacity});
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||500).json({error:error.message||'Delivery commitment approval failed.'});}
+  });
+
   router.post('/ai/decision-simulations',aiLimiter,async(req,res)=>{
     try{
       const departments=assertDepartmentScope(req.body?.departments||['finance','sales','workforce']);
