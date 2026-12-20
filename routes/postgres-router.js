@@ -1845,11 +1845,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     if(!config||!resourceStatus[resource])return next();
     return (department==='sales'?salesAccess:workforceAccess)(req,res,async()=>{
       if(!resourceStatus[resource].includes(status))return res.status(400).json({error:'Choose a valid status.'});
+      if(resource==='quotes'&&['approved','rejected'].includes(status)&&!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator approval is required for quote decisions.'});
       try{
         const result=await db.transaction(async client=>{
           const statusColumn=resource==='candidates'?'stage':'status';
           const current=resource==='quotes'?(await client.query('SELECT status FROM sales_quotes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0]:null;
-          if(resource==='quotes'&&(!current||(status==='sent'&&current.status!=='approved')||(status==='accepted'&&current.status!=='sent')||(['approved','rejected'].includes(status)&&current.status!=='pending_approval'&&current.status!=='draft')))return false;
+          if(resource==='quotes'&&(!current||(status==='pending_approval'&&current.status!=='draft')||(status==='approved'&&current.status!=='pending_approval'&&current.status!=='draft')||(status==='rejected'&&current.status!=='pending_approval')||(status==='sent'&&current.status!=='approved')||(status==='accepted'&&current.status!=='sent')||(status==='expired'&&current.status!=='sent')))throw Object.assign(new Error('The requested quote status transition is not allowed.'),{status:409});
           const updated=await client.query('UPDATE '+config.table+' SET '+statusColumn+'=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id',[status,req.params.id,req.user.company_id]);
           if(!updated.rowCount)return false;
           await auditDepartment(client,req.user,config.event+'_status_changed',req.params.id,{status});
@@ -1857,7 +1858,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         });
         if(!result)return res.status(404).json({error:'Department record not found.'});
         res.json({updated:true});
-      }catch{res.status(500).json({error:'Department record could not be updated.'});}
+      }catch(error){res.status(error.status||500).json({error:error.status?error.message:'Department record could not be updated.'});}
     });
   });
 
