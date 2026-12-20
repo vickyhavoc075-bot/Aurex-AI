@@ -112,7 +112,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
 
   // Management cash-flow classification uses the transaction's recorded source type.
   // Unknown source types remain explicitly unclassified rather than being guessed.
-  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt','payroll_run','payroll_statutory_payment']);
+  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt','payroll_run','payroll_statutory_payment','payroll_net_payment']);
   const investingTypes=new Set(['fixed_asset_purchase','fixed_asset_disposal','investment_purchase']);
   const financingTypes=new Set(['investor_funding','owner_contribution','loan_received','loan_repayment']);
   const cashFlowEntries=db.prepare(`SELECT e.id,e.entry_date,e.source_type,e.source_id,e.description,
@@ -249,7 +249,7 @@ async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={
     GROUP BY to_char(e.entry_date,'YYYY-MM') ORDER BY month`,[companyId,from,to]);
   const cashMovements=cashMovementResult.rows.map(r=>({...r,net_minor:money(r.net_minor)}));
 
-  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt','payroll_run','payroll_statutory_payment']);
+  const operatingTypes=new Set(['customer_receipt','supplier_payment','tax_payment','tds_payment','gst_payment','supplier_advance','customer_advance','customer_refund','supplier_refund','other_income_receipt','payroll_run','payroll_statutory_payment','payroll_net_payment']);
   const investingTypes=new Set(['fixed_asset_purchase','fixed_asset_disposal','investment_purchase']);
   const financingTypes=new Set(['investor_funding','owner_contribution','loan_received','loan_repayment']);
   const cashFlowResult=await db.query(`SELECT e.id,e.entry_date,e.source_type,e.source_id,e.description,
