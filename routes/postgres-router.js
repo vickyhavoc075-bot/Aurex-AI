@@ -1740,6 +1740,51 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(500).json({error:'Department specialist analysis could not be completed.'});}
   });
 
+  router.get('/departments/workforce/employees/:employeeId/documents',workforceAccess,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
+    try{
+      const employee=await db.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2',[req.params.employeeId,req.user.company_id]);
+      if(!employee.rowCount)return res.status(404).json({error:'Employee not found.'});
+      const rows=await db.query('SELECT id,document_type,file_name,content_type,byte_size,checksum_sha256,access_class,uploaded_by,created_at FROM hr_employee_documents WHERE employee_id=$1 AND company_id=$2 ORDER BY created_at DESC',[req.params.employeeId,req.user.company_id]);
+      res.json({documents:rows.rows});
+    }catch{res.status(500).json({error:'Employee documents could not be loaded.'});}
+  });
+  router.post('/departments/workforce/employees/:employeeId/documents',workforceAccess,documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
+    let uploadedKey=null;
+    try{
+      const fileName=String(req.body?.fileName||'').trim().slice(0,240),mimeType=String(req.body?.mimeType||'').toLowerCase(),documentType=String(req.body?.documentType||'other'),encoded=req.body?.dataBase64;
+      const allowedTypes=new Set(['identity','address','contract','offer','qualification','policy_acknowledgement','performance','other']);
+      const allowedMime=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
+      if(!fileName||!allowedTypes.has(documentType)||!allowedMime.has(mimeType)||typeof encoded!=='string'||!encoded||encoded.length>21*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Provide a supported PDF or image, file name and valid employee document type.'});
+      const bytes=Buffer.from(encoded,'base64');
+      if(!bytes.length||bytes.length>15*1024*1024)return res.status(413).json({error:'Employee document must be 15 MB or smaller.'});
+      const valid=mimeType==='application/pdf'?bytes.subarray(0,5).toString('ascii')==='%PDF-':mimeType==='image/jpeg'?bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:mimeType==='image/png'?bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.length>=12&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP';
+      if(!valid)return res.status(415).json({error:'The file signature does not match the declared content type.'});
+      const employee=(await db.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2',[req.params.employeeId,req.user.company_id])).rows[0];
+      if(!employee)return res.status(404).json({error:'Employee not found.'});
+      const hash=crypto.createHash('sha256').update(bytes).digest('hex'),id=crypto.randomUUID();
+      const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
+      uploadedKey=stored.key;
+      await db.query('INSERT INTO hr_employee_documents(id,company_id,employee_id,document_type,file_name,storage_key,content_type,byte_size,checksum_sha256,access_class,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,req.user.company_id,employee.id,documentType,fileName,stored.key,mimeType,bytes.length,hash,String(req.body?.accessClass||'restricted'),req.user.id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'hr_employee_document_uploaded',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({employeeId:employee.id,documentType,checksum:hash})]);
+      res.status(201).json({id,uploaded:true,checksum:hash});
+    }catch(error){
+      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch{}
+      res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'This employee document already exists.':'Employee document could not be stored.'});
+    }
+  });
+  router.get('/departments/workforce/employee-documents/:id/download',workforceAccess,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
+    try{
+      const row=(await db.query('SELECT file_name,content_type,storage_key,access_class FROM hr_employee_documents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(404).json({error:'Employee document not found.'});
+      if(row.access_class==='restricted'&&!['admin','developer'].includes(req.user.role)&&!req.user.departments?.includes('workforce'))return res.status(403).json({error:'Restricted employee document access is required.'});
+      const bytes=await documentStorage.download(row.storage_key);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'hr_employee_document_downloaded',$3,'{}'::jsonb)",[req.user.company_id,req.user.id,req.params.id]);
+      res.setHeader('Content-Type',row.content_type||'application/octet-stream');
+      res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\\\\r\\n]/g,'_')+'"');
+      res.send(bytes);
+    }catch{res.status(500).json({error:'Employee document could not be downloaded.'});}
+  });
+
   router.get('/departments/workforce/shifts',workforceAccess,userLimiter,async(req,res)=>{
     try{
       const rows=await db.query('SELECT s.id,s.employee_id,e.full_name,e.department,s.shift_start,s.shift_end,s.status,s.role_label,s.location,s.notes FROM hr_shift_assignments s JOIN hr_employees e ON e.id=s.employee_id AND e.company_id=s.company_id WHERE s.company_id=$1 ORDER BY s.shift_start DESC LIMIT 1000',[req.user.company_id]);
