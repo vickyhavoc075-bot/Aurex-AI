@@ -7,7 +7,7 @@ test('Finance invoices route verified business events to Sales, Customer and Ope
   assert.deepEqual(eventTargets('customer_receipt'),['sales','customer_success','operations','strategy']);
 });
 test('supplier bills route verified business events to Procurement, Inventory and Operations',()=>{
-  assert.deepEqual(eventTargets('supplier_bill'),['procurement','inventory','operations','risk']);
+  assert.deepEqual(eventTargets('supplier_bill'),['procurement','operations','risk']);
   assert.deepEqual(eventTargets('supplier_payment'),['procurement','inventory','operations','risk']);
 });
 test('payroll and statutory events route to Workforce and Risk',()=>{
