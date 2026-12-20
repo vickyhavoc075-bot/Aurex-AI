@@ -1493,7 +1493,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
   });
   router.post('/company-documents',documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
-    let uploadedKey=null,uploadedDocumentId=null,uploadHash=null,uploadIdempotencyKey=null;
+    let uploadedKey=null,uploadedDocumentId=null,uploadHash=null,uploadIdempotencyKey=null,uploadRequestHash=null;
     try {
       const clientName=String(req.body?.clientName||'').trim().slice(0,120);
       const category=String(req.body?.category||'other').trim().slice(0,60);
@@ -1514,9 +1514,32 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
       if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
       const hash=crypto.createHash('sha256').update(bytes).digest('hex');
-      uploadHash=hash;uploadIdempotencyKey=String(req.get('Idempotency-Key')||hash).slice(0,160);
+      uploadHash=hash;uploadIdempotencyKey=String(req.get('Idempotency-Key')||hash).trim().slice(0,160);
+      uploadRequestHash=hashIdempotencyPayload({clientName,category,fileName,mimeType,sha256:hash,sizeBytes:bytes.length});
+      const reservation=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const inserted=await client.query(`INSERT INTO finance_idempotency_keys(company_id,operation,idempotency_key,request_hash,status)
+          VALUES($1,'document.upload',$2,$3,'processing') ON CONFLICT(company_id,operation,idempotency_key) DO NOTHING RETURNING idempotency_key`,
+          [req.user.company_id,uploadIdempotencyKey,uploadRequestHash]);
+        const existingKey=(await client.query(`SELECT request_hash,status,response_json FROM finance_idempotency_keys
+          WHERE company_id=$1 AND operation='document.upload' AND idempotency_key=$2 FOR UPDATE`,[req.user.company_id,uploadIdempotencyKey])).rows[0];
+        if(!existingKey||existingKey.request_hash!==uploadRequestHash)return {conflict:'This Idempotency-Key was already used for a different document upload.'};
+        if(!inserted.rowCount){
+          if(existingKey.status==='completed'&&existingKey.response_json){const cached=typeof existingKey.response_json==='string'?JSON.parse(existingKey.response_json):existingKey.response_json;return {replay:cached};}
+          if(existingKey.status==='failed')await client.query(`UPDATE finance_idempotency_keys SET status='processing',response_json=NULL,completed_at=NULL WHERE company_id=$1 AND operation='document.upload' AND idempotency_key=$2`,[req.user.company_id,uploadIdempotencyKey]);
+          else return {conflict:'A document upload with this Idempotency-Key is already processing.'};
+        }
+        return {reserved:true};
+      });
+      if(reservation.conflict)return res.status(409).json({error:reservation.conflict});
+      if(reservation.replay)return res.status(200).json({...reservation.replay,idempotentReplay:true});
       const existing=(await db.query('SELECT id,extraction_status FROM company_documents WHERE company_id=$1 AND client_name=$2 AND sha256=$3',[req.user.company_id,clientName,hash])).rows[0];
-      if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
+      if(existing){
+        const response={duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status};
+        await db.query(`UPDATE finance_idempotency_keys SET status='completed',response_json=$1::jsonb,resource_id=$2,completed_at=now()
+          WHERE company_id=$3 AND operation='document.upload' AND idempotency_key=$4`,[JSON.stringify(response),existing.id,req.user.company_id,uploadIdempotencyKey]);
+        return res.status(200).json(response);
+      }
       const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';uploadedDocumentId=id;
       const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
       uploadedKey=stored.key;
@@ -1528,9 +1551,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
           VALUES($1,$2,'upload',$3,$4,'succeeded',1,$5::jsonb,now(),now())`,
           [crypto.randomUUID(),req.user.company_id,id,uploadIdempotencyKey,JSON.stringify({verified:true,sha256:hash,sizeBytes:bytes.length,storageProvider:stored.provider})]);
+        await client.query(`UPDATE finance_idempotency_keys SET status='completed',response_json=$1::jsonb,resource_id=$2,completed_at=now()
+          WHERE company_id=$3 AND operation='document.upload' AND idempotency_key=$4 AND request_hash=$5`,
+          [JSON.stringify({documentId:id,extractionStatus:status,stored:true}),id,req.user.company_id,uploadIdempotencyKey,uploadRequestHash]);
       });
       res.status(201).json({documentId:id,extractionStatus:status,stored:true});
     } catch(error) {
+      if(uploadIdempotencyKey&&uploadRequestHash)try{await db.query(`UPDATE finance_idempotency_keys SET status='failed',completed_at=now() WHERE company_id=$1 AND operation='document.upload' AND idempotency_key=$2 AND request_hash=$3 AND status='processing'`,[req.user.company_id,uploadIdempotencyKey,uploadRequestHash]);}catch(idempotencyError){console.error('[Finance upload idempotency recovery]',idempotencyError?.message||idempotencyError)}
       let rolledBack=Boolean(uploadedKey);
       if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){rolledBack=false;console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
       try{await db.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,error_code,error_summary,verification_json,started_at,finished_at)
