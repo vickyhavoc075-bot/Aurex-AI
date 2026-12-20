@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateLedgerCashForecast,summarizeSalesPipeline} from '../finance-cash-forecast.js';
+import {calculateLedgerCashForecast,summarizeSalesPipeline,calculateOpenItemBalanceMinor} from '../finance-cash-forecast.js';
 
 test('cash forecast rolls posted cash forward using receivables and payables',()=>{
  const result=calculateLedgerCashForecast({asOf:'2026-12-16',days:30,openingCashMinor:100000,cashBufferMinor:50000,
@@ -53,4 +53,9 @@ test('Sales pipeline is probability-weighted but never counted as posted cash',(
  assert.equal(pipeline.missingCloseDateCount,1);
  assert.equal(pipeline.excludedOtherCurrencyCount,1);
  assert.equal(pipeline.includedInCashForecast,false);
+});
+
+test('refunds do not reduce the unpaid balance of an invoice or bill',()=>{
+ const balance=calculateOpenItemBalanceMinor({grossMinor:100000,settledMinor:40000,advanceMinor:10000,refundedMinor:20000});
+ assert.equal(balance,50000);
 });
