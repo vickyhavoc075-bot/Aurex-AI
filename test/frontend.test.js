@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+const financeLayout = await readFile(new URL('../public/aurex-finance-layout.js', import.meta.url), 'utf8');
 
 test('all inline browser scripts parse before deployment', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -13,6 +14,16 @@ test('all inline browser scripts parse before deployment', () => {
     assert.doesNotThrow(() => new Function(match[1]), 'inline script ' + (index + 1) + ' must parse');
   });
   assert.doesNotThrow(() => new Function(workspace), 'workspace script must parse');
+  assert.doesNotThrow(() => new Function(financeLayout), 'Finance layout script must parse');
+});
+
+test('Finance payroll lifecycle UI exposes employee drafts, approvals and payment recording',()=>{
+  assert.match(financeLayout,/data-payroll-employee-rows/);
+  assert.match(financeLayout,/data-add-employee/);
+  assert.match(financeLayout,/finance\/payroll\/runs/);
+  assert.match(financeLayout,/finance\/payroll\/liabilities/);
+  assert.match(financeLayout,/Idempotency-Key/);
+  assert.match(financeLayout,/This does not initiate a bank transfer/);
 });
 
 test('employee login and first-company workspace setup are available', () => {
