@@ -16,6 +16,7 @@ import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-a
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, assertDepartmentScope } from '../business-intelligence-service.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -1585,6 +1586,156 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try { const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role}); res.json({context,source:'server_verified_records'}); }
     catch(error) { console.error('[AI context]',error?.message||error);res.status(500).json({error:'Verified company context could not be assembled.'}); }
   });
+  async function enforceCompanyPolicy(client,req,{department,action,payload={},evidence=[]}={}){
+    const rows=await client.query("SELECT id,enforcement,rule_json,scope_departments,status FROM company_operating_policies WHERE company_id=$1 AND status='active' AND (cardinality(scope_departments)=0 OR $2=ANY(scope_departments))",[req.user.company_id,department]);
+    const result=evaluateCompanyPolicies(rows.rows,{department,action,payload,evidence});
+    await auditDepartment(client,req.user,'company_policy_evaluated',action,{department,allowed:result.allowed,approvalRequired:result.approvalRequired,decisions:result.decisions});
+    if(!result.allowed)throw Object.assign(new Error('This action is blocked by an active company operating policy.'),{status:403,policyEvaluation:result});
+    if(result.approvalRequired)throw Object.assign(new Error('This action requires a separate approval under company policy.'),{status:409,policyEvaluation:result});
+    return result;
+  }
+
+  router.get('/ai/company-policies',aiLimiter,async(req,res)=>{
+    try{
+      const allowed=['finance','sales','workforce'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
+      const result=await db.query('SELECT id,policy_key,title,description,scope_departments,enforcement,rule_json,version,status,created_at,updated_at FROM company_operating_policies WHERE company_id=$1 ORDER BY policy_key,version DESC',[req.user.company_id]);
+      res.json({policies:result.rows.filter(row=>!row.scope_departments.length||row.scope_departments.every(d=>allowed.includes(d))).map(row=>({...row,canManage:['admin','developer'].includes(req.user.role)}))});
+    }catch{res.status(500).json({error:'Company policies could not be loaded.'});}
+  });
+  router.post('/ai/company-policies',requireAdmin,aiLimiter,async(req,res)=>{
+    try{
+      const key=String(req.body?.policyKey||'').trim(),title=String(req.body?.title||'').trim(),description=String(req.body?.description||'').trim();
+      const scope=assertDepartmentScope(req.body?.scopeDepartments||['finance','sales','workforce']);
+      const enforcement=String(req.body?.enforcement||''),rule=req.body?.rule;
+      if(!/^[a-z0-9_.-]{2,120}$/i.test(key)||!title||title.length>180||!['hard_block','approval_required','warning'].includes(enforcement)||!rule||typeof rule!=='object'||Array.isArray(rule))return res.status(400).json({error:'Provide a valid policy key, title, department scope, enforcement and rule.'});
+      const id=crypto.randomUUID();
+      await db.query('INSERT INTO company_operating_policies(id,company_id,policy_key,title,description,scope_departments,enforcement,rule_json,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)',[id,req.user.company_id,key,title,description,scope,enforcement,JSON.stringify(rule),req.user.id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'company_policy_created',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({policyKey:key,scope,enforcement})]);
+      res.status(201).json({id,status:'draft'});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Company policy could not be created.'});}
+  });
+  router.post('/ai/company-policies/:id/activate',requireAdmin,aiLimiter,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT * FROM company_operating_policies WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Policy not found.'};
+        if(row.status!=='draft')return {status:409,error:'Only draft policies can be activated.'};
+        await client.query("UPDATE company_operating_policies SET status='active',approved_by=$1,approved_at=now(),updated_at=now(),version=version+1 WHERE id=$2 AND company_id=$3",[req.user.id,row.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'company_policy_activated',row.id,{policyKey:row.policy_key,enforcement:row.enforcement});
+        return {status:200,activated:true};
+      });
+      res.status(result.status).json(result);
+    }catch{res.status(500).json({error:'Policy activation failed.'});}
+  });
+
+  router.get('/ai/business-memory',aiLimiter,async(req,res)=>{
+    try{
+      const allowed=['finance','sales','workforce'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
+      const rows=await db.query("SELECT id,department,memory_type,title,summary,source_type,source_id,evidence_json,visibility_departments,sensitivity,confidence,occurred_at,expires_at,created_at FROM business_memory_entries WHERE company_id=$1 AND (department=ANY($2::text[]) OR visibility_departments && $2::text[]) AND (expires_at IS NULL OR expires_at>now()) ORDER BY COALESCE(occurred_at,created_at) DESC LIMIT 250",[req.user.company_id,allowed]);
+      res.json({entries:rows.rows.filter(row=>row.sensitivity!=='restricted'||allowed.includes(row.department))});
+    }catch{res.status(500).json({error:'Business memory could not be loaded.'});}
+  });
+  router.post('/ai/business-memory',aiLimiter,async(req,res)=>{
+    try{
+      const department=String(req.body?.department||''),type=String(req.body?.memoryType||''),title=String(req.body?.title||'').trim(),summary=String(req.body?.summary||'').trim();
+      if(!hasDepartmentAccess(req.user.role,req.user.departments||[],department))return res.status(403).json({error:'Department access is required to write this memory.'});
+      const allowedTypes=new Set(['decision','outcome','risk','commitment','preference','lesson','milestone']);
+      const evidence=Array.isArray(req.body?.evidence)?req.body.evidence:[];
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
+      const evidenceIds=new Set((context.evidence||[]).map(item=>String(item.id)));
+      if(!allowedTypes.has(type)||!title||title.length>200||!summary||summary.length>4000||!req.body?.sourceType||!req.body?.sourceId||!evidence.length||evidence.some(id=>!evidenceIds.has(String(id))))return res.status(400).json({error:'Memory requires a valid type, title, summary, source and evidence IDs from current verified company context.'});
+      const visibility=assertDepartmentScope(req.body?.visibilityDepartments?.length?req.body.visibilityDepartments:[department]);
+      if(visibility.some(d=>!hasDepartmentAccess(req.user.role,req.user.departments||[],d)))return res.status(403).json({error:'You cannot share memory with a department you cannot access.'});
+      const id=crypto.randomUUID(),confidence=Number(req.body?.confidence??1);
+      if(!Number.isFinite(confidence)||confidence<0||confidence>1)return res.status(400).json({error:'Confidence must be between 0 and 1.'});
+      await db.query('INSERT INTO business_memory_entries(id,company_id,department,memory_type,title,summary,source_type,source_id,evidence_json,visibility_departments,sensitivity,confidence,occurred_at,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15)',[id,req.user.company_id,department,type,title,summary,String(req.body.sourceType).slice(0,80),String(req.body.sourceId).slice(0,180),JSON.stringify(evidence),visibility,String(req.body?.sensitivity||'internal'),confidence,req.body?.occurredAt||null,req.body?.expiresAt||null,req.user.id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'business_memory_created',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({department,type,evidence,visibility})]);
+      res.status(201).json({id,created:true});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Business memory could not be created.'});}
+  });
+
+  router.post('/departments/sales/delivery-capacity-check',salesAccess,workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const start=String(req.body?.deliveryStart||''),end=String(req.body?.deliveryEnd||''),needed=Number(req.body?.requiredHeadcount);
+      if(!Number.isInteger(needed)||needed<1||needed>10000)return res.status(400).json({error:'Required headcount must be a positive whole number.'});
+      const from=new Date(start),to=new Date(end);
+      if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||to<=from)return res.status(400).json({error:'Provide a valid delivery start and end.'});
+      const date=from.toISOString().slice(0,10);
+      const [employees,attendance,leaves,shifts]=await Promise.all([
+        db.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
+        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2",[req.user.company_id,date]),
+        db.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,date,to.toISOString().slice(0,10)]),
+        db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3 AND shift_end>$2",[req.user.company_id,from.toISOString(),to.toISOString()])
+      ]);
+      const capacity=calculateWorkforceCapacity({employees:employees.rows,attendance:attendance.rows,approvedLeaves:leaves.rows,shifts:shifts.rows,start,end});
+      const result={...capacity,requiredHeadcount:needed,sufficient:capacity.availableHeadcount>=needed,shortfall:Math.max(0,needed-capacity.availableHeadcount)};
+      res.json({capacity:result,source:'tenant_scoped_workforce_records'});
+    }catch(error){res.status(400).json({error:error.message||'Capacity could not be checked.'});}
+  });
+  router.post('/departments/sales/delivery-commitments',salesAccess,workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const opportunityId=String(req.body?.opportunityId||''),title=String(req.body?.title||'').trim(),start=String(req.body?.deliveryStart||''),end=String(req.body?.deliveryEnd||''),needed=Number(req.body?.requiredHeadcount);
+      if(!opportunityId||!title||title.length>180)return res.status(400).json({error:'Select an opportunity and enter a commitment title.'});
+      const from=new Date(start),to=new Date(end);
+      if(!Number.isInteger(needed)||needed<1||!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||to<=from)return res.status(400).json({error:'A valid delivery interval and required headcount are required.'});
+      const [opportunity,employees,attendance,leaves,shifts]=await Promise.all([
+        db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[opportunityId,req.user.company_id]),
+        db.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
+        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2",[req.user.company_id,from.toISOString().slice(0,10)]),
+        db.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,from.toISOString().slice(0,10),to.toISOString().slice(0,10)]),
+        db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3 AND shift_end>$2",[req.user.company_id,from.toISOString(),to.toISOString()])
+      ]);
+      if(!opportunity.rowCount)return res.status(404).json({error:'Sales opportunity not found.'});
+      const capacity=calculateWorkforceCapacity({employees:employees.rows,attendance:attendance.rows,approvedLeaves:leaves.rows,shifts:shifts.rows,start,end});
+      const status=capacity.availableHeadcount>=needed?'capacity_checked':'at_risk',id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.delivery_commitment.create',payload:{requiredHeadcount:needed,status},evidence:['sales_delivery_commitments','workforce_capacity']});
+        await client.query('INSERT INTO sales_delivery_commitments(id,company_id,opportunity_id,commitment_title,delivery_start,delivery_end,required_headcount,required_skills_json,capacity_snapshot_json,status,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11)',[id,req.user.company_id,opportunityId,title,from.toISOString(),to.toISOString(),needed,JSON.stringify(req.body?.requiredSkills||[]),JSON.stringify({...capacity,requiredHeadcount:needed,sufficient:capacity.availableHeadcount>=needed}),status,req.user.id]);
+        await auditDepartment(client,req.user,'sales_delivery_commitment_capacity_checked',id,{opportunityId,status,capacity:capacity.availableHeadcount,required:needed});
+      });
+      res.status(201).json({id,status,capacity:{availableHeadcount:capacity.availableHeadcount,requiredHeadcount:needed,sufficient:capacity.availableHeadcount>=needed}});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Delivery commitment could not be recorded.'});}
+  });
+
+  router.post('/ai/decision-simulations',aiLimiter,async(req,res)=>{
+    try{
+      const departments=assertDepartmentScope(req.body?.departments||['finance','sales','workforce']);
+      if(departments.some(d=>!hasDepartmentAccess(req.user.role,req.user.departments||[],d)))return res.status(403).json({error:'Access to every simulation department is required.'});
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
+      const scenarios=Array.isArray(req.body?.scenarios)?req.body.scenarios:[];
+      if(!scenarios.length||scenarios.length>12)return res.status(400).json({error:'Provide between 1 and 12 scenarios.'});
+      const baseline={cashMinor:context.finance?.cashPosition?.cashMinor,receivablesMinor:context.finance?.workingCapital?.receivablesMinor};
+      const results=simulateDecisionScenarios({baseline,scenarios});
+      const title=String(req.body?.title||'').trim(),question=String(req.body?.question||'').trim();
+      if(!title||title.length>200||!question||question.length>2000)return res.status(400).json({error:'A title and decision question are required.'});
+      const id=crypto.randomUUID(),assumptions=scenarios.map(item=>({id:item.id||null,label:item.label||null,cashDeltaMinor:item.cashDeltaMinor||0,additionalReceiptsMinor:item.additionalReceiptsMinor||0,additionalCostMinor:item.additionalCostMinor||0}));
+      await db.query("INSERT INTO business_decision_simulations(id,company_id,title,decision_type,affected_departments,question,input_evidence_json,assumptions_json,scenarios_json,limitations_json,model_version,status,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,'deterministic-v1','ready',$11)",[id,req.user.company_id,title,String(req.body?.decisionType||'general').slice(0,80),departments,question,JSON.stringify(context.evidence||[]),JSON.stringify(assumptions),JSON.stringify(results),JSON.stringify(['Scenario deltas are assumptions, not verified facts.','Only the current posted cash and receivables baseline is sourced from authorised company records.','No operational or financial action is executed.']),req.user.id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'business_decision_simulation_created',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({departments,evidence:context.evidence?.map(x=>x.id)||[]})]);
+      res.status(201).json({id,baseline,results,evidence:context.evidence});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Decision simulation could not be created.'});}
+  });
+  router.get('/ai/decision-simulations',aiLimiter,async(req,res)=>{
+    try{
+      const allowed=['finance','sales','workforce'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
+      const rows=await db.query('SELECT id,title,decision_type,affected_departments,question,input_evidence_json,assumptions_json,scenarios_json,limitations_json,model_version,status,created_at FROM business_decision_simulations WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.company_id]);
+      res.json({simulations:rows.rows.filter(row=>row.affected_departments.every(d=>allowed.includes(d)))});
+    }catch{res.status(500).json({error:'Decision simulations could not be loaded.'});}
+  });
+
+  router.post('/ai/department-agents/:department/run',aiLimiter,async(req,res)=>{
+    try{
+      const department=String(req.params.department||'');
+      if(!['finance','sales','workforce'].includes(department)||!hasDepartmentAccess(req.user.role,req.user.departments||[],department))return res.status(403).json({error:'Access to this specialist department agent is required.'});
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
+      const questions={finance:'Act as the Finance specialist. Identify verified cash, working-capital, ledger and payroll-reconciliation risks. Separate facts from assumptions.',sales:'Act as the Sales specialist. Review pipeline, quotes, collections evidence and delivery-capacity dependencies. Do not promise capacity.',workforce:'Act as the Workforce specialist. Review attendance, leave, onboarding, approved hiring demand, shifts and capacity. Do not infer payroll cost from headcount.'};
+      const analysis=await runReliableAiAnalysis(openai,context,questions[department]);
+      const id=crypto.randomUUID();
+      await db.query('INSERT INTO department_agent_runs(id,company_id,department,agent_key,purpose,status,input_evidence_json,output_json,created_by,started_at,completed_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,now(),now())',[id,req.user.company_id,department,department+'_specialist',questions[department],analysis.provider==='openai'?'completed':'completed',JSON.stringify(context.evidence||[]),JSON.stringify(analysis),req.user.id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'department_agent_run_completed',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({department,provider:analysis.provider,evidence:context.evidence?.map(x=>x.id)||[]})]);
+      res.json({id,department,...analysis});
+    }catch(error){res.status(500).json({error:'Department specialist analysis could not be completed.'});}
+  });
+
   const WORKFLOW_TEMPLATES={
     sales_workforce_delivery_alignment:{
       title:'Sales and Workforce delivery alignment',
