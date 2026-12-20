@@ -1869,7 +1869,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           const current=resource==='quotes'?(await client.query('SELECT status FROM sales_quotes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0]:null;
           const quoteTransitions={draft:['pending_approval','approved','cancelled'],pending_approval:['approved','rejected','cancelled'],approved:['sent','cancelled'],sent:['accepted','expired','cancelled'],accepted:[],rejected:[],expired:[],cancelled:[]};
           if(resource==='quotes'&&(!current||!quoteTransitions[current.status]?.includes(status)))throw Object.assign(new Error('The requested quote status transition is not allowed.'),{status:409});
-          const updated=await client.query('UPDATE '+config.table+' SET '+statusColumn+'=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id',[status,req.params.id,req.user.company_id]);
+          const setParts=[statusColumn+'=$1','updated_at=now()'];
+          const updateValues=[status,req.params.id,req.user.company_id];
+          if(resource!=='activities'){setParts.push('updated_by=$4');updateValues.push(req.user.id);}
+          if(resource==='quotes'){
+            setParts.push("approved_by=CASE WHEN $1='approved' THEN $4 WHEN $1='rejected' THEN $4 ELSE approved_by END");
+            setParts.push("approved_at=CASE WHEN $1='approved' THEN now() WHEN $1='rejected' THEN NULL ELSE approved_at END");
+          }
+          const updated=await client.query('UPDATE '+config.table+' SET '+setParts.join(',')+' WHERE id=$2 AND company_id=$3 RETURNING id',updateValues);
           if(!updated.rowCount)return false;
           await auditDepartment(client,req.user,config.event+'_status_changed',req.params.id,{status});
           return true;
