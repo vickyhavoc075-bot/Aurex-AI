@@ -32,6 +32,7 @@ test('sensitive actions call the company policy evaluator and HR documents requi
   assert.match(routerSource,/decision_simulation\.run/);
   assert.match(routerSource,/department_agent\.run/);
   assert.match(routerSource,/finance\.payroll\.reconcile/);
+  assert.match(routerSource,/transaction:\{id:row\.id,type:'payroll'/);
   assert.match(routerSource,/workforce\.employee_document\.upload/);
   assert.match(routerSource,/workforce\.employee_document\.download/);
   assert.match(routerSource,/verification_json=NULL,completed_by=NULL,completed_at=NULL,verified_at=NULL/);
