@@ -2022,7 +2022,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!row)return res.status(409).json({error:'This payroll run is already being posted or has changed.'});
       let result=null;
       try{
-        result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:{type:'payroll',status:'completed',amount:Number(row.gross_minor)/100,employeeDeductions:Number(row.employee_deductions_minor)/100,employerContributions:Number(row.employer_contributions_minor)/100,currency:row.currency,date:String(row.period_end).slice(0,10),dueDate:String(row.period_end).slice(0,10),expectedDate:String(row.period_end).slice(0,10),party:'Payroll',reference:String(row.period_start).slice(0,10)+' to '+String(row.period_end).slice(0,10),cashAccountCode:String(req.body?.cashAccountCode||'1000')}});
+        result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:{id:row.id,type:'payroll',status:'completed',amount:Number(row.gross_minor)/100,employeeDeductions:Number(row.employee_deductions_minor)/100,employerContributions:Number(row.employer_contributions_minor)/100,currency:row.currency,date:String(row.period_end).slice(0,10),dueDate:String(row.period_end).slice(0,10),expectedDate:String(row.period_end).slice(0,10),party:'Payroll',reference:String(row.period_start).slice(0,10)+' to '+String(row.period_end).slice(0,10),cashAccountCode:String(req.body?.cashAccountCode||'1000')}});
       }catch(error){
         await db.query("UPDATE hr_payroll_runs SET status='approved',updated_at=now() WHERE id=$1 AND company_id=$2 AND status='posting'",[row.id,req.user.company_id]);
         throw error;
