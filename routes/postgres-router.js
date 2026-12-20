@@ -1564,8 +1564,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):['sales'];
       if(!evidence.length)return res.status(400).json({error:'At least one verified evidence source is required.'});
       const id=crypto.randomUUID();
-      await db.query('INSERT INTO ai_action_proposals(id,company_id,created_by,action_type,payload_json,evidence_json,rationale) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[id,req.user.company_id,req.user.id,actionType,JSON.stringify(payload),JSON.stringify(evidence),rationale]);
-      await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_proposed',id,JSON.stringify({actionType,evidence,opportunityId:payload.opportunityId})]);
+      await db.transaction(async client=>{
+        await client.query('INSERT INTO ai_action_proposals(id,company_id,created_by,action_type,payload_json,evidence_json,rationale) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[id,req.user.company_id,req.user.id,actionType,JSON.stringify(payload),JSON.stringify(evidence),rationale]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_proposed',id,JSON.stringify({actionType,evidence,opportunityId:payload.opportunityId})]);
+      });
       res.status(201).json({id,status:'pending_approval',message:'No action has been executed. An authorised user must approve it.'});
     } catch(error) { res.status(400).json({error:error.message||'AI action proposal could not be created.'}); }
   });
@@ -1588,6 +1590,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const verified=(await client.query('SELECT id,next_action FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
       const outcome={verified:Boolean(verified&&verified.next_action===payload.nextAction),entityId:payload.opportunityId,field:'next_action',value:verified?.next_action||null,verifiedAt:new Date().toISOString()};
       if(!outcome.verified)throw new Error('Action execution could not be verified.');
+      const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_updated',sourceId:payload.opportunityId,payload:{opportunityId:payload.opportunityId,changedField:'next_action',nextAction:payload.nextAction,origin:'approved_ai_action'}});
+      outcome.departmentEventId=event?.eventId||null;
       await client.query("UPDATE ai_action_proposals SET status='executed',approved_by=$1,approved_at=now(),executed_at=now(),outcome_json=$2::jsonb WHERE id=$3 AND company_id=$4",[req.user.id,JSON.stringify(outcome),row.id,req.user.company_id]);
       await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_executed',row.id,JSON.stringify(outcome)]); return {status:200,executed:true,outcome};
     }); if(result.error)return res.status(result.status).json({error:result.error});res.json(result); } catch(error) { res.status(400).json({error:error.message||'Approved action could not be executed.'}); }
