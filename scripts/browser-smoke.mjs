@@ -392,9 +392,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await auditVisibleButtonHitTargets(page, label + ' Leave actions');
 
       if (accessType !== 'user') {
-        const menuTrigger = page.locator('.aurex-menu-trigger');
-        if (await menuTrigger.isVisible()) await menuTrigger.click();
-        await page.locator('.sidebar-nav [data-view="departments"]').click();
+        await page.locator('.department-preview-back').click();
         await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
         if (contextOptions.isMobile) {
           await page.locator('#select-finance').evaluate(button => button.click());
