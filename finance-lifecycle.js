@@ -50,11 +50,11 @@ export function buildLoanAmortization({principalMinor,annualInterestBps,termMont
   }).filter(x=>x.totalDueMinor>0);
 }
 
-export function calculateFxRevaluation({foreignBalanceMinor,priorRate,closingRate}){
+export function calculateFxRevaluation({foreignBalanceMinor,priorRate,closingRate,foreignMinorUnit=2,baseMinorUnit=2}){
   const balance=integer(foreignBalanceMinor,'Foreign currency balance',{min:0});
-  const prior=Number(priorRate),closing=Number(closingRate);
+  const prior=Number(priorRate),closing=Number(closingRate),foreignScale=10**integer(foreignMinorUnit,'Foreign currency minor-unit exponent',{max:3}),baseScale=10**integer(baseMinorUnit,'Base currency minor-unit exponent',{max:3});
   if(!Number.isFinite(prior)||prior<=0||!Number.isFinite(closing)||closing<=0)throw new Error('FX rates must be positive finite numbers.');
-  const priorBase=round(balance*prior),closingBase=round(balance*closing);
+  const priorBase=round(balance/foreignScale*prior*baseScale),closingBase=round(balance/foreignScale*closing*baseScale);
   return {priorBaseMinor:priorBase,closingBaseMinor:closingBase,differenceBaseMinor:closingBase-priorBase,direction:closingBase>priorBase?'gain':closingBase<priorBase?'loss':'no_change'};
 }
 
