@@ -39,6 +39,8 @@ test('unknown event types do not broadcast to unrelated departments',()=>{
 test('Sales and Workforce operational changes route only within the initial three departments',()=>{
   assert.deepEqual(departmentEventTargets('sales','opportunity_created'),['finance','workforce']);
   assert.deepEqual(departmentEventTargets('sales','opportunity_updated'),['finance','workforce']);
+  assert.deepEqual(departmentEventTargets('sales','work_item_created'),['finance','workforce']);
+  assert.deepEqual(departmentEventTargets('workforce','work_item_status_changed'),['finance','sales']);
   assert.deepEqual(departmentEventTargets('workforce','employee_created'),['finance','sales']);
   assert.deepEqual(departmentEventTargets('workforce','leave_approved'),['finance','sales']);
   assert.deepEqual(departmentEventTargets('workforce','unknown'),[]);
