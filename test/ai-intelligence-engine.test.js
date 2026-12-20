@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeActionPayload, actionDepartment, hasDepartmentAccess, detectRobustSeasonalAnomaly, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { normalizeActionPayload, actionDepartment, hasDepartmentAccess, detectRobustSeasonalAnomaly, remainingSupplierBillMinor, validateSupplierPaymentAmount, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 test('AI actions validate Sales Finance HR and all nine department work-item actions',()=>{
   assert.deepEqual(normalizeActionPayload('sales.set_next_action',{opportunityId:'opp-1',nextAction:'Call customer'}),{opportunityId:'opp-1',nextAction:'Call customer'});
@@ -31,6 +31,15 @@ test('AI actions validate Sales Finance HR and all nine department work-item act
   assert.equal(hasDepartmentAccess('admin',[],'risk'),true);
 
 });
+test('supplier payment instructions cannot exceed verified bill balance after settlements, advances and reservations',()=>{
+  const available=remainingSupplierBillMinor({originalMinor:'100000',settledMinor:'20000',advanceMinor:'10000',reservedMinor:'15000'});
+  assert.equal(available,55000);
+  assert.equal(validateSupplierPaymentAmount(55000,available),true);
+  assert.throws(()=>validateSupplierPaymentAmount(55001,available),/exceeds the supplier bill balance/);
+  assert.throws(()=>validateSupplierPaymentAmount(0,available),/positive safe integer/);
+  assert.throws(()=>remainingSupplierBillMinor({originalMinor:'9007199254740992'}),/safe currency precision/);
+});
+
 test('seasonal anomaly detector uses seasonal median and robust MAD baseline',()=>{
   const history=[{period:'2024-12-01',value:100000},{period:'2025-12-01',value:105000},{period:'2026-10-01',value:99000},{period:'2026-11-01',value:101000}];
   const result=detectRobustSeasonalAnomaly({currentValue:220000,elapsedDays:20,month:12,history,direction:'increase'});
