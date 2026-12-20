@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS business_workflows (
 );
 CREATE INDEX IF NOT EXISTS idx_business_workflows_company_status ON business_workflows(company_id,status,created_at DESC);
 
+ALTER TABLE department_work_items
+  ADD CONSTRAINT department_work_items_id_company_uq UNIQUE(id,company_id);
+
 CREATE TABLE IF NOT EXISTS business_workflow_steps (
   id text PRIMARY KEY,
   company_id text NOT NULL,
@@ -48,6 +51,5 @@ CREATE INDEX IF NOT EXISTS idx_business_workflow_steps_company_workflow ON busin
 
 ALTER TABLE department_work_items
   ADD COLUMN IF NOT EXISTS workflow_id text,
-  ADD CONSTRAINT department_work_items_id_company_uq UNIQUE(id,company_id),
   ADD CONSTRAINT department_work_items_workflow_company_fk FOREIGN KEY(workflow_id,company_id) REFERENCES business_workflows(id,company_id) ON DELETE RESTRICT;
 
