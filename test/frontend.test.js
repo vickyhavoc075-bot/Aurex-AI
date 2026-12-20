@@ -27,6 +27,10 @@ test('Finance payroll lifecycle UI exposes employee drafts, approvals and paymen
   assert.match(financeLayout,/finance\/periods/);
   assert.match(financeLayout,/finance\/fx\/revalue/);
   assert.match(financeLayout,/evidenceReference/);
+  assert.match(financeLayout,/finance\/recurring/);
+  assert.match(financeLayout,/finance\/loans/);
+  assert.match(financeLayout,/finance\/notes/);
+  assert.match(financeLayout,/Record confirmed installment payment/);
 });
 
 test('employee login and first-company workspace setup are available', () => {
