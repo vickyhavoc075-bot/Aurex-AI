@@ -1854,7 +1854,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           await auditDepartment(client,req.user,config.event,saved.rows[0]?.id||id,{resource,department});
         });
         res.status(201).json({id,created:true});
-      }catch(error){res.status(error.code==='23505'?409: error.code==='23503'?404:500).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.'});}
+      }catch(error){console.error('[department-resource-save]',department,resource,error?.code||'UNKNOWN',error?.message||'Unknown database error');res.status(error.code==='23505'?409: error.code==='23503'?404:500).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.'});}
     });
   });
   router.patch('/departments/:department/:resource/:id',userLimiter,async(req,res,next)=>{
