@@ -592,7 +592,6 @@
       });
       if(!employees.length||employees.some(row=>!row.employeeId||!row.stateCode||row.gross<=0||row.tds>row.gross)||new Set(employees.map(row=>row.employeeId)).size!==employees.length){payrollCreateStatus.textContent='Enter distinct employee IDs, state codes and valid payroll amounts for every employee.';return;}
       const dueDates={EPFO:v.epfoDue.value,ESIC:v.esicDue.value,KARNATAKA_COMMERCIAL_TAXES:v.ptDue.value,INCOME_TAX:v.tdsDue.value};
-      if(!Object.values(dueDates).every(Boolean)){payrollCreateStatus.textContent='Enter all statutory due dates; unused liability dates will be ignored.';return;}
       const payload={periodStart:v.periodStart.value,periodEnd:v.periodEnd.value,paymentDate:v.paymentDate.value,statutoryDueDates:dueDates,
         employees:employees.map(row=>({employeeId:row.employeeId,earnings:[{code:'gross_salary',amountMinor:row.gross}],pfWagesMinor:row.pf,esiWagesMinor:row.esi,stateCode:row.stateCode,pfCovered:row.pfCovered,esiCovered:row.esiCovered,esiCoverageContinues:row.esiCoverageContinues,dailyWageMinor:row.daily,employeeWithDisability:row.employeeWithDisability,incomeTaxTdsMinor:row.tds}))};
       const button=payrollCreateForm.querySelector('button[type=submit]');button.disabled=true;payrollCreateStatus.textContent='Creating payroll draft…';
