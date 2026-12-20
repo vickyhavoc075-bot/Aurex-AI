@@ -54,7 +54,7 @@ export async function postOpeningBalancesPostgres(db,{companyId,actorUserId,date
 }
 
 export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCode,statementStart,statementEnd,statementClosingBalance,matchedEntries}) {
-  if(!['1000','1010'].includes(accountCode))reject('Select a supported cash or bank ledger account.');
+  if(!['1000','1010','1020'].includes(accountCode))reject('Select a supported cash or bank ledger account.');
   const company=await one(db,'SELECT base_currency FROM companies WHERE id=$1',[companyId]);
   if(!company)reject('Company ledger was not found.',404);
   if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd)reject('Enter a valid statement date range.');
