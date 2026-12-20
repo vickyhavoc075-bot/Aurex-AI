@@ -65,7 +65,7 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
       FROM journal_entries j JOIN journal_lines l ON l.journal_entry_id=j.id AND l.company_id=j.company_id
       JOIN ledger_accounts a ON a.company_id=l.company_id AND a.code=l.account_code
       WHERE j.company_id=$1 AND j.source_type<>'opening_balance'
-      AND j.entry_date BETWEEN $2 AND $3`,[company.id,previousStart,end])).rows[0]||{};
+      AND j.entry_date BETWEEN $2 AND $3`,[company.id,currentStart,end])).rows[0]||{};
     const prior=(await db.query(`SELECT
       COALESCE(SUM(l.debit_minor-l.credit_minor) FILTER(WHERE a.account_type='expense'),0) AS expenses,
       COALESCE(SUM(l.credit_minor-l.debit_minor) FILTER(WHERE a.account_type='income'),0) AS revenue
