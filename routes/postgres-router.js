@@ -1791,10 +1791,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(key==='currency'){value=String(value).toUpperCase();if(!/^[A-Z]{3}$/.test(value))return res.status(400).json({error:'Currency must be a three-letter code.'});}
         if(['periodStart','periodEnd','attendanceDate','validUntil','dueDate','targetStartDate'].includes(key)&&value&&!validDate(value))return res.status(400).json({error:'Dates must use YYYY-MM-DD.'});
         if(key==='status'&&resourceStatus[resource]&&!resourceStatus[resource].includes(String(value)))return res.status(400).json({error:'Invalid record status.'});
-        columns.push(column);values.push(value);params.push('
-  return router;
-}
-+values.length+(key==='goals'||key==='lineItems'?'::jsonb':''));
+        columns.push(column);values.push(value);params.push(String.fromCharCode(36)+values.length+(key==='goals'||key==='lineItems'?'::jsonb':''));
       }
       if(department==='sales'&&resource==='quotes'){
         const subtotal=Number(body.subtotalMinor),tax=Number(body.taxMinor||0),total=Number(body.totalMinor);
@@ -1805,10 +1802,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!['present','absent','remote','half_day','holiday','leave'].includes(String(body.status)))return res.status(400).json({error:'Invalid attendance status.'});
         if(body.hours!==undefined&&body.hours!==null&&(!Number.isFinite(Number(body.hours))||Number(body.hours)<0||Number(body.hours)>24))return res.status(400).json({error:'Attendance hours must be between 0 and 24.'});
       }
-      columns.push('created_by');values.push(req.user.id);params.push('
-  return router;
-}
-+values.length);
+      columns.push('created_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);
       if(['sales_leads','sales_accounts','sales_quotes','hr_attendance','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
       try{
         await db.transaction(async client=>{
