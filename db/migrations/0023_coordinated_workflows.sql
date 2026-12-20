@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS business_workflow_steps (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(workflow_id,sequence_no),
+  UNIQUE(work_item_id,company_id),
   UNIQUE(id,company_id),
   FOREIGN KEY(workflow_id,company_id) REFERENCES business_workflows(id,company_id) ON DELETE CASCADE,
   FOREIGN KEY(work_item_id,company_id) REFERENCES department_work_items(id,company_id) ON DELETE RESTRICT,
