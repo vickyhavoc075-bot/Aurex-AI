@@ -1889,6 +1889,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           const updated=await client.query('UPDATE '+config.table+' SET '+setParts.join(',')+' WHERE id=$2 AND company_id=$3 RETURNING id',updateValues);
           if(!updated.rowCount)return false;
           await auditDepartment(client,req.user,config.event+'_status_changed',req.params.id,{status});
+          await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,
+            sourceDepartment:department==='workforce'?'workforce':department,eventType:config.event+'_status_changed',
+            sourceId:req.params.id,payload:{resource,recordId:req.params.id,status}});
           return true;
         });
         if(!result)return res.status(404).json({error:'Department record not found.'});
