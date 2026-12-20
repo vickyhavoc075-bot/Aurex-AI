@@ -35,9 +35,10 @@ test('PostgreSQL opening balances are posted once and atomically', async () => {
 });
 
 test('PostgreSQL bank reconciliation persists only an exactly balanced statement', async () => {
-  const tx=[];
+  const tx=[],queries=[];
   const db={
     async query(sql,values=[]) {
+      queries.push(sql);
       if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
       if(sql.includes('FROM journal_entries e JOIN journal_lines'))return {rows:[{
         id:'j1',entry_date:'2026-12-02',currency:'INR',net_minor:'1000'
@@ -49,7 +50,7 @@ test('PostgreSQL bank reconciliation persists only an exactly balanced statement
     },
     async transaction(work) {
       return work({async query(sql,values=[]) {
-        tx.push({sql,values});
+        queries.push(sql);tx.push({sql,values});
         if(sql.includes('SELECT 1 FROM bank_reconciliation_lines'))return {rows:[]};
         if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'1000'}]};
         if(sql.includes('AS net_minor'))return {rows:[{net_minor:'1000'}]};
@@ -68,6 +69,9 @@ test('PostgreSQL bank reconciliation persists only an exactly balanced statement
   assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliations')));
   assert.ok(tx.some(call=>call.sql.includes('INSERT INTO bank_reconciliation_lines')));
   assert.ok(!tx.some(call=>/INSERT INTO journal_(entries|lines)/.test(call.sql)),'reconciliation must not post a second cash movement');
+  const periodQueries=queries.filter(sql=>sql.includes('e.entry_date BETWEEN $3 AND $4'));
+  assert.ok(periodQueries.length>=2&&periodQueries.every(sql=>sql.includes("e.source_type<>'opening_balance'")));
+  assert.ok(queries.filter(sql=>sql.includes('e.id=$2')).every(sql=>sql.includes("e.source_type<>'opening_balance'")));
 });
 
 test('PostgreSQL supplier advance application rechecks both balances under lock', async () => {
