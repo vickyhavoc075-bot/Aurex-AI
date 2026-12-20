@@ -1210,9 +1210,18 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.delete('/company-documents/:id',requirePrivateDocumentStorage,async(req,res)=>{
     try {
-      const result=await db.query('DELETE FROM company_documents WHERE id=$1 AND company_id=$2 RETURNING storage_key',[req.params.id,req.user.company_id]);
-      if(!result.rowCount)return res.status(404).json({error:'Document not found.'});
-      try{await documentStorage.remove(result.rows[0].storage_key)}catch(error){console.error('AUREX document object cleanup failed:',error?.message||error)}
+      const result=await db.transaction(async client=>{
+        const doc=(await client.query('SELECT storage_key,review_status,posted_journal_id FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!doc)return {status:404,error:'Document not found.'};
+        if(doc.review_status!=='rejected'||doc.posted_journal_id)return {status:409,error:'Only rejected documents that have not been posted to the ledger can be deleted.'};
+        const deleted=await client.query("DELETE FROM company_documents WHERE id=$1 AND company_id=$2 AND review_status='rejected' AND posted_journal_id IS NULL RETURNING storage_key",[req.params.id,req.user.company_id]);
+        if(!deleted.rowCount)return {status:409,error:'The document changed while deletion was being prepared. Refresh and retry.'};
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'document_deleted',req.params.id,JSON.stringify({reviewStatus:'rejected'})]);
+        return {storageKey:deleted.rows[0].storage_key};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      try{await documentStorage.remove(result.storageKey)}catch(error){console.error('AUREX document object cleanup failed:',error?.message||error)}
       res.json({deleted:true});
     } catch(error) {
       if(error?.code==='23503')return res.status(409).json({error:'This document is linked to a bank statement import and cannot be deleted.'});
