@@ -634,6 +634,20 @@ html,body{overflow-x:auto}
       <textarea id="ai-work-rationale" maxlength="1200" placeholder="Evidence and reason for creating this work item" required></textarea>
       <button class="btn" type="submit">Submit work item for approval</button>
     </form>
+    <form id="ai-domain-record-form" hidden style="display:grid;gap:8px;margin-top:14px">
+      <h4>Department · Create a structured operational record</h4>
+      <select id="ai-record-department" required></select>
+      <select id="ai-record-type" required></select>
+      <input id="ai-record-title" maxlength="180" placeholder="Record title" required>
+      <select id="ai-record-status"><option value="open">Open</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="at_risk">At risk</option></select>
+      <input id="ai-record-owner" maxlength="180" placeholder="Owner reference (optional)">
+      <input id="ai-record-amount" type="number" min="0" step="1" placeholder="Amount in minor units (optional)">
+      <input id="ai-record-currency" maxlength="3" placeholder="Currency e.g. INR">
+      <input id="ai-record-due" type="date">
+      <textarea id="ai-record-details" maxlength="5000" placeholder="Additional structured details as JSON (optional)"></textarea>
+      <textarea id="ai-record-rationale" maxlength="1200" placeholder="Evidence and reason for this record" required></textarea>
+      <button class="btn" type="submit">Submit operational record for approval</button>
+    </form>
     <div id="ai-action-list" style="display:grid;gap:8px"></div>
   </div>
 </section>
@@ -1692,6 +1706,15 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   document.getElementById('ai-budget-action-form').hidden=!canFinance;
   document.getElementById('ai-hr-action-form').hidden=!canWorkforce;
   const workForm=document.getElementById('ai-work-item-form');workForm.hidden=false;
+  const domainRecordForm=document.getElementById('ai-domain-record-form');
+  const domainDepartments=['inventory','procurement','customer_success','operations','risk','strategy'];
+  const canUseDomainRecords=admin||departments.some(item=>domainDepartments.includes(item));
+  domainRecordForm.hidden=!canUseDomainRecords;
+  const recordDepartment=document.getElementById('ai-record-department'),recordType=document.getElementById('ai-record-type');
+  const recordTypeMap={inventory:['stock_item','stock_movement','replenishment'],procurement:['purchase_request','supplier_order','supplier'],customer_success:['customer_account','service_case','renewal'],operations:['process','operational_task','incident'],risk:['risk_register','control','exception'],strategy:['strategic_goal','initiative','milestone']};
+  domainDepartments.filter(item=>admin||departments.includes(item)).forEach(item=>recordDepartment.add(new Option(item.replace('_',' ').toUpperCase(),item)));
+  function refreshRecordTypes(){recordType.replaceChildren();(recordTypeMap[recordDepartment.value]||[]).forEach(item=>recordType.add(new Option(item.replaceAll('_',' '),item)));}
+  recordDepartment.addEventListener('change',refreshRecordTypes);refreshRecordTypes();
   const workDepartment=document.getElementById('ai-work-department');
   workDepartment.replaceChildren();
   allDepartments.filter(item=>admin||departments.includes(item)).forEach(item=>workDepartment.add(new Option(item.replace('_',' ').toUpperCase(),item)));
@@ -1750,6 +1773,18 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       await load();
     }catch(error){status.textContent=error.message;}
   }
+  domainRecordForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    try{
+      const detailsText=document.getElementById('ai-record-details').value.trim();
+      const details=detailsText?JSON.parse(detailsText):{};
+      if(!details||typeof details!=='object'||Array.isArray(details))throw new Error('Details must be a JSON object.');
+      const payload={department:recordDepartment.value,recordType:recordType.value,title:document.getElementById('ai-record-title').value.trim(),status:document.getElementById('ai-record-status').value,ownerReference:document.getElementById('ai-record-owner').value.trim()||null,amountMinor:document.getElementById('ai-record-amount').value===''?null:Number(document.getElementById('ai-record-amount').value),currency:document.getElementById('ai-record-currency').value.trim()||null,dueDate:document.getElementById('ai-record-due').value||null,details};
+      const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'department.create_record',payload,rationale:document.getElementById('ai-record-rationale').value.trim(),evidenceIds:['department_records']})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Operational record proposal failed');
+      document.getElementById('ai-action-status').textContent='Operational record queued for approval.';domainRecordForm.reset();refreshRecordTypes();await load();
+    }catch(error){document.getElementById('ai-action-status').textContent=error.message;}
+  });
   document.getElementById('ai-budget-action-form').addEventListener('submit',async event=>{
     event.preventDefault();const f=event.currentTarget;
     try{const payload={metric:document.getElementById('ai-budget-metric').value,label:document.getElementById('ai-budget-label').value.trim(),targetAmount:Number(document.getElementById('ai-budget-amount').value),periodStart:document.getElementById('ai-budget-start').value,periodEnd:document.getElementById('ai-budget-end').value};
