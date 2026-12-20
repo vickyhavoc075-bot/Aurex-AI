@@ -28,5 +28,11 @@ test('sensitive actions call the company policy evaluator and HR documents requi
   assert.match(routerSource,/enforceCompanyPolicy\(db,req,\{department:'finance',action:'finance\.ledger\.post'/);
   assert.match(routerSource,/sensitiveHrRecordsAccess=requireFeaturePermission\('hr\.personnel_records'\)/);
   assert.match(routerSource,/workflow\.step\.retry/);
+  assert.match(routerSource,/business_memory\.create/);
+  assert.match(routerSource,/decision_simulation\.run/);
+  assert.match(routerSource,/department_agent\.run/);
+  assert.match(routerSource,/finance\.payroll\.reconcile/);
+  assert.match(routerSource,/workforce\.employee_document\.upload/);
+  assert.match(routerSource,/workforce\.employee_document\.download/);
   assert.match(routerSource,/verification_json=NULL,completed_by=NULL,completed_at=NULL,verified_at=NULL/);
 });
