@@ -2002,11 +2002,25 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/departments/workforce/payroll-runs/:id/post',workforceAccess,financeAccess,userLimiter,async(req,res)=>{
     if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to post payroll.'});
     try{
-      const row=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='approved'",[req.params.id,req.user.company_id])).rows[0];
-      if(!row)return res.status(409).json({error:'An approved payroll run is required before posting.'});
-      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.payroll.post',payload:{amountMinor:Number(row.gross_minor),status:'posted'},evidence:['workforce_payroll_items','finance_ledger']});
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:{type:'payroll',status:'completed',amount:Number(row.gross_minor)/100,employeeDeductions:Number(row.employee_deductions_minor)/100,employerContributions:Number(row.employer_contributions_minor)/100,currency:row.currency,date:String(row.period_end).slice(0,10),dueDate:String(row.period_end).slice(0,10),expectedDate:String(row.period_end).slice(0,10),party:'Payroll',reference:String(row.period_start).slice(0,10)+' to '+String(row.period_end).slice(0,10),cashAccountCode:String(req.body?.cashAccountCode||'1000')}});
-      await db.query("UPDATE hr_payroll_runs SET status='posted',finance_journal_entry_id=$1,posted_by=$2,posted_at=now(),updated_at=now() WHERE id=$3 AND company_id=$4 AND status='approved'",[result.journalId,req.user.id,row.id,req.user.company_id]);
+      const candidate=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='approved'",[req.params.id,req.user.company_id])).rows[0];
+      if(!candidate)return res.status(409).json({error:'An approved payroll run is required before posting.'});
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.payroll.post',payload:{amountMinor:Number(candidate.gross_minor),status:'posted'},evidence:['workforce_payroll_items','finance_ledger']});
+      const row=await db.transaction(async client=>{
+        const locked=(await client.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE",[req.params.id,req.user.company_id])).rows[0];
+        if(!locked||locked.status!=='approved')return null;
+        const claimed=await client.query("UPDATE hr_payroll_runs SET status='posting',updated_at=now() WHERE id=$1 AND company_id=$2 AND status='approved' RETURNING *",[locked.id,req.user.company_id]);
+        return claimed.rows[0]||null;
+      });
+      if(!row)return res.status(409).json({error:'This payroll run is already being posted or has changed.'});
+      let result;
+      try{
+        result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:{type:'payroll',status:'completed',amount:Number(row.gross_minor)/100,employeeDeductions:Number(row.employee_deductions_minor)/100,employerContributions:Number(row.employer_contributions_minor)/100,currency:row.currency,date:String(row.period_end).slice(0,10),dueDate:String(row.period_end).slice(0,10),expectedDate:String(row.period_end).slice(0,10),party:'Payroll',reference:String(row.period_start).slice(0,10)+' to '+String(row.period_end).slice(0,10),cashAccountCode:String(req.body?.cashAccountCode||'1000')}});
+        const saved=await db.query("UPDATE hr_payroll_runs SET status='posted',finance_journal_entry_id=$1,posted_by=$2,posted_at=now(),updated_at=now() WHERE id=$3 AND company_id=$4 AND status='posting'",[result.journalId,req.user.id,row.id,req.user.company_id]);
+        if(!saved.rowCount)throw new Error('Payroll journal posted but payroll run status could not be finalized; administrator reconciliation is required.');
+      }catch(error){
+        await db.query("UPDATE hr_payroll_runs SET status='approved',updated_at=now() WHERE id=$1 AND company_id=$2 AND status='posting'",[row.id,req.user.company_id]);
+        throw error;
+      }
       await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'workforce_payroll_posted',$3,$4::jsonb)",[req.user.company_id,req.user.id,row.id,JSON.stringify({journalId:result.journalId,totalDebitMinor:result.totalDebitMinor,totalCreditMinor:result.totalCreditMinor})]);
       res.json({posted:true,journalId:result.journalId});
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll could not be posted to Finance.'});}
