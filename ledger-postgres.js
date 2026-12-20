@@ -61,8 +61,6 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   if(needsSourceBalance) {
     sourceAccount=journal.sourceType==='cash_transfer'?String(transaction.fromAccountCode||''):String(transaction.cashAccountCode||'1000');
     cashRequiredMinor=journal.lines.filter(line=>line.accountCode===sourceAccount).reduce((sum,line)=>sum+line.creditMinor,0);
-    const available=await one(db,'SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,sourceAccount]);
-    if(num(available?.balance_minor)<cashRequiredMinor)reject('The selected cash or bank account does not have sufficient posted ledger balance for the net cash payment. Record and reconcile its opening balance or incoming funds first.');
   }
   if(journal.sourceType==='gst_payment') {
     const outputLine=journal.lines.find(line=>OUTPUT_GST_CODES.slice(1).includes(line.accountCode)&&line.debitMinor>0);
