@@ -74,7 +74,7 @@ test('scheduled cross-department anomaly scan persists and resolves a tenant-sco
 
 
 test('live coordinated workflows are visible only as authorised progress and verification evidence',()=>{
-  const activeWorkflows=[{id:'wf-1',title:'Sales and Workforce delivery alignment',status:'in_progress',verified_steps:1,total_steps:3}];
+  const activeWorkflows=[{id:'wf-1',title:'Sales and Workforce delivery alignment',status:'in_progress',verifiedSteps:1,totalSteps:3}];
   const result=buildThreeDepartmentIntegration({...facts,activeWorkflows});
   assert.equal(result.version,2);
   assert.equal(result.layers.coordinatedWorkflowProposals.status,'approval_gated_execution_available');
