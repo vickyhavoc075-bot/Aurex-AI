@@ -114,6 +114,7 @@ assert.equal(db.prepare("SELECT account_type FROM ledger_accounts WHERE company_
 
 test('SQLite creates the tenant-scoped Finance lifecycle tables and integrity constraints',()=>{
   const expected=['payroll_runs','payroll_run_lines','payroll_statutory_liabilities','payroll_statutory_payments',
+    'payroll_statutory_liabilities','payroll_statutory_payments','payroll_net_payments',
     'fixed_asset_depreciation_runs','finance_loans','finance_loan_installments','finance_fx_revaluations',
     'finance_credit_debit_notes','recurring_finance_documents','recurring_finance_document_runs',
     'accounting_periods','finance_idempotency_keys','finance_recovery_operations','finance_backup_restore_drills'];
