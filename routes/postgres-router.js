@@ -346,7 +346,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }
   });
 
-  const salesAccess=requireDepartment('sales'),workforceAccess=requireDepartment('workforce');
+  const salesAccess=requireDepartment('sales'),workforceAccess=requireDepartment('workforce'),financeAccess=requireDepartment('finance');
   const requireFeaturePermission=featureKey=>async(req,res,next)=>{
     if(!req.user)return res.status(401).json({error:'Sign in to continue.'});
     if(['admin','developer'].includes(req.user.role))return next();
@@ -1920,13 +1920,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Shift could not be updated.'});}
   });
 
-  router.get('/departments/workforce/payroll-runs',workforceAccess,userLimiter,async(req,res)=>{
+  router.get('/departments/workforce/payroll-runs',workforceAccess,financeAccess,userLimiter,async(req,res)=>{
     try{
       const rows=await db.query('SELECT id,period_start,period_end,currency,status,gross_minor,employee_deductions_minor,employer_contributions_minor,net_payable_minor,finance_journal_entry_id,prepared_at,approved_at,posted_at,reconciled_at,created_at FROM hr_payroll_runs WHERE company_id=$1 ORDER BY period_start DESC LIMIT 100',[req.user.company_id]);
       res.json({payrollRuns:rows.rows});
     }catch{res.status(500).json({error:'Payroll runs could not be loaded.'});}
   });
-  router.post('/departments/workforce/payroll-runs',workforceAccess,userLimiter,async(req,res)=>{
+  router.post('/departments/workforce/payroll-runs',workforceAccess,financeAccess,userLimiter,async(req,res)=>{
     try{
       if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to prepare a payroll run.'});
       const start=String(req.body?.periodStart||''),end=String(req.body?.periodEnd||''),currency=String(req.body?.currency||'INR').toUpperCase(),items=Array.isArray(req.body?.items)?req.body.items:[];
@@ -1947,7 +1947,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(201).json({id,status:'prepared',grossMinor:gross,deductionsMinor:deductions,employerContributionsMinor:employer,netPayableMinor:net});
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll run could not be prepared.'});}
   });
-  router.post('/departments/workforce/payroll-runs/:id/approve',workforceAccess,userLimiter,async(req,res)=>{
+  router.post('/departments/workforce/payroll-runs/:id/approve',workforceAccess,financeAccess,userLimiter,async(req,res)=>{
     if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to approve payroll.'});
     try{
       const result=await db.transaction(async client=>{
@@ -1962,7 +1962,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(result.status).json(result);
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll approval failed.'});}
   });
-  router.post('/departments/workforce/payroll-runs/:id/post',workforceAccess,userLimiter,async(req,res)=>{
+  router.post('/departments/workforce/payroll-runs/:id/post',workforceAccess,financeAccess,userLimiter,async(req,res)=>{
     if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to post payroll.'});
     try{
       const row=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='approved'",[req.params.id,req.user.company_id])).rows[0];
@@ -1974,7 +1974,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({posted:true,journalId:result.journalId});
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll could not be posted to Finance.'});}
   });
-  router.post('/departments/workforce/payroll-runs/:id/reconcile',workforceAccess,userLimiter,async(req,res)=>{
+  router.post('/departments/workforce/payroll-runs/:id/reconcile',workforceAccess,financeAccess,userLimiter,async(req,res)=>{
     if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to reconcile payroll.'});
     try{
       const row=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='posted'",[req.params.id,req.user.company_id])).rows[0];
