@@ -484,12 +484,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!employee.rowCount)return res.status(404).json({error:'Employee record not found.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
+        const overlap=await client.query("SELECT id FROM hr_leave_requests WHERE company_id=$1 AND employee_id=$2 AND status IN ('pending','approved') AND start_date<=$4 AND end_date>=$3 LIMIT 1",[req.user.company_id,employeeId,start,end]);
+        if(overlap.rowCount)throw Object.assign(new Error('This leave request overlaps an existing pending or approved request.'),{status:409});
         await client.query('INSERT INTO hr_leave_requests(id,company_id,employee_id,leave_type,start_date,end_date,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,req.user.company_id,employeeId,leaveType,start,end,String(req.body?.reason||'').trim()||null,req.user.id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_leave_requested',id,JSON.stringify({employeeId,leaveType,start,end})]);
         await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'leave_requested',sourceId:id,payload:{leaveRequestId:id,employeeId,leaveType,startDate:start,endDate:end,status:'pending'}});
       });
       res.status(201).json({id,created:true});
-    } catch { res.status(500).json({error:'Leave request could not be saved.'}); }
+    } catch(error) { res.status(error.status||500).json({error:error.status?error.message:'Leave request could not be saved.'}); }
   });
   router.patch('/departments/workforce/leave-requests/:id',workforceAccess,userLimiter,async(req,res)=>{
     const status=String(req.body?.status||'');
