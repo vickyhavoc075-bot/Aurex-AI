@@ -403,6 +403,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(expected&&!/^\d{4}-\d{2}-\d{2}$/.test(expected))return res.status(400).json({error:'Expected close date must use YYYY-MM-DD.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
+        await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.opportunity.create',payload:{amountMinor:amount,status:stage},evidence:['sales_operations']});
         await client.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',
           [id,req.user.company_id,name,customer,stage,amount,currency,probability,expected,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_created',id,JSON.stringify({name,customer,stage,amountMinor:amount,currency})]);
@@ -453,6 +454,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!fullName||fullName.length>160||!validEmail(email)||!title||title.length>160||!department||department.length>120||!employmentTypes.has(employmentType)||!employeeStatuses.has(status))return res.status(400).json({error:'Complete the employee name, work email, job title and department.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.employee.create',payload:{status,employmentType},evidence:['workforce_operations']});
         await client.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',
           [id,req.user.company_id,fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id]);
         if(status==='active'){
@@ -1736,6 +1738,117 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(500).json({error:'Department specialist analysis could not be completed.'});}
   });
 
+  router.get('/departments/workforce/shifts',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT s.id,s.employee_id,e.full_name,e.department,s.shift_start,s.shift_end,s.status,s.role_label,s.location,s.notes FROM hr_shift_assignments s JOIN hr_employees e ON e.id=s.employee_id AND e.company_id=s.company_id WHERE s.company_id=$1 ORDER BY s.shift_start DESC LIMIT 1000',[req.user.company_id]);
+      res.json({shifts:rows.rows});
+    }catch{res.status(500).json({error:'Workforce shifts could not be loaded.'});}
+  });
+  router.post('/departments/workforce/shifts',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const employeeId=String(req.body?.employeeId||''),start=new Date(req.body?.shiftStart),end=new Date(req.body?.shiftEnd),status=String(req.body?.status||'scheduled');
+      if(!employeeId||!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||!['scheduled','confirmed'].includes(status))return res.status(400).json({error:'Choose an employee and a valid shift interval.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.user.company_id+':'+employeeId]);
+        const employee=(await client.query("SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2 AND status='active' FOR UPDATE",[employeeId,req.user.company_id])).rows[0];
+        if(!employee)throw Object.assign(new Error('Active employee not found.'),{status:404});
+        const conflict=await client.query("SELECT id FROM hr_shift_assignments WHERE company_id=$1 AND employee_id=$2 AND status IN ('scheduled','confirmed') AND shift_start<$4 AND shift_end>$3 LIMIT 1",[req.user.company_id,employeeId,start.toISOString(),end.toISOString()]);
+        if(conflict.rowCount)throw Object.assign(new Error('This employee already has an overlapping scheduled shift.'),{status:409});
+        const leave=await client.query("SELECT id FROM hr_leave_requests WHERE company_id=$1 AND employee_id=$2 AND status='approved' AND start_date<=$4::date AND end_date>=$3::date LIMIT 1",[req.user.company_id,employeeId,start.toISOString().slice(0,10),end.toISOString().slice(0,10)]);
+        if(leave.rowCount)throw Object.assign(new Error('This employee has approved leave during the shift.'),{status:409});
+        const attendance=await client.query("SELECT id FROM hr_attendance WHERE company_id=$1 AND employee_id=$2 AND attendance_date=$3 AND status IN ('absent','leave') LIMIT 1",[req.user.company_id,employeeId,start.toISOString().slice(0,10)]);
+        if(attendance.rowCount)throw Object.assign(new Error('Attendance records mark this employee unavailable.'),{status:409});
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.shift.create',payload:{status},evidence:['workforce_attendance','workforce_leave','workforce_shifts']});
+        await client.query('INSERT INTO hr_shift_assignments(id,company_id,employee_id,shift_start,shift_end,status,role_label,location,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)',[id,req.user.company_id,employeeId,start.toISOString(),end.toISOString(),status,String(req.body?.roleLabel||'').slice(0,120)||null,String(req.body?.location||'').slice(0,160)||null,String(req.body?.notes||'').slice(0,1000)||null,req.user.id]);
+        await auditDepartment(client,req.user,'workforce_shift_created',id,{employeeId,start:start.toISOString(),end:end.toISOString(),status});
+      });
+      res.status(201).json({id,created:true});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Shift could not be scheduled.'});}
+  });
+  router.patch('/departments/workforce/shifts/:id',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const status=String(req.body?.status||'');
+      if(!['scheduled','confirmed','completed','cancelled'].includes(status))return res.status(400).json({error:'Invalid shift status.'});
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT * FROM hr_shift_assignments WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Shift not found.'};
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.shift.update',payload:{status},evidence:['workforce_shifts']});
+        await client.query('UPDATE hr_shift_assignments SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4',[status,req.user.id,row.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'workforce_shift_status_changed',row.id,{from:row.status,to:status});
+        return {status:200,updated:true};
+      });
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Shift could not be updated.'});}
+  });
+
+  router.get('/departments/workforce/payroll-runs',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,period_start,period_end,currency,status,gross_minor,employee_deductions_minor,employer_contributions_minor,net_payable_minor,finance_journal_entry_id,prepared_at,approved_at,posted_at,reconciled_at,created_at FROM hr_payroll_runs WHERE company_id=$1 ORDER BY period_start DESC LIMIT 100',[req.user.company_id]);
+      res.json({payrollRuns:rows.rows});
+    }catch{res.status(500).json({error:'Payroll runs could not be loaded.'});}
+  });
+  router.post('/departments/workforce/payroll-runs',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to prepare a payroll run.'});
+      const start=String(req.body?.periodStart||''),end=String(req.body?.periodEnd||''),currency=String(req.body?.currency||'INR').toUpperCase(),items=Array.isArray(req.body?.items)?req.body.items:[];
+      if(!validDate(start)||!validDate(end)||end<start||!/^[A-Z]{3}$/.test(currency)||!items.length||items.length>1000)return res.status(400).json({error:'Provide a valid payroll period, currency and employee line items.'});
+      const normalized=items.map(item=>({employeeId:String(item.employeeId||''),gross:Number(item.grossMinor),deductions:Number(item.employeeDeductionsMinor||0),employer:Number(item.employerContributionsMinor||0)}));
+      if(normalized.some(x=>!x.employeeId||![x.gross,x.deductions,x.employer].every(Number.isSafeInteger)||x.gross<0||x.deductions<0||x.employer<0||x.deductions>x.gross)||new Set(normalized.map(x=>x.employeeId)).size!==normalized.length)return res.status(400).json({error:'Payroll amounts must be non-negative integer minor units with unique employees.'});
+      const gross=normalized.reduce((n,x)=>n+x.gross,0),deductions=normalized.reduce((n,x)=>n+x.deductions,0),employer=normalized.reduce((n,x)=>n+x.employer,0),net=gross-deductions;
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.payroll.prepare',payload:{amountMinor:gross,status:'prepared'},evidence:['workforce_employee_records','finance_ledger']});
+        const employeeIds=normalized.map(x=>x.employeeId);
+        const existing=await client.query("SELECT id FROM hr_employees WHERE company_id=$1 AND id=ANY($2::text[]) AND status='active'",[req.user.company_id,employeeIds]);
+        if(existing.rowCount!==employeeIds.length)throw Object.assign(new Error('Every payroll line must reference an active employee in this company.'),{status:400});
+        await client.query("INSERT INTO hr_payroll_runs(id,company_id,period_start,period_end,currency,status,gross_minor,employee_deductions_minor,employer_contributions_minor,net_payable_minor,prepared_by,prepared_at,evidence_json) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9,$10,now(),$11::jsonb)",[id,req.user.company_id,start,end,currency,gross,deductions,employer,net,req.user.id,JSON.stringify(['workforce_employee_records','finance_ledger'])]);
+        for(const item of normalized)await client.query('INSERT INTO hr_payroll_items(id,company_id,payroll_run_id,employee_id,gross_minor,employee_deductions_minor,employer_contributions_minor,net_payable_minor) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[crypto.randomUUID(),req.user.company_id,id,item.employeeId,item.gross,item.deductions,item.employer,item.gross-item.deductions]);
+        await auditDepartment(client,req.user,'workforce_payroll_prepared',id,{periodStart:start,periodEnd:end,grossMinor:gross,deductionsMinor:deductions,employerContributionsMinor:employer,netPayableMinor:net,itemCount:normalized.length});
+      });
+      res.status(201).json({id,status:'prepared',grossMinor:gross,deductionsMinor:deductions,employerContributionsMinor:employer,netPayableMinor:net});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Payroll run could not be prepared.'});}
+  });
+  router.post('/departments/workforce/payroll-runs/:id/approve',workforceAccess,userLimiter,async(req,res)=>{
+    if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to approve payroll.'});
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Payroll run not found.'};
+        if(row.status!=='prepared'&&row.status!=='reviewed')return {status:409,error:'Only a prepared or reviewed payroll run can be approved.'};
+        await enforceCompanyPolicy(client,req,{department:'finance',action:'finance.payroll.approve',payload:{amountMinor:Number(row.gross_minor),status:'approved'},evidence:['workforce_payroll_items','finance_ledger']});
+        await client.query("UPDATE hr_payroll_runs SET status='approved',approved_by=$1,approved_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,row.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'finance_payroll_approved',row.id,{grossMinor:Number(row.gross_minor),netPayableMinor:Number(row.net_payable_minor)});
+        return {status:200,approved:true};
+      });
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Payroll approval failed.'});}
+  });
+  router.post('/departments/workforce/payroll-runs/:id/post',workforceAccess,userLimiter,async(req,res)=>{
+    if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to post payroll.'});
+    try{
+      const row=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='approved'",[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(409).json({error:'An approved payroll run is required before posting.'});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:{type:'payroll',status:'completed',amount:Number(row.gross_minor)/100,employeeDeductions:Number(row.employee_deductions_minor)/100,employerContributions:Number(row.employer_contributions_minor)/100,currency:row.currency,date:String(row.period_end).slice(0,10),dueDate:String(row.period_end).slice(0,10),expectedDate:String(row.period_end).slice(0,10),party:'Payroll',reference:String(row.period_start).slice(0,10)+' to '+String(row.period_end).slice(0,10),cashAccountCode:String(req.body?.cashAccountCode||'1000')}});
+      await db.query("UPDATE hr_payroll_runs SET status='posted',finance_journal_entry_id=$1,posted_by=$2,posted_at=now(),updated_at=now() WHERE id=$3 AND company_id=$4 AND status='approved'",[result.journalId,req.user.id,row.id,req.user.company_id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'workforce_payroll_posted',$3,$4::jsonb)",[req.user.company_id,req.user.id,row.id,JSON.stringify({journalId:result.journalId,totalDebitMinor:result.totalDebitMinor,totalCreditMinor:result.totalCreditMinor})]);
+      res.json({posted:true,journalId:result.journalId});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Payroll could not be posted to Finance.'});}
+  });
+  router.post('/departments/workforce/payroll-runs/:id/reconcile',workforceAccess,userLimiter,async(req,res)=>{
+    if(!hasDepartmentAccess(req.user.role,req.user.departments||[],'finance'))return res.status(403).json({error:'Finance access is required to reconcile payroll.'});
+    try{
+      const row=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='posted'",[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(409).json({error:'A posted payroll run is required for reconciliation.'});
+      const totals=await db.query('SELECT total_debit_minor,total_credit_minor FROM journal_entries WHERE id=$1 AND company_id=$2',[row.finance_journal_entry_id,req.user.company_id]);
+      const journal=totals.rows[0];
+      if(!journal||Number(journal.total_debit_minor)!==Number(journal.total_credit_minor)||Number(journal.total_debit_minor)!==Number(row.gross_minor)+Number(row.employer_contributions_minor))return res.status(409).json({error:'Payroll ledger journal does not reconcile to the approved payroll totals.'});
+      await db.query("UPDATE hr_payroll_runs SET status='reconciled',reconciled_by=$1,reconciled_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3 AND status='posted'",[req.user.id,row.id,req.user.company_id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'workforce_payroll_reconciled',$3,$4::jsonb)",[req.user.company_id,req.user.id,row.id,JSON.stringify({journalId:row.finance_journal_entry_id,verifiedDebitMinor:Number(journal.total_debit_minor),verifiedCreditMinor:Number(journal.total_credit_minor)})]);
+      res.json({reconciled:true,journalId:row.finance_journal_entry_id});
+    }catch{res.status(500).json({error:'Payroll reconciliation failed.'});}
+  });
+
   const WORKFLOW_TEMPLATES={
     sales_workforce_delivery_alignment:{
       title:'Sales and Workforce delivery alignment',
@@ -1851,6 +1964,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           signalStillActive=Boolean(check?.active);
         }
         if(!signalStillActive)return {status:409,error:'The source dependency is no longer active. Refresh intelligence and propose a new workflow.'};
+        await enforceCompanyPolicy(client,req,{department:'sales',action:'workflow.approve',payload:{workflowType:workflow.workflow_type,status:'approved'},evidence:parseJsonArray(workflow.evidence_json)});
         const steps=(await client.query('SELECT * FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2 ORDER BY sequence_no FOR UPDATE',[workflow.id,req.user.company_id])).rows;
         if(steps.length!==template.steps.length||steps.some((step,index)=>step.department!==template.steps[index].department))throw new Error('Workflow step integrity check failed.');
         const created=[];
