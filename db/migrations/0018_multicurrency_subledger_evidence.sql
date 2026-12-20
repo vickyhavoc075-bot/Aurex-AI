@@ -11,7 +11,8 @@ ALTER TABLE journal_entries
   ADD COLUMN IF NOT EXISTS fx_rate_fetched_at timestamptz;
 
 UPDATE journal_entries SET transaction_currency=currency WHERE transaction_currency IS NULL;
-ALTER TABLE journal_entries ALTER COLUMN transaction_currency SET NOT NULL;
+-- Older non-transaction journal writers may omit the optional transaction currency;
+-- NULL means the functional currency already stored in currency.
 
 ALTER TABLE journal_entries
   ADD CONSTRAINT journal_entries_foreign_amount_positive
@@ -20,7 +21,7 @@ ALTER TABLE journal_entries
     CHECK (exchange_rate IS NULL OR exchange_rate > 0),
   ADD CONSTRAINT journal_entries_fx_evidence_complete
     CHECK (
-      (transaction_currency = currency AND exchange_rate IS NULL AND fx_rate_source IS NULL AND fx_rate_date IS NULL)
+      (COALESCE(transaction_currency,currency) = currency AND exchange_rate IS NULL AND fx_rate_source IS NULL AND fx_rate_date IS NULL)
       OR
       (transaction_currency <> currency AND foreign_total_minor IS NOT NULL AND exchange_rate IS NOT NULL
         AND fx_rate_source IS NOT NULL AND fx_rate_date IS NOT NULL AND fx_rate_fetched_at IS NOT NULL)
