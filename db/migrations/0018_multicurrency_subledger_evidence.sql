@@ -3,7 +3,7 @@
 -- Foreign amounts and rates are stored separately so reporting never mixes units.
 
 ALTER TABLE journal_entries
-  ADD COLUMN IF NOT EXISTS transaction_currency char(3);
+  ADD COLUMN IF NOT EXISTS transaction_currency char(3),
   ADD COLUMN IF NOT EXISTS foreign_total_minor bigint,
   ADD COLUMN IF NOT EXISTS exchange_rate numeric(24,12),
   ADD COLUMN IF NOT EXISTS fx_rate_source text,
