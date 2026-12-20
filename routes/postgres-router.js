@@ -1818,6 +1818,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const id=crypto.randomUUID();values.push(id,req.user.company_id);
       for(const [key,column] of fields){
         let value=body[key];
+        if(['email','billingEmail','ownerEmail','hiringManagerEmail','reviewerEmail'].includes(key)&&value&&!validEmail(String(value)))return res.status(400).json({error:'Enter a valid email address.'});
+        if(['dueAt','checkIn','checkOut'].includes(key)&&value&&!Number.isFinite(Date.parse(String(value))))return res.status(400).json({error:'Enter a valid date and time.'});
+        if(key==='employmentType'&&!employmentTypes.has(String(value)))return res.status(400).json({error:'Choose a valid employment type.'});
+        if(key==='leaveType'&&!leaveTypes.has(String(value)))return res.status(400).json({error:'Choose a valid leave type.'});
         if(['goals','lineItems'].includes(key)){if(!Array.isArray(value))return res.status(400).json({error:key+' must be a list.'});value=JSON.stringify(value.slice(0,100));}
         if(['subtotalMinor','taxMinor','totalMinor','targetMinor','salaryMinMinor','salaryMaxMinor'].includes(key)){value=Number(value);if(!Number.isSafeInteger(value)||value<0)return res.status(400).json({error:'Amounts must be non-negative safe integers in minor units.'});}
         if(['headcount','rating'].includes(key)){value=Number(value);if(!Number.isInteger(value))return res.status(400).json({error:'A whole number is required.'});}
