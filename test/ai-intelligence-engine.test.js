@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeActionPayload, runPredictiveAnomalyScan } from '../ai-intelligence-engine.js';
+import { normalizeActionPayload, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 test('AI action payload accepts only bounded sales follow-up actions',()=>{
   assert.deepEqual(normalizeActionPayload('sales.set_next_action',{opportunityId:'opp-1',nextAction:'Call customer'}),{
@@ -28,4 +28,22 @@ test('predictive scan creates a tenant-scoped expense anomaly with period eviden
   assert.ok(insert);
   assert.equal(insert.values[1],'tenant-a');
   assert.match(insert.values[4],/80% higher/);
+});
+
+test('AI provider failure returns an explicit deterministic fallback',async()=>{
+  const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,
+    crossDepartment:{openMonitorFindings:[]}};
+  const result=await runReliableAiAnalysis({responses:{create:async()=>{throw new Error('provider timeout');}}},context,'What is happening?');
+  assert.equal(result.provider,'rules_fallback');
+  assert.equal(result.failureReason,'provider_request_failed');
+  assert.match(result.answer,/deterministic system summary/);
+  assert.match(result.answer,/restricted/);
+  assert.match(result.answer,/No action was taken/);
+});
+
+test('AI provider success returns only the provider answer',async()=>{
+  const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,crossDepartment:{openMonitorFindings:[]}};
+  const result=await runReliableAiAnalysis({responses:{create:async()=>({output_text:'Evidence-backed answer [ledger].'})}},context,'Question?');
+  assert.equal(result.provider,'openai');
+  assert.equal(result.answer,'Evidence-backed answer [ledger].');
 });
