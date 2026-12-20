@@ -608,6 +608,32 @@ html,body{overflow-x:auto}
       <button class="btn" type="submit">Submit for approval</button>
     </form>
     <p class="sub" id="ai-action-status" aria-live="polite"></p>
+    <form id="ai-budget-action-form" hidden style="display:grid;gap:8px;margin-top:14px">
+      <h4>Finance · Change a budget target</h4>
+      <select id="ai-budget-metric"><option value="expense_limit">Expense limit</option><option value="revenue_target">Revenue target</option><option value="cash_minimum">Minimum cash</option><option value="receivables_limit">Receivables limit</option><option value="payables_limit">Payables limit</option></select>
+      <input id="ai-budget-label" maxlength="100" placeholder="Budget target name" required>
+      <input id="ai-budget-amount" type="number" min="0.01" step="0.01" placeholder="Target amount" required>
+      <input id="ai-budget-start" type="date" required><input id="ai-budget-end" type="date" required>
+      <textarea id="ai-budget-rationale" maxlength="1200" placeholder="Why this target should change" required></textarea>
+      <button class="btn" type="submit">Propose budget change</button>
+    </form>
+    <form id="ai-hr-action-form" hidden style="display:grid;gap:8px;margin-top:14px">
+      <h4>HR · Review a leave request</h4>
+      <select id="ai-hr-leave" required><option value="">Loading pending leave requests…</option></select>
+      <select id="ai-hr-decision"><option value="approved">Recommend approval</option><option value="rejected">Recommend rejection</option></select>
+      <textarea id="ai-hr-rationale" maxlength="1200" placeholder="Evidence and reason for this recommendation" required></textarea>
+      <button class="btn" type="submit">Submit HR decision for approval</button>
+    </form>
+    <form id="ai-work-item-form" hidden style="display:grid;gap:8px;margin-top:14px">
+      <h4>Department · Create an approved work item</h4>
+      <select id="ai-work-department" required></select>
+      <input id="ai-work-title" maxlength="180" placeholder="Work item title" required>
+      <textarea id="ai-work-description" maxlength="2000" placeholder="Description / context"></textarea>
+      <select id="ai-work-priority"><option value="normal">Normal priority</option><option value="low">Low</option><option value="high">High</option><option value="critical">Critical</option></select>
+      <input id="ai-work-due" type="date">
+      <textarea id="ai-work-rationale" maxlength="1200" placeholder="Evidence and reason for creating this work item" required></textarea>
+      <button class="btn" type="submit">Submit work item for approval</button>
+    </form>
     <div id="ai-action-list" style="display:grid;gap:8px"></div>
   </div>
 </section>
@@ -1655,9 +1681,20 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   if(!panel||!form)return;
   function init(){
   const employee=window.aurexEmployee||{};
-  const allowed=['admin','developer'].includes(employee.role)||(Array.isArray(employee.departments)&&employee.departments.includes('sales')&&employee.departments.includes('finance'));
+  const departments=Array.isArray(employee.departments)?employee.departments:[];
+  const allDepartments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  const admin=['admin','developer'].includes(employee.role);
+  const allowed=admin||departments.some(item=>allDepartments.includes(item));
   if(!allowed)return;
+  const canSales=admin||departments.includes('sales'),canFinance=admin||departments.includes('finance'),canWorkforce=admin||departments.includes('workforce');
   panel.hidden=false;
+  form.hidden=!canSales;
+  document.getElementById('ai-budget-action-form').hidden=!canFinance;
+  document.getElementById('ai-hr-action-form').hidden=!canWorkforce;
+  const workForm=document.getElementById('ai-work-item-form');workForm.hidden=false;
+  const workDepartment=document.getElementById('ai-work-department');
+  workDepartment.replaceChildren();
+  allDepartments.filter(item=>admin||departments.includes(item)).forEach(item=>workDepartment.add(new Option(item.replace('_',' ').toUpperCase(),item)));
   const opportunitySelect=document.getElementById('ai-action-opportunity');
   const nextInput=document.getElementById('ai-action-next');
   const rationaleInput=document.getElementById('ai-action-rationale');
@@ -1665,21 +1702,35 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const list=document.getElementById('ai-action-list');
   async function load(){
     try{
-      const [salesRes,actionsRes]=await Promise.all([fetch('/api/departments/sales/opportunities'),fetch('/api/ai/actions')]);
-      const sales=await salesRes.json(),actions=await actionsRes.json();
-      if(!salesRes.ok)throw new Error(sales.error||'Sales opportunities unavailable');
+      const actionsRes=await fetch('/api/ai/actions');
+      const actions=await actionsRes.json();
       if(!actionsRes.ok)throw new Error(actions.error||'Approval queue unavailable');
-      const previous=opportunitySelect.value;
-      opportunitySelect.replaceChildren(new Option('Choose a sales opportunity',''));
-      (sales.opportunities||[]).forEach(item=>opportunitySelect.add(new Option(item.name+' · '+item.customer_name+' · '+item.stage,item.id)));
-      if(previous)opportunitySelect.value=previous;
+      if(canSales){
+        const salesRes=await fetch('/api/departments/sales/opportunities'),sales=await salesRes.json();
+        if(!salesRes.ok)throw new Error(sales.error||'Sales opportunities unavailable');
+        const previous=opportunitySelect.value;
+        opportunitySelect.replaceChildren(new Option('Choose a sales opportunity',''));
+        (sales.opportunities||[]).forEach(item=>opportunitySelect.add(new Option(item.name+' · '+item.customer_name+' · '+item.stage,item.id)));
+        if(previous)opportunitySelect.value=previous;
+      }
+      if(canWorkforce){
+        const hrRes=await fetch('/api/departments/workforce/leave-requests'),hr=await hrRes.json();
+        if(!hrRes.ok)throw new Error(hr.error||'HR leave requests unavailable');
+        const leaveSelect=document.getElementById('ai-hr-leave'),previousLeave=leaveSelect.value;
+        leaveSelect.replaceChildren(new Option('Choose a pending leave request',''));
+        (hr.leaveRequests||[]).filter(item=>item.status==='pending').forEach(item=>leaveSelect.add(new Option(item.full_name+' · '+item.leave_type+' · '+String(item.start_date).slice(0,10),item.id)));
+        if(previousLeave)leaveSelect.value=previousLeave;
+      }
       list.replaceChildren();
       (actions.actions||[]).forEach(item=>{
         const card=document.createElement('div');card.className='ins';
         const title=document.createElement('b');title.textContent=item.action_type+' · '+item.status;
-        const detail=document.createElement('p');detail.textContent=(item.rationale||'')+' · '+((item.payload_json||{}).nextAction||'');
+        const payload=item.payload_json||{};
+        const detail=document.createElement('p');detail.textContent=(item.rationale||'')+' · '+(payload.nextAction||payload.title||payload.label||payload.leaveRequestId||'');
         card.append(title,detail);
-        if(item.status==='pending'){
+        const actionDept=item.action_type==='sales.set_next_action'?'sales':item.action_type==='finance.set_budget_target'?'finance':item.action_type==='workforce.review_leave_request'?'workforce':payload.department;
+        const canApprove=admin||departments.includes(actionDept);
+        if(item.status==='pending'&&canApprove){
           const approve=document.createElement('button');approve.type='button';approve.className='btn';approve.textContent='Approve & execute';
           approve.addEventListener('click',()=>decide(item.id,'approve'));
           const reject=document.createElement('button');reject.type='button';reject.className='btn secondary';reject.textContent='Reject';
@@ -1699,6 +1750,27 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       await load();
     }catch(error){status.textContent=error.message;}
   }
+  document.getElementById('ai-budget-action-form').addEventListener('submit',async event=>{
+    event.preventDefault();const f=event.currentTarget;
+    try{const payload={metric:document.getElementById('ai-budget-metric').value,label:document.getElementById('ai-budget-label').value.trim(),targetAmount:Number(document.getElementById('ai-budget-amount').value),periodStart:document.getElementById('ai-budget-start').value,periodEnd:document.getElementById('ai-budget-end').value};
+      const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'finance.set_budget_target',payload,rationale:document.getElementById('ai-budget-rationale').value.trim(),evidenceIds:['ledger']})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Finance proposal failed');document.getElementById('ai-action-status').textContent='Finance change queued for approval.';f.reset();await load();
+    }catch(error){document.getElementById('ai-action-status').textContent=error.message;}
+  });
+  document.getElementById('ai-hr-action-form').addEventListener('submit',async event=>{
+    event.preventDefault();const f=event.currentTarget;
+    try{const payload={leaveRequestId:document.getElementById('ai-hr-leave').value,decision:document.getElementById('ai-hr-decision').value};
+      const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'workforce.review_leave_request',payload,rationale:document.getElementById('ai-hr-rationale').value.trim(),evidenceIds:['workforce']})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'HR proposal failed');document.getElementById('ai-action-status').textContent='HR decision queued for approval.';f.reset();await load();
+    }catch(error){document.getElementById('ai-action-status').textContent=error.message;}
+  });
+  workForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    try{const payload={department:workDepartment.value,title:document.getElementById('ai-work-title').value.trim(),description:document.getElementById('ai-work-description').value.trim(),priority:document.getElementById('ai-work-priority').value,dueDate:document.getElementById('ai-work-due').value||null};
+      const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'department.create_work_item',payload,rationale:document.getElementById('ai-work-rationale').value.trim(),evidenceIds:['events']})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Work item proposal failed');document.getElementById('ai-action-status').textContent='Work item queued for approval.';workForm.reset();await load();
+    }catch(error){document.getElementById('ai-action-status').textContent=error.message;}
+  });
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     try{
