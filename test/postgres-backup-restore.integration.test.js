@@ -8,9 +8,9 @@ import {spawn} from 'node:child_process';
 import pg from 'pg';
 
 const {Pool}=pg;
-function run(command,args){
+function run(command,args,env={}){
  return new Promise((resolve,reject)=>{
-  const child=spawn(command,args,{stdio:['ignore','pipe','pipe']});
+  const child=spawn(command,args,{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});
   let stdout='',stderr='';
   child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
   child.stdout.on('data',chunk=>stdout+=chunk);child.stderr.on('data',chunk=>stderr+=chunk);
@@ -34,7 +34,7 @@ test('PostgreSQL backup restores into an isolated database and rejects a corrupt
  const startedAt=new Date().toISOString();
  try{
   await admin.query('CREATE DATABASE "'+sourceName+'"');sourceCreated=true;
-  const migrate=await run(process.execPath,['scripts/migrate-postgres.js'],{});
+  const migrate=await run(process.execPath,['scripts/migrate-postgres.js'],{DATABASE_URL:sourceUrl,DATABASE_SSL:'disable',DATABASE_URL_UNPOOLED:''});
   // Use the repository migration runner with the disposable database only.
   if(migrate.code!==0)throw new Error('Disposable source migrations failed: '+migrate.stderr);
   sourcePool=new Pool({connectionString:sourceUrl,ssl,max:1});
