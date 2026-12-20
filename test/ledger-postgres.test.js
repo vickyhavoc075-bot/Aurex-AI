@@ -119,6 +119,7 @@ test('Scheduled loan installment repayment updates the schedule and loan balance
   async transaction(work){return work({async query(sql,values=[]){
    calls.push({sql,values});
    if(sql.includes('FROM accounting_periods'))return {rows:[],rowCount:0};
+   if(sql.includes('SELECT COALESCE(SUM(debit_minor-credit_minor)'))return {rows:[{balance_minor:'100000'}],rowCount:1};
    if(sql.includes('FROM finance_loans WHERE id=$1'))return {rows:[{id:'loan-1',lender_name:'Lender A',reference:'LOAN-1',currency:'INR',outstanding_principal_minor:'100000',status:'active'}],rowCount:1};
    if(sql.includes('FROM finance_loan_installments WHERE company_id=$1'))return {rows:[{id:'installment-1',principal_due_minor:'10000',interest_due_minor:'1000',principal_paid_minor:'0',interest_paid_minor:'0',status:'scheduled'}],rowCount:1};
    if(sql.includes('FROM ledger_movements'))return {rows:[{principal_minor:'10000'}],rowCount:1};
