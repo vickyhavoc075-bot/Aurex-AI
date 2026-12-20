@@ -69,6 +69,12 @@ function pgError(error) {
   return 500;
 }
 
+async function auditDepartment(client,user,eventType,entityId,details={}) {
+  await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[
+    user.company_id,user.id,eventType,entityId,JSON.stringify(details)
+  ]);
+}
+
 export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null,supportTransport=null,supportEmail='support@example.invalid'}) {
   const router=express.Router();
   const rateLimitHandler=(_req,res)=>res.status(429).json({error:'Too many requests. Please wait a minute and try again.'});
