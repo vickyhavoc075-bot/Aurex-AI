@@ -158,6 +158,17 @@ const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value||'')) && !Num
 
 export function hasDepartmentAccess(role,departments=[],department=''){return ['admin','developer'].includes(role)||(Array.isArray(departments)&&departments.includes(department));}
 
+export function remainingSupplierBillMinor({originalMinor=0,settledMinor=0,advanceMinor=0,reservedMinor=0}={}){
+  const values=[originalMinor,settledMinor,advanceMinor,reservedMinor].map(Number);
+  if(values.some(value=>!Number.isSafeInteger(value)||value<0))throw new Error('Supplier bill balances exceed supported safe currency precision.');
+  return Math.max(0,values[0]-values[1]-values[2]-values[3]);
+}
+export function validateSupplierPaymentAmount(amountMinor,availableMinor){
+  if(!Number.isSafeInteger(Number(amountMinor))||Number(amountMinor)<=0)throw new Error('Payment amount must be a positive safe integer in minor currency units.');
+  if(Number(amountMinor)>Number(availableMinor))throw new Error('Payment amount exceeds the supplier bill balance remaining after settlements, advances and approved instructions.');
+  return true;
+}
+
 export function actionDepartment(type,payload={}){
   if(type==='sales.set_next_action')return 'sales';
   if(type==='finance.set_budget_target'||type==='finance.prepare_supplier_payment')return 'finance';
