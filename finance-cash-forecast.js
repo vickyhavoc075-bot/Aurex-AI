@@ -85,6 +85,8 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
     db.query('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=$1',[companyId]),
     db.query(`SELECT r.source_type,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,
       SUM(CASE WHEN r.source_type='customer_invoice' THEN l.debit_minor ELSE l.credit_minor END) AS gross_minor,
+      COALESCE((SELECT SUM(CASE WHEN (n.direction='customer' AND n.note_type='credit') OR (n.direction='supplier' AND n.note_type='debit') THEN n.amount_minor ELSE -n.amount_minor END)
+        FROM finance_credit_debit_notes n WHERE n.company_id=e.company_id AND n.original_journal_id=e.id AND n.status IN ('posted','refunded')),0) AS note_adjustment_minor,
       CASE WHEN r.source_type='payroll_run' THEN
         COALESCE((SELECT SUM(m.amount_minor) FROM ledger_movements m JOIN journal_entries me ON me.id=m.journal_entry_id AND me.company_id=m.company_id
           WHERE m.company_id=r.company_id AND m.source_type='payroll_statutory_payment' AND m.party_key=r.party_key AND m.external_reference=r.external_reference AND me.entry_date<=$2),0)
@@ -124,7 +126,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
   const preferencesRow=preferences.rows[0]||{},flows=Array.isArray(preferencesRow.recurring_flows_json)?preferencesRow.recurring_flows_json:[];
   const receivables=[],payables=[],taxes=[],payrollDues=[];
   for(const row of items.rows){
-    const balance=calculateOpenItemBalanceMinor({grossMinor:row.gross_minor,settledMinor:row.settled_minor,advanceMinor:row.advance_minor});if(balance<=0)continue;
+    const balance=calculateOpenItemBalanceMinor({grossMinor:Number(row.gross_minor)-Number(row.note_adjustment_minor||0),settledMinor:row.settled_minor,advanceMinor:row.advance_minor});if(balance<=0)continue;
     const expectedDate=row.expected_date?String(row.expected_date).slice(0,10):row.due_date?String(row.due_date).slice(0,10):String(row.entry_date).slice(0,10);
     const item={party:row.party_key,reference:row.external_reference,balanceMinor:balance,expectedDate,dueDate:row.due_date?String(row.due_date).slice(0,10):null};
     if(row.source_type==='customer_invoice')receivables.push(item);
