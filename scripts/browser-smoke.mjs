@@ -408,7 +408,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
         assert.ok(impactText.includes('sales · opportunity updated'), `${label}: Finance impact inbox missing Sales update: ${impactText}; API responses=${JSON.stringify(apiResponses)}`);
         await impactEvents.getByText('Browser smoke opportunity').first().waitFor({ state: 'visible' });
         await impactEvents.getByText('workforce · employee updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
-        await impactEvents.getByText('Analyst').waitFor({ state: 'visible' });
+        await impactEvents.getByText('Analyst').first().waitFor({ state: 'visible' });
         const salesEvent = impactEvents.locator('.finance-user-activity-row').filter({ hasText: 'sales · opportunity updated' }).first();
         await salesEvent.getByRole('button', { name: 'Acknowledge review' }).click();
         await salesEvent.waitFor({ state: 'detached' });
