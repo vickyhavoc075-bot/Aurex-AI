@@ -14,12 +14,15 @@ const requestedIds=[...new Set(String(process.env.AUREX_MIGRATION_EXPECT_COMPANY
 if(!requestedIds.length)throw new Error('Set AUREX_MIGRATION_EXPECT_COMPANY_IDS to the exact company IDs approved for import.');
 if(requestedIds.includes('demo-company')&&process.env.AUREX_MIGRATION_INCLUDE_DEMO!=='1')throw new Error('demo-company is excluded by default. Explicitly review and opt in before importing it.');
 const sha256=buffer=>crypto.createHash('sha256').update(buffer).digest('hex');
-const jsonbColumns=new Set(['departments_json','profile_json','recurring_flows_json','details_json','extraction_json']);
+const jsonbColumns=new Set(['departments_json','profile_json','recurring_flows_json','details_json','extraction_json','metadata_json','template_json','verification_json','response_json']);
 const tableOrder=[
   'companies','app_users','ai_conversations','company_finance_preferences','company_clients','support_tickets',
   'ledger_accounts','journal_entries','journal_lines','ledger_references','ledger_settlements',
   'ledger_supplier_advance_applications','ledger_customer_advance_applications','ledger_movements','ledger_audit_events',
-  'fixed_assets','bank_reconciliations','bank_reconciliation_lines','company_budgets','autonomy_insights','autonomy_runtime',
+  'fixed_assets','payroll_runs','payroll_run_lines','payroll_statutory_liabilities','payroll_statutory_payments',
+  'fixed_asset_depreciation_runs','finance_loans','finance_loan_installments','finance_fx_revaluations','finance_credit_debit_notes',
+  'recurring_finance_documents','recurring_finance_document_runs','accounting_periods','finance_idempotency_keys','finance_recovery_operations','finance_backup_restore_drills',
+  'bank_reconciliations','bank_reconciliation_lines','company_budgets','autonomy_insights','autonomy_runtime',
   'company_documents','bank_statement_imports','bank_statement_import_lines','exchange_rates'
 ];
 const manifest=JSON.parse(await fs.readFile(path.join(bundleDir,'manifest.json'),'utf8'));
