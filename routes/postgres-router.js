@@ -806,7 +806,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const journalId=String(req.body?.journalEntryId||'');
       const journal=(await db.query(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
         FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-        WHERE e.id=$1 AND e.company_id=$2 AND l.account_code=$3 GROUP BY e.id`,[journalId,req.user.company_id,accountCode])).rows[0];
+        WHERE e.id=$1 AND e.company_id=$2 AND e.source_type<>'opening_balance' AND l.account_code=$3 GROUP BY e.id`,[journalId,req.user.company_id,accountCode])).rows[0];
       if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
       const lineDate=line.line_date instanceof Date?line.line_date.toISOString().slice(0,10):line.line_date;
