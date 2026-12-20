@@ -1747,7 +1747,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       requisitions:{table:'hr_requisitions',columns:{title:'title',department:'department',employmentType:'employment_type',headcount:'headcount',status:'status',location:'location',salaryMinMinor:'salary_min_minor',salaryMaxMinor:'salary_max_minor',description:'description',hiringManagerEmail:'hiring_manager_email',targetStartDate:'target_start_date'},required:['title','department','employmentType'],event:'workforce_requisition_created'},
       candidates:{table:'hr_candidates',columns:{requisitionId:'requisition_id',fullName:'full_name',email:'email',phone:'phone',source:'source',stage:'stage',rating:'rating',notes:'notes'},required:['requisitionId','fullName'],event:'workforce_candidate_created'},
       onboarding:{table:'hr_onboarding_tasks',columns:{employeeId:'employee_id',title:'title',ownerEmail:'owner_email',dueDate:'due_date',status:'status'},required:['employeeId','title'],event:'workforce_onboarding_task_created'},
-      reviews:{table:'hr_performance_reviews',columns:{employeeId:'employee_id',periodStart:'review_period_start',periodEnd:'review_period_end',rating:'rating',goals:'goals',strengths:'strengths',developmentAreas:'development_areas',managerComments:'manager_comments',status:'status',reviewerEmail:'reviewer_email'},required:['employeeId','periodStart','periodEnd','rating'],event:'workforce_performance_review_created'}
+      reviews:{table:'hr_performance_reviews',columns:{employeeId:'employee_id',periodStart:'review_period_start',periodEnd:'review_period_end',rating:'rating',goals:'goals',strengths:'strengths',developmentAreas:'development_areas',managerComments:'manager_comments',status:'status',reviewerEmail:'reviewer_email'},required:['employeeId','periodStart','periodEnd','rating'],event:'workforce_performance_review_created'},
+      leaveBalances:{table:'hr_leave_balances',orderBy:'updated_at',createdBy:false,columns:{employeeId:'employee_id',leaveYear:'leave_year',leaveType:'leave_type',entitledDays:'entitled_days',carriedDays:'carried_days',adjustmentDays:'adjustment_days'},required:['employeeId','leaveYear','leaveType','entitledDays'],event:'workforce_leave_balance_created'}
     }
   };
   const resourceStatus={
@@ -1762,7 +1763,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   };
   const resourceSelect=async(department,resource,req,res)=>{
     const config=resourceConfigs[department]?.[resource];if(!config)return null;
-    const rows=await db.query('SELECT * FROM '+config.table+' WHERE company_id=$1 ORDER BY created_at DESC LIMIT 1000',[req.user.company_id]);
+    const rows=await db.query('SELECT * FROM '+config.table+' WHERE company_id=$1 ORDER BY '+(config.orderBy||'created_at')+' DESC LIMIT 1000',[req.user.company_id]);
     return rows.rows;
   };
   router.get('/departments/:department/:resource',userLimiter,async(req,res,next)=>{
@@ -1802,8 +1803,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!['present','absent','remote','half_day','holiday','leave'].includes(String(body.status)))return res.status(400).json({error:'Invalid attendance status.'});
         if(body.hours!==undefined&&body.hours!==null&&(!Number.isFinite(Number(body.hours))||Number(body.hours)<0||Number(body.hours)>24))return res.status(400).json({error:'Attendance hours must be between 0 and 24.'});
       }
-      columns.push('created_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);
-      if(['sales_leads','sales_accounts','sales_quotes','hr_attendance','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
+      if(config.createdBy!==false){columns.push('created_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
+      if(['sales_leads','sales_accounts','sales_quotes','hr_attendance','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews','hr_leave_balances'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
       try{
         await db.transaction(async client=>{
           const sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
