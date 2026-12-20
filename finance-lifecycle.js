@@ -1,0 +1,93 @@
+const integer=(value,label,{min=0,max=Number.MAX_SAFE_INTEGER}={})=>{
+  const n=Number(value);
+  if(!Number.isSafeInteger(n)||n<min||n>max)throw new Error(label+' must be a safe integer in the permitted range.');
+  return n;
+};
+const date=(value,label='Date')=>{
+  const s=String(value||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||Number.isNaN(Date.parse(s+'T00:00:00Z'))||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s)throw new Error(label+' must be a real YYYY-MM-DD date.');
+  return s;
+};
+const round=(n)=>{if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)throw new Error('Calculated amount exceeds safe integer precision.');return Math.round(n);};
+const monthEnd=(year,month)=>new Date(Date.UTC(year,month+1,0)).getUTCDate();
+const addMonths=(iso,count)=>{
+  const [y,m,d]=date(iso).split('-').map(Number), target=new Date(Date.UTC(y,m-1+count,1));
+  const yy=target.getUTCFullYear(),mm=target.getUTCMonth();
+  return [yy,String(mm+1).padStart(2,'0'),String(Math.min(d,monthEnd(yy,mm))).padStart(2,'0')].join('-');
+};
+
+export function calculatePayroll({earnings=[],employeeDeductions=[],employerContributions=[]}){
+  const sum=(items,label)=>items.reduce((a,x)=>a+integer(x.amountMinor,label),0);
+  const gross=sum(earnings,'Earning'),employee=sum(employeeDeductions,'Employee deduction'),employer=sum(employerContributions,'Employer contribution');
+  if(employee>gross)throw new Error('Employee deductions cannot exceed gross pay.');
+  return {grossPayMinor:gross,employeeDeductionsMinor:employee,employerContributionsMinor:employer,netPayMinor:gross-employee,totalEmployerCostMinor:gross+employer};
+}
+
+export function buildStraightLineDepreciation({costMinor,residualMinor=0,usefulLifeMonths,inServiceDate,periods}){
+  const cost=integer(costMinor,'Asset cost',{min:1}),residual=integer(residualMinor,'Residual value');
+  const life=integer(usefulLifeMonths,'Useful life',{min:1,max:1200});
+  if(residual>=cost)throw new Error('Residual value must be lower than asset cost.');
+  const start=date(inServiceDate,'In-service date'), depreciable=cost-residual, base=Math.floor(depreciable/life), remainder=depreciable-base*life;
+  const count=periods==null?life:integer(periods,'Period count',{min:1,max:life});
+  let accumulated=0;
+  return Array.from({length:count},(_,i)=>{
+    const amount=base+(i<remainder?1:0); accumulated+=amount;
+    return {periodNumber:i+1,periodStart:addMonths(start,i),depreciationMinor:amount,accumulatedMinor:accumulated,netBookValueMinor:cost-accumulated};
+  });
+}
+
+export function buildLoanAmortization({principalMinor,annualInterestBps,termMonths,startDate,paymentDay=1}){
+  const principal=integer(principalMinor,'Loan principal',{min:1}),bps=integer(annualInterestBps,'Annual interest rate',{max:100000}),term=integer(termMonths,'Loan term',{min:1,max:1200});
+  date(startDate,'Loan start date');integer(paymentDay,'Payment day',{min:1,max:28});
+  const monthlyRate=bps/10000/12;
+  const payment=monthlyRate===0?Math.ceil(principal/term):Math.ceil(principal*monthlyRate/(1-Math.pow(1+monthlyRate,-term)));
+  let balance=principal;
+  return Array.from({length:term},(_,i)=>{
+    const interest=round(balance*monthlyRate), principalDue=Math.min(balance,Math.max(0,payment-interest)), total=principalDue+interest;
+    balance-=principalDue;
+    return {installmentNumber:i+1,dueDate:addMonths(startDate,i+1),openingPrincipalMinor:balance+principalDue,principalDueMinor:principalDue,interestDueMinor:interest,totalDueMinor:total,closingPrincipalMinor:balance};
+  }).filter(x=>x.totalDueMinor>0);
+}
+
+export function calculateFxRevaluation({foreignBalanceMinor,priorRate,closingRate}){
+  const balance=integer(foreignBalanceMinor,'Foreign currency balance',{min:0});
+  const prior=Number(priorRate),closing=Number(closingRate);
+  if(!Number.isFinite(prior)||prior<=0||!Number.isFinite(closing)||closing<=0)throw new Error('FX rates must be positive finite numbers.');
+  const priorBase=round(balance*prior),closingBase=round(balance*closing);
+  return {priorBaseMinor:priorBase,closingBaseMinor:closingBase,differenceBaseMinor:closingBase-priorBase,direction:closingBase>priorBase?'gain':closingBase<priorBase?'loss':'no_change'};
+}
+
+export function nextRecurringDate({date:current,frequency,intervalCount=1}){
+  date(current,'Recurring date');const n=integer(intervalCount,'Recurring interval',{min:1,max:120});
+  if(frequency==='weekly'){const d=new Date(current+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+7*n);return d.toISOString().slice(0,10);}
+  if(frequency==='monthly')return addMonths(current,n);
+  if(frequency==='quarterly')return addMonths(current,3*n);
+  if(frequency==='yearly')return addMonths(current,12*n);
+  throw new Error('Recurring frequency must be weekly, monthly, quarterly or yearly.');
+}
+
+export function validateCreditDebitNote({originalOutstandingMinor,noteAmountMinor,taxMinor=0}){
+  const outstanding=integer(originalOutstandingMinor,'Original outstanding'),amount=integer(noteAmountMinor,'Note amount',{min:1}),tax=integer(taxMinor,'Tax amount');
+  if(tax>amount)throw new Error('Note tax cannot exceed the note amount.');
+  if(amount>outstanding)throw new Error('Credit/debit note cannot exceed the original document outstanding balance.');
+  return {amountMinor:amount,taxMinor:tax,remainingOutstandingMinor:outstanding-amount};
+}
+
+export function validatePeriodClose({periodStart,periodEnd,unpostedDocuments=0,unreconciledBankLines=0,unpaidStatutoryLiabilities=0,unbalancedJournalCount=0}){
+  const start=date(periodStart,'Period start'),end=date(periodEnd,'Period end');
+  if(end<start)throw new Error('Accounting period end must not precede its start.');
+  const blockers={unpostedDocuments:integer(unpostedDocuments,'Unposted documents'),unreconciledBankLines:integer(unreconciledBankLines,'Unreconciled bank lines'),unpaidStatutoryLiabilities:integer(unpaidStatutoryLiabilities,'Unpaid statutory liabilities'),unbalancedJournalCount:integer(unbalancedJournalCount,'Unbalanced journals')};
+  return {periodStart:start,periodEnd:end,canClose:Object.values(blockers).every(x=>x===0),blockers};
+}
+
+export function hashIdempotencyPayload(payload){
+  // Stable key order prevents semantically identical JSON requests from hashing differently.
+  const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.keys(value).sort().reduce((o,k)=>(o[k]=stable(value[k]),o),{}):value;
+  return createHash(JSON.stringify(stable(payload)));
+}
+import {createHash} from 'node:crypto';
+function createHash(value){
+  // Pure deterministic SHA-256 is provided by the Node runtime at the call site via Web Crypto.
+  // Kept asynchronous so callers can persist the digest before executing the side effect.
+  return globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)).then(bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join(''));
+}
