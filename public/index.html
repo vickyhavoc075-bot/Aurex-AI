@@ -617,6 +617,15 @@ html,body{overflow-x:auto}
       <textarea id="ai-budget-rationale" maxlength="1200" placeholder="Why this target should change" required></textarea>
       <button class="btn" type="submit">Propose budget change</button>
     </form>
+    <form id="ai-payment-action-form" hidden style="display:grid;gap:8px;margin-top:14px">
+      <h4>Finance · Prepare a supplier payment instruction</h4>
+      <select id="ai-payment-bill" required><option value="">Loading open supplier bills…</option></select>
+      <input id="ai-payment-amount" type="number" min="1" step="1" placeholder="Payment amount in minor units (paise for INR)" required>
+      <input id="ai-payment-date" type="date" required>
+      <textarea id="ai-payment-rationale" maxlength="1200" placeholder="Reason and evidence for this payment" required></textarea>
+      <p class="sub">Approval creates an instruction awaiting bank execution. BUSINEST does not send money or post a payment until a supported bank execution provider is connected.</p>
+      <button class="btn" type="submit">Submit payment instruction for approval</button>
+    </form>
     <form id="ai-hr-action-form" hidden style="display:grid;gap:8px;margin-top:14px">
       <h4>HR · Review a leave request</h4>
       <select id="ai-hr-leave" required><option value="">Loading pending leave requests…</option></select>
@@ -1704,6 +1713,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   panel.hidden=false;
   form.hidden=!canSales;
   document.getElementById('ai-budget-action-form').hidden=!canFinance;
+  document.getElementById('ai-payment-action-form').hidden=!canFinance;
   document.getElementById('ai-hr-action-form').hidden=!canWorkforce;
   const workForm=document.getElementById('ai-work-item-form');workForm.hidden=false;
   const domainRecordForm=document.getElementById('ai-domain-record-form');
@@ -1735,6 +1745,14 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         opportunitySelect.replaceChildren(new Option('Choose a sales opportunity',''));
         (sales.opportunities||[]).forEach(item=>opportunitySelect.add(new Option(item.name+' · '+item.customer_name+' · '+item.stage,item.id)));
         if(previous)opportunitySelect.value=previous;
+      }
+      if(canFinance){
+        const payRes=await fetch('/api/finance/open-payables'),pay=await payRes.json();
+        if(!payRes.ok)throw new Error(pay.error||'Open supplier bills unavailable');
+        const billSelect=document.getElementById('ai-payment-bill'),previousBill=billSelect.value;
+        billSelect.replaceChildren(new Option('Choose an open supplier bill',''));
+        (pay.bills||[]).forEach(item=>billSelect.add(new Option(item.party_key+' · '+item.external_reference+' · outstanding '+item.outstanding_minor+' '+pay.currency,item.journal_entry_id)));
+        if(previousBill)billSelect.value=previousBill;
       }
       if(canWorkforce){
         const hrRes=await fetch('/api/departments/workforce/leave-requests'),hr=await hrRes.json();
@@ -1790,6 +1808,13 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     try{const payload={metric:document.getElementById('ai-budget-metric').value,label:document.getElementById('ai-budget-label').value.trim(),targetAmount:Number(document.getElementById('ai-budget-amount').value),periodStart:document.getElementById('ai-budget-start').value,periodEnd:document.getElementById('ai-budget-end').value};
       const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'finance.set_budget_target',payload,rationale:document.getElementById('ai-budget-rationale').value.trim(),evidenceIds:['ledger']})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Finance proposal failed');document.getElementById('ai-action-status').textContent='Finance change queued for approval.';f.reset();await load();
+    }catch(error){document.getElementById('ai-action-status').textContent=error.message;}
+  });
+  document.getElementById('ai-payment-action-form').addEventListener('submit',async event=>{
+    event.preventDefault();const f=event.currentTarget;
+    try{const payload={billJournalEntryId:document.getElementById('ai-payment-bill').value,amountMinor:Number(document.getElementById('ai-payment-amount').value),executionDate:document.getElementById('ai-payment-date').value};
+      const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'finance.prepare_supplier_payment',payload,rationale:document.getElementById('ai-payment-rationale').value.trim(),evidenceIds:['ledger']})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Payment instruction proposal failed');document.getElementById('ai-action-status').textContent='Payment instruction queued for approval. No money has been sent.';f.reset();await load();
     }catch(error){document.getElementById('ai-action-status').textContent=error.message;}
   });
   document.getElementById('ai-hr-action-form').addEventListener('submit',async event=>{
