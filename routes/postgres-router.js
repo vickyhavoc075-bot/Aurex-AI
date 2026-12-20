@@ -1766,6 +1766,23 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const rows=await db.query('SELECT * FROM '+config.table+' WHERE company_id=$1 ORDER BY '+(config.orderBy||'created_at')+' DESC LIMIT 1000',[req.user.company_id]);
     return rows.rows;
   };
+  router.post('/departments/sales/leads/:id/convert',salesAccess,userLimiter,async(req,res)=>{
+    const amount=Number(req.body?.amountMinor||0),probability=Number(req.body?.probability??25),currency=String(req.body?.currency||'INR').toUpperCase();
+    if(!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(probability)||probability<0||probability>100||!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Check opportunity amount, currency and probability.'});
+    const opportunityId=crypto.randomUUID();
+    try{
+      await db.transaction(async client=>{
+        const lead=(await client.query('SELECT * FROM sales_leads WHERE id=$1 AND company_id=$2 AND converted_opportunity_id IS NULL FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!lead)throw Object.assign(new Error('Lead not found or already converted.'),{status:404});
+        const expected=req.body?.expectedCloseDate||null;if(expected&&!validDate(expected))throw Object.assign(new Error('Expected close date must use YYYY-MM-DD.'),{status:400});
+        await client.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',[opportunityId,req.user.company_id,boundedText(req.body?.name,180)||lead.company_name,lead.company_name,'qualified',amount,currency,probability,expected,lead.owner_email,'Contact converted lead',lead.notes,req.user.id]);
+        await client.query("UPDATE sales_leads SET status='converted',converted_opportunity_id=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4",[opportunityId,req.user.id,lead.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'sales_lead_converted',lead.id,{opportunityId,amountMinor:amount,currency});
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_created',sourceId:opportunityId,payload:{opportunityId,name:lead.company_name,customer:lead.company_name,stage:'qualified',amountMinor:amount,currency,probability}});
+      });
+      res.status(201).json({converted:true,opportunityId});
+    }catch(error){res.status(error.status||500).json({error:error.status?error.message:'Lead could not be converted.'});}
+  });
   router.get('/departments/:department/:resource',userLimiter,async(req,res,next)=>{
     const department=String(req.params.department||''),resource=String(req.params.resource||'');
     if(!resourceConfigs[department]?.[resource])return next();
@@ -1807,7 +1824,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(['sales_leads','sales_accounts','sales_quotes','hr_attendance','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews','hr_leave_balances'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
       try{
         await db.transaction(async client=>{
-          const sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
+          let sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
+          if(config.table==='hr_leave_balances')sql+=' ON CONFLICT(company_id,employee_id,leave_year,leave_type) DO UPDATE SET entitled_days=EXCLUDED.entitled_days,carried_days=EXCLUDED.carried_days,adjustment_days=EXCLUDED.adjustment_days,updated_by=EXCLUDED.updated_by,updated_at=now()';
           await client.query(sql,values);
           await auditDepartment(client,req.user,config.event,id,{resource,department});
         });
