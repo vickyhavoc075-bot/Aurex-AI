@@ -84,5 +84,5 @@ export function validatePeriodClose({periodStart,periodEnd,unpostedDocuments=0,u
 export function hashIdempotencyPayload(payload){
   // Stable key order prevents semantically identical JSON requests from hashing differently.
   const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.keys(value).sort().reduce((o,k)=>(o[k]=stable(value[k]),o),{}):value;
-  return nodeCreateHash(JSON.stringify(stable(payload))).digest('hex');
+  return nodeCreateHash('sha256').update(JSON.stringify(stable(payload))).digest('hex');
 }
