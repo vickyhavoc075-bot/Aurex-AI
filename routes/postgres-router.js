@@ -1158,10 +1158,11 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           const settled=(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2 AND settlement_type=$3',[companyId,row.journal_entry_id,def.settlement])).rows[0]?.amount||0;
           const advanced=def.table?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM '+def.table+' WHERE company_id=$1 AND '+def.column+'=$2',[companyId,row.journal_entry_id])).rows[0]?.amount||0:0;
           const refunded=def.refund?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_movements WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,def.refund,row.party_key,row.external_reference])).rows[0]?.amount||0:0;
-          const gross=Number(row.gross_minor),paid=Number(settled)+Number(advanced)+Number(refunded),balance=Math.max(0,gross-paid);
+          const notes=(await db.query(\`SELECT COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN amount_minor ELSE -amount_minor END),0) AS adjustment_minor FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')\`,[companyId,row.journal_entry_id])).rows[0]?.adjustment_minor||0;
+          const gross=Number(row.gross_minor),noteAdjustment=Number(notes),paid=Number(settled)+Number(advanced)+Number(refunded)+noteAdjustment,balance=Math.max(0,gross-Number(settled)-Number(advanced)-Number(refunded)-noteAdjustment);
           if(balance>0)items.push({type:def.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,
             dueDate:row.due_date||row.entry_date,expectedDate:row.expected_date||row.due_date||row.entry_date,description:row.description,
-            grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:paid>0?'part-paid':'open'});
+            grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),noteAdjustmentMinor:noteAdjustment,balanceMinor:balance,status:paid>0?'part-paid':'open'});
         }
       }
       res.json({currency:company?.base_currency||'INR',items:items.sort((a,b)=>String(b.date).localeCompare(String(a.date)))});
@@ -2066,11 +2067,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
         COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
         COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor,
-        COALESCE((SELECT SUM(p.amount_minor) FROM finance_payment_intents p WHERE p.company_id=e.company_id AND p.bill_journal_entry_id=e.id AND p.status IN ('awaiting_bank_execution','payment_sent')),0) AS reserved_minor
+        COALESCE((SELECT SUM(p.amount_minor) FROM finance_payment_intents p WHERE p.company_id=e.company_id AND p.bill_journal_entry_id=e.id AND p.status IN ('awaiting_bank_execution','payment_sent')),0) AS reserved_minor,
+        COALESCE((SELECT SUM(CASE WHEN n.note_type='debit' THEN n.amount_minor ELSE -n.amount_minor END) FROM finance_credit_debit_notes n WHERE n.company_id=e.company_id AND n.original_journal_id=e.id AND n.direction='supplier' AND n.status IN ('posted','refunded')),0) AS note_adjustment_minor
         FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
         WHERE r.company_id=$1 AND r.source_type='supplier_bill' ORDER BY e.entry_date DESC LIMIT 500`,[req.user.company_id]);
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
-      res.json({currency:company?.base_currency||'INR',bills:rows.rows.map(row=>({...row,outstanding_minor:Math.max(0,Number(row.original_minor)-Number(row.settled_minor)-Number(row.advance_minor)-Number(row.reserved_minor))})).filter(row=>row.outstanding_minor>0)});
+      res.json({currency:company?.base_currency||'INR',bills:rows.rows.map(row=>({...row,note_adjustment_minor:Number(row.note_adjustment_minor||0),outstanding_minor:Math.max(0,Number(row.original_minor)-Number(row.settled_minor)-Number(row.advance_minor)-Number(row.reserved_minor)-Number(row.note_adjustment_minor||0))})).filter(row=>row.outstanding_minor>0)});
     }catch(error){res.status(500).json({error:'Open supplier bills could not be loaded.'});}
   });
   router.get('/departments/:department/operational-records',userLimiter,async(req,res)=>{
