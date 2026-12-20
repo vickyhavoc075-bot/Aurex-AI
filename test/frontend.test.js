@@ -24,6 +24,9 @@ test('Finance payroll lifecycle UI exposes employee drafts, approvals and paymen
   assert.match(financeLayout,/finance\/payroll\/liabilities/);
   assert.match(financeLayout,/Idempotency-Key/);
   assert.match(financeLayout,/This does not initiate a bank transfer/);
+  assert.match(financeLayout,/finance\/periods/);
+  assert.match(financeLayout,/finance\/fx\/revalue/);
+  assert.match(financeLayout,/evidenceReference/);
 });
 
 test('employee login and first-company workspace setup are available', () => {
