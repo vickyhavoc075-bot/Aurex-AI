@@ -120,6 +120,9 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     await assert.rejects(client.query("INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,created_by,updated_by) VALUES('opp-cross-user','tenant-a','Cross tenant','Client A','lead',1000,'INR',10,'user-b','user-b')"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES('tenant-a','user-b','cross_tenant_test','x','{}'::jsonb)"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed) VALUES('user-b','tenant-a','finance.overview',1)"),error=>error.code==='23503');
+    await client.query("INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by) VALUES('tenant-a',0,0,'[]'::jsonb,'user-a')");
+    await assert.rejects(client.query("UPDATE company_finance_preferences SET updated_by='user-b' WHERE company_id='tenant-a'"),error=>error.code==='23503');
+    await assert.rejects(client.query("UPDATE company_finance_preferences SET recurring_flows_json='{}'::jsonb WHERE company_id='tenant-a'"),error=>error.code==='23514');
 
 
 
