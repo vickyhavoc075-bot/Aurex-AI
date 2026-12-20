@@ -659,7 +659,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/post-transaction',async(req,res)=>{
     try {
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction,documentId:req.body?.documentId||null});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction,documentId:req.body?.documentId||null,idempotencyKey:req.get('Idempotency-Key')||null});
       res.status(201).json(result);
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
