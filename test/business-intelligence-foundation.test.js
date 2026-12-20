@@ -36,3 +36,10 @@ test('new cross-department scopes are limited to the three active departments', 
   assert.match(migration,/ARRAY\['finance','sales','workforce'\]::text\[\]/);
   assert.match(migration,/affected_departments <@ ARRAY\['finance','sales','workforce'\]::text\[\]/);
 });
+
+
+test('sensitive HR personnel document permission is accepted by the feature permission constraint',async()=>{
+  const migration=await readFile(new URL('../db/migrations/0026_hr_personnel_feature_permission.sql',import.meta.url),'utf8');
+  assert.match(migration,/hr\.personnel_records/);
+  assert.match(migration,/DROP CONSTRAINT IF EXISTS app_user_feature_permissions_feature_key_check/);
+});
