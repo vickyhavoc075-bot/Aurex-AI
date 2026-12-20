@@ -594,6 +594,7 @@ test('coordinated workflows are tenant scoped, approval gated, multi-step and cl
   assert.match(migration,/CREATE TABLE IF NOT EXISTS business_workflow_steps/);
   assert.match(migration,/FOREIGN KEY\(workflow_id,company_id\) REFERENCES business_workflows/);
   assert.match(migration,/FOREIGN KEY\(work_item_id,company_id\) REFERENCES department_work_items/);
+  assert.match(migration,/UNIQUE\(work_item_id,company_id\)/);
   assert.match(migration,/workflow_id text/);
   assert.match(router,/workflowAccess\(req,template\)/);
   assert.match(router,/Only a proposed workflow can be approved/);
