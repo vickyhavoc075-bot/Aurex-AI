@@ -1750,6 +1750,63 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const rationaleInput=document.getElementById('ai-action-rationale');
   const status=document.getElementById('ai-action-status');
   const list=document.getElementById('ai-action-list');
+  const workflowForm=document.getElementById('ai-workflow-form'),workflowList=document.getElementById('ai-workflow-list'),workflowStatus=document.getElementById('ai-workflow-status'),workflowType=document.getElementById('ai-workflow-type');
+  const workflowDefinitions=[
+    {value:'sales_workforce_delivery_alignment',departments:['sales','workforce','finance']},
+    {value:'quote_to_cash_readiness',departments:['sales','finance']},
+    {value:'hiring_budget_readiness',departments:['workforce','finance']}
+  ];
+  workflowDefinitions.forEach(item=>{if(!item.departments.every(department=>admin||departments.includes(department))){const option=workflowType.querySelector('option[value="'+item.value+'"]');if(option)option.remove();}});
+  if(workflowType.options.length<=1)workflowForm.hidden=true;
+  async function workflowRequest(path,body={}){
+    const response=await fetch('/api/ai/workflows'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Workflow request failed');return data;
+  }
+  async function loadWorkflows(){
+    const response=await fetch('/api/ai/workflows'),data=await response.json();
+    if(!response.ok)throw new Error(data.error||'Coordinated workflows unavailable');
+    workflowList.replaceChildren();
+    (data.workflows||[]).forEach(workflow=>{
+      const card=document.createElement('div');card.className='ins';
+      const title=document.createElement('b');title.textContent=workflow.title+' · '+workflow.status.replaceAll('_',' ');
+      const meta=document.createElement('p');meta.className='sub';meta.textContent='Signal: '+workflow.source_signal+' · '+(workflow.verification_json?.verifiedSteps||0)+'/'+(workflow.verification_json?.totalSteps||workflow.steps.length)+' steps verified';
+      card.append(title,meta);
+      if(workflow.status==='proposed'){
+        const approve=document.createElement('button');approve.type='button';approve.className='btn';approve.textContent='Approve and create all department tasks';
+        approve.addEventListener('click',async()=>{try{await workflowRequest('/'+encodeURIComponent(workflow.id)+'/approve');workflowStatus.textContent='Approved. All department tasks were created in one transaction.';await loadWorkflows();}catch(error){workflowStatus.textContent=error.message;}});
+        const reject=document.createElement('button');reject.type='button';reject.className='btn secondary';reject.textContent='Reject workflow';
+        reject.addEventListener('click',async()=>{try{await workflowRequest('/'+encodeURIComponent(workflow.id)+'/reject');workflowStatus.textContent='Workflow rejected; no tasks were created.';await loadWorkflows();}catch(error){workflowStatus.textContent=error.message;}});
+        card.append(approve,reject);
+      }
+      (workflow.steps||[]).forEach(step=>{
+        const item=document.createElement('div');item.style.cssText='border-top:1px solid var(--line);padding-top:8px;margin-top:8px';
+        const stepTitle=document.createElement('b');stepTitle.textContent=step.sequence_no+'. '+step.department.toUpperCase()+' · '+step.title+' · '+step.status;
+        const description=document.createElement('p');description.className='sub';description.textContent=step.instructions;
+        item.append(stepTitle,description);
+        if(['open','in_progress','blocked','completed'].includes(step.status)&&step.status!=='verified'&&step.work_item_id&& (admin||departments.includes(step.department))){
+          const note=document.createElement('textarea');note.maxLength=1200;note.minLength=10;note.placeholder='Completion note: describe what was done and what record was updated (at least 10 characters).';note.style.cssText='width:100%;margin:6px 0';
+          const complete=document.createElement('button');complete.type='button';complete.className='btn';complete.textContent='Mark task complete and verify';
+          complete.addEventListener('click',async()=>{try{if(note.value.trim().length<10)throw new Error('Add a completion note of at least 10 characters.');complete.disabled=true;const result=await workflowRequest('/'+encodeURIComponent(workflow.id)+'/steps/'+encodeURIComponent(step.id)+'/complete',{completionNote:note.value.trim()});workflowStatus.textContent=result.workflowStatus==='completed'?'All workflow steps are completed and verified.':'Task saved and verified. Other department steps remain open.';await loadWorkflows();}catch(error){workflowStatus.textContent=error.message;complete.disabled=false;}});
+          item.append(note,complete);
+        }
+        card.append(item);
+      });
+      if(['in_progress','completed'].includes(workflow.status)){
+        const verify=document.createElement('button');verify.type='button';verify.className='btn secondary';verify.textContent='Re-check workflow outcome';
+        verify.addEventListener('click',async()=>{try{const result=await workflowRequest('/'+encodeURIComponent(workflow.id)+'/verify');workflowStatus.textContent=result.completed?'Every linked work item passed verification.':'Verification checked; one or more department tasks remain incomplete.';await loadWorkflows();}catch(error){workflowStatus.textContent=error.message;}});
+        card.append(verify);
+      }
+      workflowList.append(card);
+    });
+  }
+  workflowForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    try{
+      const result=await workflowRequest('',{workflowType:workflowType.value,rationale:document.getElementById('ai-workflow-rationale').value.trim()});
+      workflowStatus.textContent='Workflow proposed. No department tasks exist until approval.';
+      workflowForm.reset();await loadWorkflows();
+    }catch(error){workflowStatus.textContent=error.message;}
+  });
   async function load(){
     try{
       const actionsRes=await fetch('/api/ai/actions');
@@ -1798,6 +1855,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         if(item.outcome_json&&item.outcome_json.verified){const verified=document.createElement('p');verified.textContent='Outcome verified: '+JSON.stringify(item.outcome_json.value)+(item.outcome_json.externalTransferSent===false?' · No external transfer was sent.':item.outcome_json.status==='awaiting_bank_execution'?' · Awaiting bank execution.':'');card.append(verified);}
         list.append(card);
       });
+      await loadWorkflows();
     }catch(error){status.textContent=error.message;}
   }
   async function decide(id,decision){
