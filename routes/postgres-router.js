@@ -1829,6 +1829,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(key==='currency'){value=String(value).toUpperCase();if(!/^[A-Z]{3}$/.test(value))return res.status(400).json({error:'Currency must be a three-letter code.'});}
         if(['periodStart','periodEnd','attendanceDate','validUntil','dueDate','targetStartDate'].includes(key)&&value&&!validDate(value))return res.status(400).json({error:'Dates must use YYYY-MM-DD.'});
         if(key==='status'&&resourceStatus[resource]&&!resourceStatus[resource].includes(String(value)))return res.status(400).json({error:'Invalid record status.'});
+        if(key==='stage'&&resourceStatus[resource]&&!resourceStatus[resource].includes(String(value)))return res.status(400).json({error:'Invalid pipeline stage.'});
+        if(key==='activityType'&&!['call','email','meeting','task','note','demo'].includes(String(value)))return res.status(400).json({error:'Invalid Sales activity type.'});
+        if(department==='sales'&&resource==='quotes'&&key==='status'&&!['draft','pending_approval'].includes(String(value)))return res.status(400).json({error:'Quotes must be approved through the approval workflow.'});
         columns.push(column);values.push(value);params.push(String.fromCharCode(36)+values.length+(key==='goals'||key==='lineItems'?'::jsonb':''));
       }
       if(department==='sales'&&resource==='quotes'){
