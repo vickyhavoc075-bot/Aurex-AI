@@ -941,6 +941,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/opening-balances',async(req,res)=>{
     try {
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.opening_balances.post',payload:{status:'posted'},evidence:['ledger_opening_balances']});
       const result=await postOpeningBalancesPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,date:String(req.body?.date||''),input:req.body?.lines});
       res.status(201).json(result);
     } catch(error) {
@@ -950,6 +951,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.post('/ledger/reconcile-bank',async(req,res)=>{
     try {
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.bank.reconcile',payload:{status:'reconciled'},evidence:['bank_statement','ledger']});
       const result=await reconcileBankPostgres(db,{
         companyId:req.user.company_id,actorUserId:req.user.id,
         accountCode:String(req.body?.accountCode||'').trim(),
@@ -964,6 +966,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.post('/ledger/apply-supplier-advance',async(req,res)=>{
     try {
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.supplier_advance.apply',payload:{amountMinor:Math.round(Number(req.body?.amount||0)*100)},evidence:['supplier_advance','ledger']});
       const result=await applyAdvancePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,kind:'supplier',
         party:req.body?.party,advanceReference:req.body?.advanceReference,invoiceReference:req.body?.billReference,date:req.body?.date,amount:req.body?.amount});
       res.status(201).json(result);
@@ -974,6 +977,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.post('/ledger/apply-customer-advance',async(req,res)=>{
     try {
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.customer_advance.apply',payload:{amountMinor:Math.round(Number(req.body?.amount||0)*100)},evidence:['customer_advance','ledger']});
       const result=await applyAdvancePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,kind:'customer',
         party:req.body?.party,advanceReference:req.body?.advanceReference,invoiceReference:req.body?.invoiceReference,date:req.body?.date,amount:req.body?.amount});
       res.status(201).json(result);
@@ -1035,6 +1039,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.post('/bank-statement-lines/:id/post',requireAdmin,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
     try {
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.bank_statement_line.post',payload:{status:'posted'},evidence:['bank_statement','ledger']});
       const result=await postBankStatementLinePostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,
         lineId:String(req.params.id||''),counterAccountCode:req.body?.counterAccountCode,cashAccountCode:req.body?.cashAccountCode,memo:req.body?.memo||''});
       res.status(201).json(result);
