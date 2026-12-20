@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { buildTransactionJournal } from './ledger-engine.js';
 import { publishBusinessEvent } from './business-event-engine.js';
+import { hashIdempotencyPayload } from './finance-lifecycle.js';
 
 const OUTPUT_GST_CODES=['2100','2110','2120','2130','2140'];
 const INPUT_GST_CODES=['1400','1410','1420','1430','1440'];
@@ -35,7 +36,7 @@ function validatePayrollRemittance(journal,outstanding) {
   if(employer>outstanding.employerMinor)reject('Employer contributions remitted exceed the unpaid amount for this payroll period.');
 }
 
-export async function postTransactionPostgres(db,{companyId,actorUserId,transaction,documentId=null}) {
+export async function postTransactionPostgres(db,{companyId,actorUserId,transaction,documentId=null,idempotencyKey=null}) {
   const sourceTypeInput=String(transaction?.type||'');
   if(['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='pending')reject('Invoices, supplier bills and tax liabilities must be recorded as pending. Record the actual receipt or payment as a separate verified transaction.',400);
   if(!['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='completed')reject('Receipts, payments and other completed transactions must be verified and recorded as completed.',400);
@@ -48,6 +49,9 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const validIsoDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
   if(hasForecastReference&&(!validIsoDate(dueDate)||!validIsoDate(expectedDate)||dueDate<String(transaction.date||'')||expectedDate<String(transaction.date||'')))reject('Enter valid due and expected payment dates on or after the transaction date.',400);
   const journal=buildTransactionJournal(transaction,company.base_currency);
+  const safeIdempotencyKey=idempotencyKey==null?'':String(idempotencyKey).trim();
+  if(safeIdempotencyKey.length>160)reject('Idempotency-Key must be 160 characters or fewer.',400);
+  const requestHash=hashIdempotencyPayload({transaction,documentId});
   const party=journal.counterparty.toLowerCase(),reference=journal.externalReference.toLowerCase();
   const cashOutTypes=['supplier_advance','supplier_payment','tax_payment','tds_payment','gst_payment','loan_repayment','fixed_asset_purchase','investment_purchase','customer_refund','payroll_run','payroll_statutory_payment'];
   const needsSourceBalance=cashOutTypes.includes(journal.sourceType)||journal.sourceType==='cash_transfer'||(journal.sourceType==='cash_balance_adjustment'&&transaction.adjustmentDirection==='decrease');
@@ -148,8 +152,26 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   }
 
   const journalId=crypto.randomUUID();
-  await db.transaction(async client=>{
+  const transactionResult=await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
+    if(safeIdempotencyKey){
+      const inserted=await client.query(`INSERT INTO finance_idempotency_keys(company_id,operation,idempotency_key,request_hash,status)
+        VALUES($1,'ledger.post_transaction',$2,$3,'processing') ON CONFLICT(company_id,operation,idempotency_key) DO NOTHING RETURNING idempotency_key`,
+        [companyId,safeIdempotencyKey,requestHash]);
+      const existingKey=await one(client,`SELECT request_hash,status,response_json FROM finance_idempotency_keys
+        WHERE company_id=$1 AND operation='ledger.post_transaction' AND idempotency_key=$2 FOR UPDATE`,[companyId,safeIdempotencyKey]);
+      if(!existingKey||existingKey.request_hash!==requestHash)reject('This Idempotency-Key was already used for a different request.',409);
+      if(!inserted.rowCount){
+        if(existingKey.status==='completed'&&existingKey.response_json){
+          const cached=typeof existingKey.response_json==='string'?JSON.parse(existingKey.response_json):existingKey.response_json;
+          return {...cached,idempotentReplay:true};
+        }
+        reject('An operation with this Idempotency-Key is already in progress or requires recovery.',409);
+      }
+    }
+    const lockedPeriods=await many(client,`SELECT id,status FROM accounting_periods
+      WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE`,[companyId,journal.date]);
+    if(lockedPeriods.length)reject('Posting is blocked because the transaction date belongs to an accounting period that is closing or closed.',409);
     let linkedDocument=null;
     if(documentId) {
       linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
@@ -277,6 +299,11 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
         [companyId,actorUserId,'document_posted_to_ledger',linkedDocument.id,JSON.stringify({journalId,sourceType:journal.sourceType,sourceId:journal.sourceId})]);
     }
+    const response={posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency};
+    if(safeIdempotencyKey)await client.query(`UPDATE finance_idempotency_keys SET status='completed',response_json=$1::jsonb,resource_id=$2,completed_at=now()
+      WHERE company_id=$3 AND operation='ledger.post_transaction' AND idempotency_key=$4`,
+      [JSON.stringify(response),journalId,companyId,safeIdempotencyKey]);
+    return response;
   });
-  return {posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency};
+  return transactionResult;
 }
