@@ -189,6 +189,44 @@ test('Finance workspace state is stored per company and ignores unknown top-leve
 });
 
 
+
+test('Finance workspace state respects user intelligence and banking feature permissions',async t=>{
+  const express=(await import('express')).default;
+  let stored={cash:500,buffer:100,speed:3,swept:0,recurringFlows:[{id:'rent'}],advances:[{id:'advance'}],capital:[{id:'capital'}],log:['admin-only'],transactions:[{type:'paid',amount:10},{type:'sales',amount:20}]};
+  const db={
+    async query(sql,values=[]){
+      if(sql.startsWith('SELECT state_json'))return {rows:[{state_json:stored,updated_at:'2026-12-20T00:00:00.000Z'}],rowCount:1};
+      if(sql.startsWith('SELECT feature_key,allowed'))return {rows:[],rowCount:0};
+      if(sql.startsWith('INSERT INTO finance_workspace_state')){stored=JSON.parse(values[1]);return {rows:[],rowCount:1};}
+      return {rows:[],rowCount:0};
+    }
+  };
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'user-1',company_id:'company-1',role:'user',departments:['finance']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:false}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/finance/workspace-state';
+  const save=await fetch(base,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:{
+    cash:999,buffer:999,speed:0,swept:999,recurringFlows:[],advances:[],capital:[],log:[],
+    transactions:[{type:'paid',amount:999},{type:'sales',amount:30}]
+  }})});
+  assert.equal(save.status,200,await save.clone().text());
+  assert.equal(stored.cash,500);
+  assert.equal(stored.buffer,100);
+  assert.deepEqual(stored.recurringFlows,[{id:'rent'}]);
+  assert.deepEqual(stored.advances,[{id:'advance'}]);
+  assert.deepEqual(stored.capital,[{id:'capital'}]);
+  assert.deepEqual(stored.log,['admin-only']);
+  assert.deepEqual(stored.transactions,[{type:'paid',amount:10},{type:'sales',amount:30}]);
+  const load=await fetch(base);assert.equal(load.status,200);
+  const payload=await load.json();
+  assert.equal('cash' in payload.state,false);
+  assert.equal('log' in payload.state,false);
+  assert.deepEqual(payload.state.transactions,[{type:'sales',amount:30}]);
+});
+
+
 test('company employee routes cannot duplicate, demote or disable the existing Admin', async t => {
   const express=(await import('express')).default;
   const calls=[];
