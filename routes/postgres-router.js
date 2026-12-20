@@ -1862,8 +1862,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         db.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
         db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date BETWEEN $2::date AND $3::date",[req.user.company_id,start,end]),
         db.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,start,end]),
-        db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3::timestamptz AND shift_end>=$2::timestamptz",[req.user.company_id,end+'T23:59:59Z',start+'T00:00:00Z']),
-        db.query("SELECT id,required_headcount,commitment_title,delivery_start,delivery_end FROM sales_delivery_commitments WHERE company_id=$1 AND status NOT IN ('rejected','cancelled','fulfilled') AND delivery_start<=$3::timestamptz AND delivery_end>=$2::timestamptz",[req.user.company_id,end+'T23:59:59Z',start+'T00:00:00Z'])
+        db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3::timestamptz AND shift_end>$2::timestamptz",[req.user.company_id,start+'T00:00:00Z',end+'T23:59:59Z']),
+        db.query("SELECT id,required_headcount,commitment_title,delivery_start,delivery_end FROM sales_delivery_commitments WHERE company_id=$1 AND status NOT IN ('rejected','cancelled','fulfilled') AND delivery_start<=$3::timestamptz AND delivery_end>=$2::timestamptz",[req.user.company_id,start+'T00:00:00Z',end+'T23:59:59Z'])
       ]);
       const capacity=calculateWorkforceCapacity({employees:employees.rows,attendance:attendance.rows,approvedLeaves:leaves.rows,shifts:shifts.rows,start:start+'T00:00:00Z',end:end+'T23:59:59Z'});
       const required=commitments.rows.reduce((sum,row)=>sum+Number(row.required_headcount||0),0);
