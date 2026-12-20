@@ -73,6 +73,19 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       WHERE constraint_schema='public' AND constraint_type='FOREIGN KEY'
     `);
     assert.ok(fk.rows[0].count >= 15, 'expected tenant and ledger foreign keys');
+    const financeIntegrity = await client.query(`
+      SELECT constraint_name FROM information_schema.table_constraints
+      WHERE constraint_schema='public' AND constraint_name IN (
+        'bank_reconciliations_id_company_uq',
+        'bank_reconciliation_lines_header_company_fk',
+        'bank_statement_lines_positive_amount_ck',
+        'finance_preferences_updated_by_company_fk',
+        'finance_preferences_cash_buffer_nonnegative_ck',
+        'finance_preferences_collection_speed_ck',
+        'finance_preferences_recurring_flows_array_ck'
+      )
+    `);
+    assert.equal(financeIntegrity.rowCount, 7, 'Finance tenant, reconciliation and preference constraints must be installed');
     const index = await client.query(`
       SELECT 1 FROM pg_indexes
       WHERE schemaname='public' AND indexname='app_users_email_lower_uq'
@@ -101,12 +114,19 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     await client.query("INSERT INTO bank_statement_imports(id,company_id,document_id,currency) VALUES('import-a','tenant-a','doc-a','INR'),('import-b','tenant-b','doc-b','INR')");
     await assert.rejects(client.query("INSERT INTO bank_statement_import_lines(id,import_id,company_id,description,amount_minor,direction) VALUES('line-cross-import','import-b','tenant-a','Cross tenant import',100,'debit')"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO bank_statement_import_lines(id,import_id,company_id,description,amount_minor,direction,matched_journal_id) VALUES('line-cross-journal','import-a','tenant-a','Cross tenant journal',100,'debit','journal-b')"),error=>error.code==='23503');
+    await assert.rejects(client.query("INSERT INTO bank_statement_import_lines(id,import_id,company_id,description,amount_minor,direction) VALUES('line-zero','import-a','tenant-a','Zero amount',0,'debit')"),error=>error.code==='23514');
+    await client.query("INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES('tenant-a','1000','Cash control','asset','debit')");
+    await client.query("INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status) VALUES('recon-a','tenant-a','1000','2026-12-01','2026-12-31',100,100,0,'reconciled')");
+    await assert.rejects(client.query("INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES('recon-a','tenant-b','journal-b',100)"),error=>error.code==='23503');
     await client.query("INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,created_by,updated_by) VALUES('employee-b','tenant-b','Employee B','employee-b@example.test','Analyst','Finance','user-b','user-b')");
     await assert.rejects(client.query("INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,created_by,updated_by) VALUES('employee-cross-user','tenant-a','Employee Cross','employee-cross@example.test','Analyst','Finance','user-b','user-b')"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO hr_leave_requests(id,company_id,employee_id,leave_type,start_date,end_date,created_by) VALUES('leave-cross-employee','tenant-a','employee-b','annual','2026-12-20','2026-12-21','user-a')"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,created_by,updated_by) VALUES('opp-cross-user','tenant-a','Cross tenant','Client A','lead',1000,'INR',10,'user-b','user-b')"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES('tenant-a','user-b','cross_tenant_test','x','{}'::jsonb)"),error=>error.code==='23503');
     await assert.rejects(client.query("INSERT INTO app_user_feature_permissions(user_id,company_id,feature_key,allowed) VALUES('user-b','tenant-a','finance.overview',1)"),error=>error.code==='23503');
+    await client.query("INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by) VALUES('tenant-a',0,0,'[]'::jsonb,'user-a')");
+    await assert.rejects(client.query("UPDATE company_finance_preferences SET updated_by='user-b' WHERE company_id='tenant-a'"),error=>error.code==='23503');
+    await assert.rejects(client.query("UPDATE company_finance_preferences SET recurring_flows_json='{}'::jsonb WHERE company_id='tenant-a'"),error=>error.code==='23514');
 
 
 
