@@ -63,7 +63,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
         .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
         .map(department=>({
           department,
-          operationalRecords:['finance','sales','workforce'].includes(department),
+          operationalRecords:true,
+          recordModel:['finance','sales','workforce'].includes(department)?'native_department_register':'structured_operational_records',
           workItems:(workItems.rows.find(item=>item.department===department)||{}).total||0,
           openWorkItems:(workItems.rows.find(item=>item.department===department)||{}).open||0,
           eventDeliveries:events.rows.filter(item=>item.target_department===department),
