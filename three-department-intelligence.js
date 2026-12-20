@@ -1,0 +1,75 @@
+const DEPARTMENTS=['finance','sales','workforce'];
+
+const canSee=(access,department)=>access?.[department]===true;
+const n=value=>Number.isFinite(Number(value))?Number(value):0;
+
+/**
+ * Deterministic integration layer for BUSINEST's first three native departments.
+ * It never estimates money, infers causation, creates actions, or exposes a
+ * department unless the caller has permission for it.
+ */
+export function buildThreeDepartmentIntegration({access={},finance=null,sales=null,workforce=null,eventDeliveries=[],evidence=[],asOf=null}={}){
+  const visible=DEPARTMENTS.filter(department=>canSee(access,department));
+  const allowedEvidence=evidence.filter(item=>{
+    if(item.id==='ledger'||item.id==='cash_forecast'||item.id==='monitor')return canSee(access,'finance');
+    if(item.id==='sales'||item.id==='sales_operations')return canSee(access,'sales');
+    if(item.id==='workforce'||item.id==='workforce_operations')return canSee(access,'workforce');
+    return item.id==='events'&&visible.length>0;
+  });
+  const pairDefinitions=[
+    {a:'finance',b:'sales',name:'cash_and_commercial_demand',purpose:'Compare posted cash and cash forecast with sales pipeline, quote approvals and collections activity.',guardrail:'Pipeline and quotes are not cash or booked revenue.'},
+    {a:'finance',b:'workforce',name:'cash_and_workforce_capacity',purpose:'Review approved payroll and cash commitments alongside hiring demand, attendance and onboarding.',guardrail:'Headcount is not a payroll-cost estimate; use approved payroll records only.'},
+    {a:'sales',b:'workforce',name:'commercial_and_people_capacity',purpose:'Review opportunity workload, follow-up capacity and hiring/onboarding readiness together.',guardrail:'Correlation is not causation; candidate counts do not prove available delivery capacity.'}
+  ];
+  const connections=pairDefinitions.filter(pair=>canSee(access,pair.a)&&canSee(access,pair.b)).map(pair=>({...pair,departments:[pair.a,pair.b]}));
+
+  const s=sales?.operations||{},w=workforce?.operations||{};
+  const dependencies=[];
+  if(canSee(access,'finance')&&canSee(access,'sales')){
+    if(n(s.qualifiedUnconvertedLeads)>0)dependencies.push({id:'finance_sales_qualified_leads',departments:['finance','sales'],signal:'qualified_leads_waiting',severity:n(s.overdueActivities)>0?'warning':'info',facts:{qualifiedUnconvertedLeads:n(s.qualifiedUnconvertedLeads),overdueActivities:n(s.overdueActivities)},interpretation:'Qualified demand exists; review conversion and collection assumptions against the cash forecast. No revenue or cash is assumed.'});
+    if(n(s.quotesPendingApproval)>0)dependencies.push({id:'finance_sales_quote_approvals',departments:['finance','sales'],signal:'quotes_need_approval',severity:'warning',facts:{quotesPendingApproval:n(s.quotesPendingApproval)},interpretation:'Quote approvals may affect future commercial activity, but do not change the ledger until a valid transaction is posted.'});
+  }
+  if(canSee(access,'finance')&&canSee(access,'workforce')){
+    if(n(w.openRequisitionHeadcount)>0)dependencies.push({id:'finance_workforce_hiring',departments:['finance','workforce'],signal:'hiring_capacity_review',severity:'info',facts:{openRequisitionHeadcount:n(w.openRequisitionHeadcount),activeEmployees:n(workforce.activeEmployees)},interpretation:'Review hiring demand against approved budgets and payroll data. No salary or cash impact is estimated.'});
+    if(n(w.blockedOnboardingTasks)>0||n(w.overdueOnboardingTasks)>0)dependencies.push({id:'finance_workforce_onboarding',departments:['finance','workforce'],signal:'onboarding_execution_risk',severity:'warning',facts:{blockedOnboardingTasks:n(w.blockedOnboardingTasks),overdueOnboardingTasks:n(w.overdueOnboardingTasks)},interpretation:'Workforce onboarding is delayed; confirm whether any approved start dates or payroll assumptions need review.'});
+  }
+  if(canSee(access,'sales')&&canSee(access,'workforce')){
+    if(n(s.overdueActivities)>0||n(w.openRequisitionHeadcount)>0)dependencies.push({id:'sales_workforce_capacity',departments:['sales','workforce'],signal:'sales_capacity_alignment',severity:n(s.overdueActivities)>0?'warning':'info',facts:{overdueSalesActivities:n(s.overdueActivities),openHiringHeadcount:n(w.openRequisitionHeadcount),activeCandidates:n(w.activeCandidates)},interpretation:'Compare sales follow-up workload with hiring and onboarding capacity; neither metric alone proves a capacity shortfall.'});
+  }
+
+  const workflowCandidates=dependencies.map(item=>({
+    id:'review_'+item.id,sourceSignal:item.id,departments:item.departments,
+    title:item.signal==='quotes_need_approval'?'Review pending quote approvals':item.signal==='hiring_capacity_review'?'Review hiring against approved budget':item.signal==='onboarding_execution_risk'?'Resolve overdue onboarding dependencies':item.signal==='sales_capacity_alignment'?'Review Sales and HR capacity alignment':'Review Sales demand against cash assumptions',
+    status:'suggested_not_created',approvalRequired:true,execution:'No action is created or executed by this analysis.'
+  }));
+  const eventRows=eventDeliveries.filter(item=>visible.includes(item.target_department));
+  const eventHealth={
+    visibleDepartments:visible,
+    pendingDeliveries:eventRows.filter(item=>item.status==='pending').reduce((sum,item)=>sum+n(item.count),0),
+    acknowledgedDeliveries:eventRows.filter(item=>item.status==='acknowledged').reduce((sum,item)=>sum+n(item.count),0),
+    meaning:'Acknowledgement confirms that a department has seen a routed event; it does not verify completion of downstream business work.'
+  };
+  const anomalies=[];
+  if(canSee(access,'sales')&&n(s.overdueActivities)>0)anomalies.push({id:'sales_overdue_followups',department:'sales',severity:'warning',count:n(s.overdueActivities),evidence:['sales_operations'],meaning:'Open Sales activities are past due.'});
+  if(canSee(access,'workforce')&&(n(w.blockedOnboardingTasks)>0||n(w.overdueOnboardingTasks)>0))anomalies.push({id:'workforce_onboarding_delay',department:'workforce',severity:'warning',count:n(w.blockedOnboardingTasks)+n(w.overdueOnboardingTasks),evidence:['workforce_operations'],meaning:'Onboarding tasks are blocked or overdue.'});
+  if(canSee(access,'sales')&&n(s.quotesPendingApproval)>0)anomalies.push({id:'sales_quote_approval_backlog',department:'sales',severity:'info',count:n(s.quotesPendingApproval),evidence:['sales_operations'],meaning:'Quotes are waiting for approval.'});
+
+  const impactPreviews=dependencies.map(item=>({
+    signalId:item.id,departments:item.departments,
+    knownImpact:item.interpretation,
+    unknowns:['No unapproved revenue is counted as cash.','No payroll cost is inferred from headcount.','No numeric downstream impact is shown without verified source records.'],
+    beforeApproval:'Require an authorised owner to review the underlying records and provide any missing assumptions.'
+  }));
+  const layers={
+    sharedBusinessContext:{status:'active',departments:visible,evidence:allowedEvidence.map(item=>item.id)},
+    relationshipGraph:{status:'active',connections},
+    dependencyDetection:{status:'active',signals:dependencies},
+    coordinatedWorkflowProposals:{status:'suggestions_only',items:workflowCandidates},
+    impactSimulation:{status:'qualitative_only',previews:impactPreviews},
+    eventMonitoring:{status:'read_only',health:eventHealth},
+    closedLoopVerification:{status:'acknowledgement_only',rule:'A delivery acknowledgement is not a verified business outcome; outcome verification must reference the source record after an approved action.'},
+    crossDepartmentAnomalyDetection:{status:'active_rules_based',findings:anomalies},
+    permissionControlledBusinessMemory:{status:'active',evidence:allowedEvidence,departments:visible,rule:'Only authorised department facts and their evidence identifiers are included.'}
+  };
+  return {version:1,asOf,departments:visible,layers,dependencySignals:dependencies,workflowCandidates,eventHealth,anomalies};
+}
