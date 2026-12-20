@@ -72,4 +72,6 @@ test('India ESI contribution continues through an active contribution period and
  assert.equal(lowDaily.employee.esiMinor,0);
  assert.equal(lowDaily.employee.esiEmployeeContributionExempt,true);
  assert.equal(lowDaily.employer.esiMinor,65000);
+ const boundary=calculateIndiaPayrollStatutory({esiWagesMinor:2000000,grossMonthlyWagesMinor:2000000,month:12,esiCovered:true,dailyWageMinor:17600});
+ assert.equal(boundary.employee.esiMinor,15000,'the statutory exemption is for wages below ₹176 per day');
 });
