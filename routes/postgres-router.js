@@ -15,7 +15,7 @@ import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
-import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -1546,6 +1546,15 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { console.error('AUREX support ticket error:',error?.message||error);res.status(500).json({error:'Support request could not be completed. Please retry.'}); }
   });
 
+  router.get('/departments/:department/operational-records',userLimiter,async(req,res)=>{
+    const department=String(req.params.department||'');
+    if(!['inventory','procurement','customer_success','operations','risk','strategy'].includes(department))return res.status(404).json({error:'Operational records are not configured for this department.'});
+    if(!hasDepartmentAccess(req.user.role,req.user.departments||[],department))return res.status(403).json({error:'Department access is required.'});
+    try{
+      const rows=await db.query('SELECT id,department,record_type,title,status,owner_reference,amount_minor,currency,due_date,details_json,created_at,updated_at FROM department_operational_records WHERE company_id=$1 AND department=$2 ORDER BY updated_at DESC LIMIT 500',[req.user.company_id,department]);
+      res.json({records:rows.rows});
+    }catch(error){res.status(500).json({error:'Department operational records could not be loaded.'});}
+  });
   router.get('/ai/context',aiLimiter,async(req,res)=>{
     try { const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role}); res.json({context,source:'server_verified_records'}); }
     catch(error) { console.error('[AI context]',error?.message||error);res.status(500).json({error:'Verified company context could not be assembled.'}); }
@@ -1557,12 +1566,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/ai/actions',aiLimiter,async(req,res)=>{
     try {
       const actionType=String(req.body?.actionType||''),payload=normalizeActionPayload(actionType,req.body?.payload||{}),department=actionDepartment(actionType,payload),rationale=String(req.body?.rationale||'').trim().slice(0,1200);
-      if(!department||(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department)))return res.status(403).json({error:'You are not authorized for this action department.'});
+      if(!department||!hasDepartmentAccess(req.user.role,req.user.departments||[],department))return res.status(403).json({error:'You are not authorized for this action department.'});
       if(!rationale)return res.status(400).json({error:'Provide the recommendation rationale.'});
       const companyId=req.user.company_id;
       if(actionType==='sales.set_next_action'&&!(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,companyId])).rowCount)return res.status(404).json({error:'Sales opportunity not found in this company.'});
       if(actionType==='workforce.review_leave_request'&&!(await db.query("SELECT id FROM hr_leave_requests WHERE id=$1 AND company_id=$2 AND status='pending'",[payload.leaveRequestId,companyId])).rowCount)return res.status(404).json({error:'Pending leave request not found in this company.'});
       if(actionType==='department.update_work_item'&&!(await db.query('SELECT id FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department work item not found in this company.'});
+      if(actionType==='department.update_record'&&!(await db.query('SELECT id FROM department_operational_records WHERE id=$1 AND company_id=$2 AND department=$3',[payload.recordId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department operational record not found in this company.'});
       const context=await buildVerifiedCompanyContext(db,companyId,{departments:req.user.departments||[],role:req.user.role});
       const defaults={sales:['sales'],finance:['ledger'],workforce:['workforce'],inventory:['events'],procurement:['events'],customer_success:['events'],operations:['events'],risk:['monitor'],strategy:['events']};
       const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):(defaults[department]||['events']).filter(id=>context.evidence.some(item=>item.id===id));
@@ -1580,7 +1590,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const row=(await client.query('SELECT id,action_type,payload_json,status FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
       if(!row)return {status:404,error:'Action proposal not found.'}; if(row.status!=='pending')return {status:409,error:'Only a pending action can be rejected.'};
       const department=actionDepartment(row.action_type,row.payload_json);
-      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return {status:403,error:'Approval permission for this department is required.'};
+      if(!hasDepartmentAccess(req.user.role,req.user.departments||[],department))return {status:403,error:'Approval permission for this department is required.'};
       await client.query("UPDATE ai_action_proposals SET status='rejected',approved_by=$1,approved_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,row.id,req.user.company_id]);
       await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_rejected',row.id,JSON.stringify({department})]); return {status:200,rejected:true};
     }); if(result.error)return res.status(result.status).json({error:result.error});res.json(result); } catch { res.status(500).json({error:'Action proposal could not be rejected.'}); }
@@ -1634,6 +1644,22 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!updated.rowCount)throw new Error('Department work item not found in this company.');
         outcome={...outcome,verified:updated.rows[0].status===payload.status,entityId:payload.workItemId,value:updated.rows[0]};
         const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status,payload:{workItemId:payload.workItemId,status:payload.status,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='department.create_record'){
+        const recordId=crypto.randomUUID();
+        await client.query(`INSERT INTO department_operational_records(id,company_id,department,record_type,title,status,owner_reference,amount_minor,currency,due_date,details_json,created_by,updated_by)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$12)`,
+          [recordId,req.user.company_id,payload.department,payload.recordType,payload.title,payload.status,payload.ownerReference,payload.amountMinor,payload.currency,payload.dueDate,JSON.stringify(payload.details),req.user.id]);
+        const verified=(await client.query('SELECT id,department,record_type,title,status FROM department_operational_records WHERE id=$1 AND company_id=$2',[recordId,req.user.company_id])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&verified.title===payload.title&&verified.record_type===payload.recordType),entityId:recordId,value:verified||null};
+        if(!outcome.verified)throw new Error('Department operational record creation could not be verified.');
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'operational_record_created',sourceId:recordId,payload:{recordId,recordType:payload.recordType,title:payload.title,status:payload.status,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='department.update_record'){
+        const updated=await client.query('UPDATE department_operational_records SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 RETURNING id,department,record_type,title,status',[payload.status,req.user.id,payload.recordId,req.user.company_id,payload.department]);
+        if(!updated.rowCount)throw new Error('Department operational record not found in this company.');
+        outcome={...outcome,verified:updated.rows[0].status===payload.status,entityId:payload.recordId,value:updated.rows[0]};
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'operational_record_status_changed',sourceId:payload.recordId+':'+payload.status,payload:{recordId:payload.recordId,status:payload.status,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else throw new Error('This approved action has no execution handler.');
       if(!outcome.verified)throw new Error('Action outcome verification failed.');
