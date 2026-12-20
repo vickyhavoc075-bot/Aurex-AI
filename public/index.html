@@ -432,7 +432,7 @@ html,body{overflow-x:auto}
   <h2>BUSINEST Document Intelligence</h2>
   <p class="sub">Upload an invoice, bill, receipt or supported business document. BUSINEST reads it and prepares the details for your review. Nothing is saved to your records or financial dashboard at this stage.</p>
   <div class="settings-grid">
-    <label>Choose a document (PDF, JPG, PNG or WEBP · max 15 MB)<input id="ocr-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"></label>
+    <label>Choose a document (PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV · max 15 MB)<input id="ocr-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx,.csv,application/pdf,image/jpeg,image/png,image/webp,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv"></label>
     <div style="display:flex;align-items:end"><button class="btn" id="ocr-read" type="button">Read document</button></div>
   </div>
   <div class="sub" id="ocr-status" role="status" aria-live="polite">Your document is sent securely to the configured BUSINEST AI service for extraction. It is not stored by this extraction endpoint.</div>
@@ -1553,8 +1553,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    review.hidden=true;latestExtraction=null;latestFile=null;
    if(!file){status.textContent='Choose a document first.';return}
    if(file.size>maxBytes){status.textContent='This file is larger than 15 MB. Nothing was uploaded.';return}
-   const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[(file.name.split('.').pop()||'').toLowerCase()]);
-   if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG or WEBP.';return}
+   const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[(file.name.split('.').pop()||'').toLowerCase()]);
+   if(!['application/pdf','image/jpeg','image/png','image/webp','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV.';return}
    readButton.disabled=true;status.textContent='BUSINEST is reading the document. This may take a little while…';
    try{
      const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(file)});
