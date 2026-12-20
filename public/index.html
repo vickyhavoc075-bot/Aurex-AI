@@ -1959,10 +1959,12 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       }
     }catch(error){statusNode.textContent=error.message;}
   });
-  if((admin||departments.includes('sales'))){
-    try{const data=await intelligenceRequest('/api/departments/sales/opportunities');const select=document.getElementById('ai-delivery-opportunity');(data.opportunities||[]).forEach(o=>select.add(new Option(o.name+' · '+o.customer_name,o.id)));}
-    catch(error){document.getElementById('ai-delivery-status').textContent=error.message;}
-  }
+  void (async()=>{
+    if(admin||departments.includes('sales')){
+      try{const data=await intelligenceRequest('/api/departments/sales/opportunities');const select=document.getElementById('ai-delivery-opportunity');(data.opportunities||[]).forEach(o=>select.add(new Option(o.name+' · '+o.customer_name,o.id)));}
+      catch(error){document.getElementById('ai-delivery-status').textContent=error.message;}
+    }
+  })();
 
   const workforcePanel=document.getElementById('ai-workforce-operations-panel');
   if(admin||departments.includes('workforce'))workforcePanel.hidden=false;
