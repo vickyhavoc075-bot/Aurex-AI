@@ -391,6 +391,28 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
       await auditVisibleButtonHitTargets(page, label + ' Leave actions');
 
+      if (accessType !== 'user') {
+        const menuTrigger = page.locator('.aurex-menu-trigger');
+        if (await menuTrigger.isVisible()) await menuTrigger.click();
+        await page.locator('.sidebar-nav [data-view="departments"]').click();
+        await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+        if (contextOptions.isMobile) {
+          await page.locator('#select-finance').evaluate(button => button.click());
+        } else {
+          await page.locator('#select-finance').click();
+        }
+        await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
+        await page.locator('#finance-tab-activity').click();
+        const impactEvents = page.locator('#finance-impact-events');
+        await impactEvents.getByText('sales · opportunity updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+        await impactEvents.getByText('Browser smoke opportunity').first().waitFor({ state: 'visible' });
+        await impactEvents.getByText('workforce · employee updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+        await impactEvents.getByText('Browser Smoke Employee Analyst').waitFor({ state: 'visible' });
+        const salesEvent = impactEvents.locator('.finance-user-activity-row').filter({ hasText: 'sales · opportunity updated' }).first();
+        await salesEvent.getByRole('button', { name: 'Acknowledge review' }).click();
+        await salesEvent.waitFor({ state: 'detached' });
+      }
+
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1
     );
