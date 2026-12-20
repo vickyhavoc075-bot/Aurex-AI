@@ -1231,8 +1231,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const priorIncrease=prior.filter(n=>!((n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit'))).reduce((n,x)=>n+Number(x.amount_minor),0);
         const remaining=gross-priorReduction+priorIncrease;
         if(amountMinor>remaining)return {status:409,error:'The note exceeds the remaining original invoice or bill value after earlier notes.'};
-        const priorTax=prior.reduce((n,x)=>n+Number(x.tax_minor),0);
-        if(taxMinor>Math.max(0,originalTax-priorTax))return {status:409,error:'The note tax exceeds the original tax balance remaining after earlier notes.'};
+        const priorTaxReduction=prior.filter(n=>(n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit')).reduce((n,x)=>n+Number(x.tax_minor),0);
+        const priorTaxIncrease=prior.filter(n=>!((n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit'))).reduce((n,x)=>n+Number(x.tax_minor),0);
+        if(taxMinor>Math.max(0,originalTax-priorTaxReduction+priorTaxIncrease))return {status:409,error:'The note tax exceeds the remaining original tax balance after earlier notes.'};
         const purchaseAccount=String(body.purchaseAccountCode||originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&Number(line.debit_minor)>0)?.account_code||'');
         const revenueAccount=originalLines.find(line=>['4000','4100'].includes(line.account_code)&&Number(line.credit_minor)>0)?.account_code;
         if(receivable&&!revenueAccount)return {status:409,error:'The original invoice has no supported revenue account for a credit/debit note.'};
