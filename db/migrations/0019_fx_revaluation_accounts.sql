@@ -3,7 +3,7 @@ ALTER TABLE finance_fx_revaluations
   ADD COLUMN balance_source text NOT NULL DEFAULT 'user_attested'
   CHECK(balance_source IN ('bank_statement','customer_subledger','supplier_subledger','loan_register','manual_reconciled','user_attested'));
 INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance,is_active)
-SELECT id,v.code,v.name,v.account_type,v.normal_balance,true
+SELECT id,v.code,v.name,v.account_type,v.normal_balance,1
 FROM companies
 CROSS JOIN (VALUES
   ('4300','Foreign exchange gain','income','credit'),
