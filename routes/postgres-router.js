@@ -1731,6 +1731,120 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { console.error('BUSINEST AI error:',error?.message||error);res.status(500).json({error:'BUSINEST could not assemble verified company intelligence. No action was taken.'}); }
   });
   router.get('/ai/history',async(req,res)=>{ const rows=(await db.query('SELECT role,content,created_at FROM ai_conversations WHERE company_id=$1 ORDER BY id DESC LIMIT 50',[req.user.company_id])).rows.reverse();res.json({messages:rows}); });
+
+  // Additional tenant-scoped Sales and HR operational resources.
+  const resourceConfigs={
+    sales:{
+      leads:{table:'sales_leads',columns:{fullName:'full_name',companyName:'company_name',email:'email',phone:'phone',source:'source',ownerEmail:'owner_email',notes:'notes'},required:['fullName','companyName'],event:'sales_lead_created'},
+      accounts:{table:'sales_accounts',columns:{name:'name',industry:'industry',website:'website',billingEmail:'billing_email',phone:'phone',ownerEmail:'owner_email',status:'status',notes:'notes'},required:['name'],event:'sales_account_created'},
+      contacts:{table:'sales_contacts',columns:{accountId:'account_id',fullName:'full_name',email:'email',phone:'phone',jobTitle:'job_title',isPrimary:'is_primary'},required:['accountId','fullName'],event:'sales_contact_created'},
+      activities:{table:'sales_activities',columns:{activityType:'activity_type',subject:'subject',details:'details',accountId:'account_id',opportunityId:'opportunity_id',leadId:'lead_id',ownerEmail:'owner_email',dueAt:'due_at'},required:['activityType','subject'],event:'sales_activity_created'},
+      quotes:{table:'sales_quotes',columns:{opportunityId:'opportunity_id',quoteNumber:'quote_number',status:'status',currency:'currency',subtotalMinor:'subtotal_minor',taxMinor:'tax_minor',totalMinor:'total_minor',validUntil:'valid_until',lineItems:'line_items'},required:['opportunityId','quoteNumber','currency','subtotalMinor','totalMinor'],event:'sales_quote_created'},
+      targets:{table:'sales_targets',columns:{ownerEmail:'owner_email',periodStart:'period_start',periodEnd:'period_end',targetMinor:'target_minor',currency:'currency'},required:['periodStart','periodEnd','targetMinor','currency'],event:'sales_target_created'}
+    },
+    workforce:{
+      attendance:{table:'hr_attendance',columns:{employeeId:'employee_id',attendanceDate:'attendance_date',status:'status',checkIn:'check_in',checkOut:'check_out',hours:'hours',notes:'notes'},required:['employeeId','attendanceDate','status'],event:'workforce_attendance_recorded'},
+      requisitions:{table:'hr_requisitions',columns:{title:'title',department:'department',employmentType:'employment_type',headcount:'headcount',status:'status',location:'location',salaryMinMinor:'salary_min_minor',salaryMaxMinor:'salary_max_minor',description:'description',hiringManagerEmail:'hiring_manager_email',targetStartDate:'target_start_date'},required:['title','department','employmentType'],event:'workforce_requisition_created'},
+      candidates:{table:'hr_candidates',columns:{requisitionId:'requisition_id',fullName:'full_name',email:'email',phone:'phone',source:'source',stage:'stage',rating:'rating',notes:'notes'},required:['requisitionId','fullName'],event:'workforce_candidate_created'},
+      onboarding:{table:'hr_onboarding_tasks',columns:{employeeId:'employee_id',title:'title',ownerEmail:'owner_email',dueDate:'due_date',status:'status'},required:['employeeId','title'],event:'workforce_onboarding_task_created'},
+      reviews:{table:'hr_performance_reviews',columns:{employeeId:'employee_id',periodStart:'review_period_start',periodEnd:'review_period_end',rating:'rating',goals:'goals',strengths:'strengths',developmentAreas:'development_areas',managerComments:'manager_comments',status:'status',reviewerEmail:'reviewer_email'},required:['employeeId','periodStart','periodEnd','rating'],event:'workforce_performance_review_created'}
+    }
+  };
+  const resourceStatus={
+    leads:['new','contacted','qualified','disqualified','converted'],
+    accounts:['prospect','customer','inactive'],
+    activities:['open','completed','cancelled'],
+    quotes:['draft','pending_approval','approved','sent','accepted','rejected','expired','cancelled'],
+    requisitions:['draft','open','on_hold','filled','cancelled'],
+    candidates:['applied','screening','interview','offer','hired','rejected','withdrawn'],
+    onboarding:['open','in_progress','completed','blocked'],
+    reviews:['draft','submitted','acknowledged','closed']
+  };
+  const resourceSelect=async(department,resource,req,res)=>{
+    const config=resourceConfigs[department]?.[resource];if(!config)return null;
+    const rows=await db.query('SELECT * FROM '+config.table+' WHERE company_id=$1 ORDER BY created_at DESC LIMIT 1000',[req.user.company_id]);
+    return rows.rows;
+  };
+  router.get('/departments/:department/:resource',userLimiter,async(req,res,next)=>{
+    const department=String(req.params.department||''),resource=String(req.params.resource||'');
+    if(!resourceConfigs[department]?.[resource])return next();
+    return (department==='sales'?salesAccess:workforceAccess)(req,res,async()=>{
+      try{const rows=await resourceSelect(department,resource,req,res);res.json({[resource]:rows});}
+      catch{res.status(500).json({error:'Department records could not be loaded.'});}
+    });
+  });
+  router.post('/departments/:department/:resource',userLimiter,async(req,res,next)=>{
+    const department=String(req.params.department||''),resource=String(req.params.resource||''),config=resourceConfigs[department]?.[resource];
+    if(!config)return next();
+    return (department==='sales'?salesAccess:workforceAccess)(req,res,async()=>{
+      const body=req.body||{};
+      for(const key of config.required)if(body[key]===undefined||body[key]===null||String(body[key]).trim()==='')return res.status(400).json({error:'Complete all required fields.'});
+      const fields=Object.entries(config.columns).filter(([key])=>body[key]!==undefined);
+      if(!fields.length)return res.status(400).json({error:'No supported fields were supplied.'});
+      const values=[],columns=['id','company_id'],params=['$1','$2'];
+      const id=crypto.randomUUID();values.push(id,req.user.company_id);
+      for(const [key,column] of fields){
+        let value=body[key];
+        if(['goals','lineItems'].includes(key)){if(!Array.isArray(value))return res.status(400).json({error:key+' must be a list.'});value=JSON.stringify(value.slice(0,100));}
+        if(['subtotalMinor','taxMinor','totalMinor','targetMinor','salaryMinMinor','salaryMaxMinor'].includes(key)){value=Number(value);if(!Number.isSafeInteger(value)||value<0)return res.status(400).json({error:'Amounts must be non-negative safe integers in minor units.'});}
+        if(['headcount','rating'].includes(key)){value=Number(value);if(!Number.isInteger(value))return res.status(400).json({error:'A whole number is required.'});}
+        if(key==='currency'){value=String(value).toUpperCase();if(!/^[A-Z]{3}$/.test(value))return res.status(400).json({error:'Currency must be a three-letter code.'});}
+        if(['periodStart','periodEnd','attendanceDate','validUntil','dueDate','targetStartDate'].includes(key)&&value&&!validDate(value))return res.status(400).json({error:'Dates must use YYYY-MM-DD.'});
+        if(key==='status'&&resourceStatus[resource]&&!resourceStatus[resource].includes(String(value)))return res.status(400).json({error:'Invalid record status.'});
+        columns.push(column);values.push(value);params.push('
+  return router;
+}
++values.length+(key==='goals'||key==='lineItems'?'::jsonb':''));
+      }
+      if(department==='sales'&&resource==='quotes'){
+        const subtotal=Number(body.subtotalMinor),tax=Number(body.taxMinor||0),total=Number(body.totalMinor);
+        if(!Number.isSafeInteger(subtotal)||subtotal<0||!Number.isSafeInteger(tax)||tax<0||total!==subtotal+tax)return res.status(400).json({error:'Quote total must equal subtotal plus tax.'});
+      }
+      if(department==='sales'&&resource==='activities'&&['accountId','opportunityId','leadId'].filter(k=>body[k]).length>1)return res.status(400).json({error:'Link an activity to only one sales record.'});
+      if(department==='workforce'&&resource==='attendance'){
+        if(!['present','absent','remote','half_day','holiday','leave'].includes(String(body.status)))return res.status(400).json({error:'Invalid attendance status.'});
+        if(body.hours!==undefined&&body.hours!==null&&(!Number.isFinite(Number(body.hours))||Number(body.hours)<0||Number(body.hours)>24))return res.status(400).json({error:'Attendance hours must be between 0 and 24.'});
+      }
+      columns.push('created_by');values.push(req.user.id);params.push('
+  return router;
+}
++values.length);
+      if(config.table!=='sales_contacts'&&config.table!=='sales_activities'&&config.table!=='sales_quotes'&&config.table!=='sales_targets'&&config.table!=='hr_attendance'&&config.table!=='hr_candidates'&&config.table!=='hr_onboarding_tasks'&&config.table!=='hr_requisitions'&&config.table!=='hr_performance_reviews') {columns.push('updated_by');values.push(req.user.id);params.push('
+  return router;
+}
++values.length);}
+      if(['sales_leads','sales_accounts','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push('
+  return router;
+}
++values.length);}
+      try{
+        await db.transaction(async client=>{
+          const sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
+          await client.query(sql,values);
+          await auditDepartment(client,req.user,config.event,id,{resource,department});
+        });
+        res.status(201).json({id,created:true});
+      }catch(error){res.status(error.code==='23505'?409: error.code==='23503'?404:500).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.'});}
+    });
+  });
+  router.patch('/departments/:department/:resource/:id',userLimiter,async(req,res,next)=>{
+    const department=String(req.params.department||''),resource=String(req.params.resource||''),config=resourceConfigs[department]?.[resource],status=String(req.body?.status||'');
+    if(!config||!resourceStatus[resource])return next();
+    return (department==='sales'?salesAccess:workforceAccess)(req,res,async()=>{
+      if(!resourceStatus[resource].includes(status))return res.status(400).json({error:'Choose a valid status.'});
+      try{
+        const result=await db.transaction(async client=>{
+          const updated=await client.query('UPDATE '+config.table+' SET status=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id',[status,req.params.id,req.user.company_id]);
+          if(!updated.rowCount)return false;
+          await auditDepartment(client,req.user,config.event+'_status_changed',req.params.id,{status});
+          return true;
+        });
+        if(!result)return res.status(404).json({error:'Department record not found.'});
+        res.json({updated:true});
+      }catch{res.status(500).json({error:'Department record could not be updated.'});}
+    });
+  });
+
   router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));
   return router;
 }
