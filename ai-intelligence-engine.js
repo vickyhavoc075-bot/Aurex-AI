@@ -325,9 +325,16 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
         'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\n'+
         'Finance access: '+(context.access?.finance?'available':'restricted')+'.'+(context.finance?' Posted-ledger context is available [ledger].':'')+'\n'+
         'Open sales opportunities: '+(context.sales?context.sales.openOpportunities:'restricted')+
-        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+' [sales].\n'+
+        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+
+        '; qualified leads awaiting conversion: '+(context.sales?.operations?.qualifiedUnconvertedLeads??'restricted')+
+        '; pending quote approvals: '+(context.sales?.operations?.quotesPendingApproval??'restricted')+
+        '; overdue sales follow-ups: '+(context.sales?.operations?.overdueActivities??'restricted')+' [sales, sales_operations].\n'+
         'Active employees: '+(context.workforce?context.workforce.activeEmployees:'restricted')+
-        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+' [workforce].\n'+
+        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+
+        '; open hiring headcount: '+(context.workforce?.operations?.openRequisitionHeadcount??'restricted')+
+        '; overdue onboarding tasks: '+(context.workforce?.operations?.overdueOnboardingTasks??'restricted')+' [workforce, workforce_operations].\n'+
+        (context.crossDepartment?.integration?.financeSales?'Finance-Sales connection: '+JSON.stringify(context.crossDepartment.integration.financeSales)+' [ledger, cash_forecast, sales, sales_operations].\n':'')+
+        (context.crossDepartment?.integration?.financeWorkforce?'Finance-HR connection: '+JSON.stringify(context.crossDepartment.integration.financeWorkforce)+' [ledger, cash_forecast, workforce, workforce_operations].\n':'')+
         (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\nNo action was taken.',
       provider:'rules_fallback',model:null
     };
