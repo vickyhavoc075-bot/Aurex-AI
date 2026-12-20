@@ -1642,7 +1642,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       } else if(row.action_type==='department.update_work_item'){
         const updated=await client.query('UPDATE department_work_items SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 RETURNING id,title,status',[payload.status,req.user.id,payload.workItemId,req.user.company_id,payload.department]);
         if(!updated.rowCount)throw new Error('Department work item not found in this company.');
-        outcome={...outcome,verified:updated.rows[0].status===payload.status,entityId:payload.workItemId,value:updated.rows[0]};
+        const verified=(await client.query('SELECT id,title,status FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,req.user.company_id,payload.department])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&verified.status===payload.status),entityId:payload.workItemId,value:verified||null};
+        if(!outcome.verified)throw new Error('Department work item update could not be verified.');
         const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status,payload:{workItemId:payload.workItemId,status:payload.status,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else if(row.action_type==='department.create_record'){
@@ -1658,7 +1660,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       } else if(row.action_type==='department.update_record'){
         const updated=await client.query('UPDATE department_operational_records SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 RETURNING id,department,record_type,title,status',[payload.status,req.user.id,payload.recordId,req.user.company_id,payload.department]);
         if(!updated.rowCount)throw new Error('Department operational record not found in this company.');
-        outcome={...outcome,verified:updated.rows[0].status===payload.status,entityId:payload.recordId,value:updated.rows[0]};
+        const verified=(await client.query('SELECT id,department,record_type,title,status FROM department_operational_records WHERE id=$1 AND company_id=$2 AND department=$3',[payload.recordId,req.user.company_id,payload.department])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&verified.status===payload.status),entityId:payload.recordId,value:verified||null};
+        if(!outcome.verified)throw new Error('Department operational record update could not be verified.');
         const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'operational_record_status_changed',sourceId:payload.recordId+':'+payload.status,payload:{recordId:payload.recordId,status:payload.status,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else throw new Error('This approved action has no execution handler.');
