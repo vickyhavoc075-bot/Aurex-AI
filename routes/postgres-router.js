@@ -1831,6 +1831,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try{
       const row=(await db.query("SELECT * FROM hr_payroll_runs WHERE id=$1 AND company_id=$2 AND status='approved'",[req.params.id,req.user.company_id])).rows[0];
       if(!row)return res.status(409).json({error:'An approved payroll run is required before posting.'});
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.payroll.post',payload:{amountMinor:Number(row.gross_minor),status:'posted'},evidence:['workforce_payroll_items','finance_ledger']});
       const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:{type:'payroll',status:'completed',amount:Number(row.gross_minor)/100,employeeDeductions:Number(row.employee_deductions_minor)/100,employerContributions:Number(row.employer_contributions_minor)/100,currency:row.currency,date:String(row.period_end).slice(0,10),dueDate:String(row.period_end).slice(0,10),expectedDate:String(row.period_end).slice(0,10),party:'Payroll',reference:String(row.period_start).slice(0,10)+' to '+String(row.period_end).slice(0,10),cashAccountCode:String(req.body?.cashAccountCode||'1000')}});
       await db.query("UPDATE hr_payroll_runs SET status='posted',finance_journal_entry_id=$1,posted_by=$2,posted_at=now(),updated_at=now() WHERE id=$3 AND company_id=$4 AND status='approved'",[result.journalId,req.user.id,row.id,req.user.company_id]);
       await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'workforce_payroll_posted',$3,$4::jsonb)",[req.user.company_id,req.user.id,row.id,JSON.stringify({journalId:result.journalId,totalDebitMinor:result.totalDebitMinor,totalCreditMinor:result.totalCreditMinor})]);
@@ -2037,6 +2038,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!persisted||persisted.status!=='completed')throw new Error('The completed work item could not be re-read and verified.');
         const proof={method:'persisted_work_item_plus_owner_attestation',completionNote,completedBy:req.user.id,completedAt:persisted.updated_at,workItemId:persisted.id,workItemTitle:persisted.title,workItemStatus:persisted.status};
         await client.query("UPDATE business_workflow_steps SET status='verified',completed_by=$1,completed_at=$2,verified_at=now(),verification_json=$3::jsonb,updated_at=now() WHERE id=$4 AND company_id=$5",[req.user.id,persisted.updated_at,JSON.stringify(proof),step.id,req.user.company_id]);
+        const attemptNo=Math.max(1,Number(step.attempt_count||0));
+        await client.query("INSERT INTO business_workflow_step_attempts(id,company_id,workflow_id,step_id,attempt_no,status,input_evidence_json,output_evidence_json,started_at,finished_at) VALUES($1,$2,$3,$4,$5,'verified',$6::jsonb,$7::jsonb,COALESCE($8,now()),now()) ON CONFLICT(step_id,attempt_no) DO UPDATE SET status='verified',output_evidence_json=excluded.output_evidence_json,finished_at=now()",
+          [crypto.randomUUID(),req.user.company_id,workflow.id,step.id,attemptNo,JSON.stringify(parseJsonArray(step.evidence_json)),JSON.stringify([persisted.id,'owner_attestation']),step.last_attempt_at||null]);
+        await client.query('UPDATE business_workflow_steps SET attempt_count=GREATEST(attempt_count,$1),last_attempt_at=now(),next_attempt_at=NULL,last_error_code=NULL WHERE id=$2 AND company_id=$3',[attemptNo,step.id,req.user.company_id]);
         const progress=(await client.query("SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status='verified')::int AS verified FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2",[workflow.id,req.user.company_id])).rows[0]||{};
         const complete=Number(progress.total)>0&&Number(progress.total)===Number(progress.verified);
         const verification={method:'persisted_work_items_plus_owner_attestations',verifiedSteps:Number(progress.verified),totalSteps:Number(progress.total),checkedAt:new Date().toISOString(),triggeredByStepId:step.id};
@@ -2048,6 +2053,30 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(result.error)return res.status(result.status).json({error:result.error});
       res.json(result);
     }catch(error){console.error('[ai-workflow-step-complete]',error?.message||error);res.status(500).json({error:'Workflow step could not be completed and verified.'});}
+  });
+
+  router.post('/ai/workflows/:id/steps/:stepId/retry',aiLimiter,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const workflow=(await client.query('SELECT id,status FROM business_workflows WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!workflow)return {status:404,error:'Workflow not found.'};
+        if(!['in_progress','failed'].includes(workflow.status))return {status:409,error:'Only an active or failed workflow can retry a step.'};
+        const step=(await client.query('SELECT * FROM business_workflow_steps WHERE id=$1 AND workflow_id=$2 AND company_id=$3 FOR UPDATE',[req.params.stepId,workflow.id,req.user.company_id])).rows[0];
+        if(!step)return {status:404,error:'Workflow step not found.'};
+        if(!hasDepartmentAccess(req.user.role,req.user.departments||[],step.department))return {status:403,error:'Access to the step department is required.'};
+        if(!step.work_item_id||step.status!=='blocked')return {status:409,error:'Only a blocked linked workflow step can be retried.'};
+        const nextAttempt=Number(step.attempt_count||0)+1;
+        if(nextAttempt>Number(step.max_attempts||3))return {status:409,error:'The maximum retry count has been reached. Escalation is required.'};
+        await enforceCompanyPolicy(client,req,{department:step.department,action:'workflow.step.retry',payload:{status:'open',attempt:nextAttempt},evidence:parseJsonArray(step.evidence_json)});
+        await client.query("UPDATE department_work_items SET status='open',updated_by=$1,updated_at=now() WHERE id=$2 AND company_id=$3 AND department=$4 AND status='blocked'",[req.user.id,step.work_item_id,req.user.company_id,step.department]);
+        await client.query("INSERT INTO business_workflow_step_attempts(id,company_id,workflow_id,step_id,attempt_no,status,input_evidence_json) VALUES($1,$2,$3,$4,$5,'started',$6::jsonb)",[crypto.randomUUID(),req.user.company_id,workflow.id,step.id,nextAttempt,JSON.stringify(parseJsonArray(step.evidence_json))]);
+        await client.query("UPDATE business_workflow_steps SET status='open',attempt_count=$1,last_attempt_at=now(),next_attempt_at=NULL,last_error_code=NULL,verification_json=NULL,completed_by=NULL,completed_at=NULL,verified_at=NULL,updated_at=now() WHERE id=$2 AND company_id=$3",[nextAttempt,step.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'business_workflow_step_retry_started',step.id,{workflowId:workflow.id,attempt:nextAttempt});
+        return {status:200,retried:true,attempt:nextAttempt};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||500).json({error:error.message||'Workflow step retry could not be started.'});}
   });
 
   router.post('/ai/workflows/:id/verify',aiLimiter,async(req,res)=>{
@@ -2070,7 +2099,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
             await client.query("UPDATE business_workflow_steps SET status='verified',verified_at=COALESCE(verified_at,now()),verification_json=$1::jsonb,updated_at=now() WHERE id=$2 AND company_id=$3",[JSON.stringify(proof),step.id,req.user.company_id]);
             verified.push({stepId:step.id,verified:true});
           }else{
-            await client.query("UPDATE business_workflow_steps SET status=CASE WHEN $1='blocked' THEN 'blocked' WHEN $1='in_progress' THEN 'in_progress' WHEN $1='completed' THEN 'completed' ELSE 'open' END,updated_at=now() WHERE id=$2 AND company_id=$3",[step.work_item_status||'open',step.id,req.user.company_id]);
+            await client.query("UPDATE business_workflow_steps SET status=CASE WHEN $1='blocked' THEN 'blocked' WHEN $1='in_progress' THEN 'in_progress' WHEN $1='completed' THEN 'completed' ELSE 'open' END,verification_json=NULL,completed_by=NULL,completed_at=NULL,verified_at=NULL,updated_at=now() WHERE id=$2 AND company_id=$3",[step.work_item_status||'open',step.id,req.user.company_id]);
             verified.push({stepId:step.id,verified:false,workItemStatus:step.work_item_status||'missing'});
           }
         }
