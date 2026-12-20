@@ -68,8 +68,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const threeDepartmentIntegration=buildThreeDepartmentIntegration({
     access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
     finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,cashPosition:finance.cashPosition,cashForecast}:null,
-    sales:canSeeSales?{...s,operations:salesOperations.rows[0]||{}}:null,
-    workforce:canSeeWorkforce?{...h,operations:workforceOperations.rows[0]||{}}:null,
+    sales:canSeeSales?{operations:{qualifiedUnconvertedLeads:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),quotesPendingApproval:safeNumber((salesOperations.rows[0]||{}).quotes_pending_approval),overdueActivities:safeNumber((salesOperations.rows[0]||{}).overdue_activities)}}:null,
+    workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),operations:{openRequisitionHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),blockedOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).blocked_onboarding_tasks)}}:null,
     eventDeliveries:events.rows,evidence,asOf:end
   });
   return {
@@ -122,7 +122,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           interpretation:'Compare sales capacity demand with open hiring and candidate pipeline; no causal link is assumed.'
         }:null
       },
-      departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
+      departmentCoverage:['finance','sales','workforce']
         .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
         .map(department=>({
           department,
@@ -134,7 +134,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           domainRecords:departmentRecords.rows.filter(item=>item.department===department)
         })),
       pairwiseConnections:(()=>{
-        const visible=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
+        const visible=['finance','sales','workforce']
           .filter(department=>['admin','developer'].includes(role)||departments.includes(department));
         const coverage=visible.map(department=>({
           department,
