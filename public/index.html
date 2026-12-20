@@ -432,7 +432,7 @@ html,body{overflow-x:auto}
   <h2>BUSINEST Document Intelligence</h2>
   <p class="sub">Upload an invoice, bill, receipt or supported business document. BUSINEST reads it and prepares the details for your review. Nothing is saved to your records or financial dashboard at this stage.</p>
   <div class="settings-grid">
-    <label>Choose a document (PDF, JPG, PNG or WEBP · max 15 MB)<input id="ocr-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"></label>
+    <label>Choose a document (PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV · max 15 MB)<input id="ocr-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx,.csv,application/pdf,image/jpeg,image/png,image/webp,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv"></label>
     <div style="display:flex;align-items:end"><button class="btn" id="ocr-read" type="button">Read document</button></div>
   </div>
   <div class="sub" id="ocr-status" role="status" aria-live="polite">Your document is sent securely to the configured BUSINEST AI service for extraction. It is not stored by this extraction endpoint.</div>
@@ -1194,16 +1194,16 @@ function renderCompany(){
  }
  if(activeCompanyTab==='documents'){
  var categories=[
-  {id:'tax',title:'Tax & compliance documents',desc:'RECURRING · Priority 1 · Monthly, quarterly and annual GST, tax returns and statutory filings',accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'},
-  {id:'sales-invoices',title:'Sales invoices',desc:'RECURRING · Priority 2 · Upload invoices issued and credit notes as transactions occur',accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'},
-  {id:'purchase-invoices',title:'Purchase invoices & bills',desc:'RECURRING · Priority 3 · Upload supplier invoices, expense bills and receipts as received',accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'},
-  {id:'bank',title:'Bank statements & financial reports',desc:'RECURRING · Priority 4 · Upload each statement period and updated financial reports',accept:'.pdf,.xls,.xlsx,.csv,.jpg,.png'},
-  {id:'transaction-files',title:'Transaction supporting documents',desc:'RECURRING · Automatically linked to the related customer, supplier or authority record',accept:'.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx'},
-  {id:'purchase-orders',title:'Purchase orders & delivery records',desc:'RECURRING · Priority 5 · Upload purchase orders, delivery notes and goods-received records',accept:'.pdf,.doc,.docx,.jpg,.png'},
+  {id:'tax',title:'Tax & compliance documents',desc:'RECURRING · Priority 1 · Monthly, quarterly and annual GST, tax returns and statutory filings',accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'},
+  {id:'sales-invoices',title:'Sales invoices',desc:'RECURRING · Priority 2 · Upload invoices issued and credit notes as transactions occur',accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'},
+  {id:'purchase-invoices',title:'Purchase invoices & bills',desc:'RECURRING · Priority 3 · Upload supplier invoices, expense bills and receipts as received',accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'},
+  {id:'bank',title:'Bank statements & financial reports',desc:'RECURRING · Priority 4 · Upload each statement period and updated financial reports',accept:'.pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv'},
+  {id:'transaction-files',title:'Transaction supporting documents',desc:'RECURRING · Automatically linked to the related customer, supplier or authority record',accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'},
+  {id:'purchase-orders',title:'Purchase orders & delivery records',desc:'RECURRING · Priority 5 · Upload purchase orders, delivery notes and goods-received records',accept:'.pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp'},
   {id:'insurance',title:'Insurance & licences',desc:'RECURRING · Priority 6 · Upload renewals and updated permits or licences when issued',accept:'.pdf,.jpg,.jpeg,.png,.xlsx,.docx,.csv'},
   {id:'registration',title:'Company registration documents',desc:'ONE-TIME / AS-CHANGED · Incorporation certificate, business registration and constitutional documents',accept:'.pdf,.jpg,.jpeg,.png'},
-  {id:'contracts',title:'Contracts & agreements',desc:'ONE-TIME / ON RENEWAL · Customer contracts, supplier agreements, NDAs and service agreements',accept:'.pdf,.doc,.docx,.jpg,.png'},
-  {id:'other',title:'Other company documents',desc:'ONE-TIME / AS NEEDED · Any additional documents relevant to this company',accept:''}
+  {id:'contracts',title:'Contracts & agreements',desc:'ONE-TIME / ON RENEWAL · Customer contracts, supplier agreements, NDAs and service agreements',accept:'.pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp'},
+  {id:'other',title:'Other company documents',desc:'ONE-TIME / AS NEEDED · Any additional documents relevant to this company',accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'}
  ];
  html+='<h2>Company document checklist</h2><p class="sub">Recurring uploads are listed first in priority order. One-time and permanent company records are kept at the bottom.</p><div class="sub" id="company-doc-status" role="status" style="margin:10px 0">Files are stored in this company workspace and processed by the background document-reading worker. Extracted values are drafts for human review; nothing is posted to the ledger until a user verifies and submits the transaction.</div><div id="company-doc-categories">'+categories.map(function(cat){return'<section class="company-doc-category" style="border:1px solid var(--line);border-radius:10px;padding:13px;margin:10px 0"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div><b>'+cat.title+'</b><div class="sub">'+cat.desc+'</div><div class="sub" data-doc-count="'+cat.id+'">Loading files…</div></div><div><input id="upload-'+cat.id+'" type="file" multiple '+(cat.accept?'accept="'+cat.accept+'"':'')+' hidden><button class="btn ghost" type="button" data-category-upload="'+cat.id+'">+ Upload documents</button></div></div><div id="docs-'+cat.id+'" class="company-empty">No files loaded yet.</div></section>'}).join('')+'</div>';
  }
@@ -1553,8 +1553,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    review.hidden=true;latestExtraction=null;latestFile=null;
    if(!file){status.textContent='Choose a document first.';return}
    if(file.size>maxBytes){status.textContent='This file is larger than 15 MB. Nothing was uploaded.';return}
-   const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[(file.name.split('.').pop()||'').toLowerCase()]);
-   if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG or WEBP.';return}
+   const extension=(file.name.split('.').pop()||'').toLowerCase(),extensionMime={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[extension];const mime=file.type&&file.type!=='application/octet-stream'?file.type:extensionMime||file.type;
+   if(!['application/pdf','image/jpeg','image/png','image/webp','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV.';return}
    readButton.disabled=true;status.textContent='BUSINEST is reading the document. This may take a little while…';
    try{
      const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(file)});
