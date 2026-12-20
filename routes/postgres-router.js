@@ -1763,6 +1763,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   };
   const resourceSelect=async(department,resource,req,res)=>{
     const config=resourceConfigs[department]?.[resource];if(!config)return null;
+    if(department==='workforce'&&resource==='leaveBalances'){
+      const rows=await db.query("SELECT b.*,e.full_name,COALESCE((SELECT SUM(LEAST(l.end_date,make_date(b.leave_year,12,31))-GREATEST(l.start_date,make_date(b.leave_year,1,1))+1) FROM hr_leave_requests l WHERE l.company_id=b.company_id AND l.employee_id=b.employee_id AND l.leave_type=b.leave_type AND l.status='approved' AND l.start_date<=make_date(b.leave_year,12,31) AND l.end_date>=make_date(b.leave_year,1,1)),0) AS used_days,GREATEST(0,b.entitled_days+b.carried_days+b.adjustment_days-COALESCE((SELECT SUM(LEAST(l.end_date,make_date(b.leave_year,12,31))-GREATEST(l.start_date,make_date(b.leave_year,1,1))+1) FROM hr_leave_requests l WHERE l.company_id=b.company_id AND l.employee_id=b.employee_id AND l.leave_type=b.leave_type AND l.status='approved' AND l.start_date<=make_date(b.leave_year,12,31) AND l.end_date>=make_date(b.leave_year,1,1)),0)) AS available_days FROM hr_leave_balances b JOIN hr_employees e ON e.id=b.employee_id AND e.company_id=b.company_id WHERE b.company_id=$1 ORDER BY b.leave_year DESC,e.full_name LIMIT 1000",[req.user.company_id]);
+      return rows.rows;
+    }
     const rows=await db.query('SELECT * FROM '+config.table+' WHERE company_id=$1 ORDER BY '+(config.orderBy||'created_at')+' DESC LIMIT 1000',[req.user.company_id]);
     return rows.rows;
   };
