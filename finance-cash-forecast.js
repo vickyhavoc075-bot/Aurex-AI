@@ -13,6 +13,12 @@ function shiftDate(value,days){
 function intervalDays(value){
   const n=Number(value);return [7,14,30,90,365].includes(n)?n:30;
 }
+export function calculateOpenItemBalanceMinor({grossMinor=0,settledMinor=0,advanceMinor=0}={}){
+  const gross=Math.max(0,Math.trunc(Number(grossMinor)||0));
+  const settled=Math.max(0,Math.trunc(Number(settledMinor)||0));
+  const advance=Math.max(0,Math.trunc(Number(advanceMinor)||0));
+  return Math.max(0,gross-settled-advance);
+}
 export function calculateLedgerCashForecast({asOf,days=60,openingCashMinor=0,cashBufferMinor=0,collectionSpeedDays=0,receivables=[],payables=[],taxes=[],payrollDues=[],recurringFlows=[],hasCashLedgerActivity=true}){
   const start=validDate(asOf,'Forecast date'),horizon=Math.max(7,Math.min(180,Math.trunc(Number(days)||60)));
   const end=shiftDate(start,horizon),events=new Map(),eventRows=[];
@@ -91,11 +97,6 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
         COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a JOIN journal_entries ae ON ae.id=a.application_journal_entry_id AND ae.company_id=a.company_id
           WHERE a.company_id=r.company_id AND a.bill_journal_entry_id=e.id AND ae.entry_date<=$2),0)
       ELSE 0 END AS advance_minor,
-      CASE WHEN r.source_type IN ('customer_invoice','supplier_bill') THEN
-        COALESCE((SELECT SUM(m.amount_minor) FROM ledger_movements m JOIN journal_entries me ON me.id=m.journal_entry_id AND me.company_id=m.company_id
-          WHERE m.company_id=r.company_id AND m.external_reference=r.external_reference AND m.party_key=r.party_key
-            AND m.source_type=CASE WHEN r.source_type='customer_invoice' THEN 'customer_refund' ELSE 'supplier_refund' END AND me.entry_date<=$2),0)
-      ELSE 0 END AS refunded_minor
       FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
       JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
         AND ((r.source_type='customer_invoice' AND l.account_code='1100')
@@ -118,8 +119,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
   const preferencesRow=preferences.rows[0]||{},flows=Array.isArray(preferencesRow.recurring_flows_json)?preferencesRow.recurring_flows_json:[];
   const receivables=[],payables=[],taxes=[],payrollDues=[];
   for(const row of items.rows){
-    const gross=Number(row.gross_minor||0),paid=Number(row.settled_minor||0)+Number(row.advance_minor||0)+Number(row.refunded_minor||0);
-    const balance=Math.max(0,gross-paid);if(balance<=0)continue;
+    const balance=calculateOpenItemBalanceMinor({grossMinor:row.gross_minor,settledMinor:row.settled_minor,advanceMinor:row.advance_minor});if(balance<=0)continue;
     const expectedDate=row.expected_date?String(row.expected_date).slice(0,10):row.due_date?String(row.due_date).slice(0,10):String(row.entry_date).slice(0,10);
     const item={party:row.party_key,reference:row.external_reference,balanceMinor:balance,expectedDate,dueDate:row.due_date?String(row.due_date).slice(0,10):null};
     if(row.source_type==='customer_invoice')receivables.push(item);
