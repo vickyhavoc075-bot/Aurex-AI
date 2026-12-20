@@ -1,80 +1,73 @@
-import 'dotenv/config';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import crypto from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPostgresDatabase } from '../db/postgres.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationsDirectory = path.join(here, '..', 'db', 'migrations');
-const LOCK_KEY = '724190338'; // Stable AUREX migration advisory-lock key.
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const MIGRATIONS_DIR = resolve(ROOT, 'db/migrations');
+// Use a new key so deployments are not blocked by any legacy session-level lock
+// left on a pooled Neon connection by older migration runners.
+const LOCK_KEY = '724190339';
 
-function sha256(value) {
-  return crypto.createHash('sha256').update(value).digest('hex');
-}
+const databaseUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_URL is required to run PostgreSQL migrations.');
 
-async function main() {
-  const database = createPostgresDatabase({connectionString:process.env.DATABASE_URL_UNPOOLED||process.env.DATABASE_URL,applicationName:'businest-migrations'});
-  const client = await database.pool.connect();
-  try {
-    await client.query('SELECT pg_advisory_lock($1::bigint)', [LOCK_KEY]);
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS public.aurex_schema_migrations (
-        version text PRIMARY KEY,
-        checksum text NOT NULL,
-        applied_at timestamptz NOT NULL DEFAULT now()
-      )
-    `);
+const db = createPostgresDatabase({ connectionString: databaseUrl, applicationName: 'businest-migrations' });
+const client = await db.pool.connect();
 
-    const files = (await fs.readdir(migrationsDirectory))
-      .filter(name => /^\d{4}_[a-z0-9_-]+\.sql$/.test(name))
-      .sort();
+try {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS aurex_schema_migrations (
+      version TEXT PRIMARY KEY,
+      checksum TEXT NOT NULL,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
 
-    if (files.length === 0) {
-      throw new Error('No versioned PostgreSQL migrations found. Refusing to report a successful migration.');
+  const applied = await client.query('SELECT version, checksum FROM aurex_schema_migrations');
+  const known = new Map(applied.rows.map(row => [row.version, row.checksum]));
+  const files = (await readdir(MIGRATIONS_DIR)).filter(name => /^\\d+_[a-z0-9_-]+\\.sql$/i.test(name)).sort();
+
+  for (const file of files) {
+    const sql = await readFile(resolve(MIGRATIONS_DIR, file), 'utf8');
+    const checksum = createHash('sha256').update(sql).digest('hex');
+    if (known.has(file)) {
+      if (known.get(file) !== checksum) throw new Error(`Applied migration checksum changed: ${file}`);
+      continue;
     }
 
-    const applied = await client.query(
-      'SELECT version, checksum FROM public.aurex_schema_migrations ORDER BY version'
-    );
-    const known = new Map(applied.rows.map(row => [row.version, row.checksum]));
+    await client.query('BEGIN');
+    try {
+      // A transaction-scoped lock is automatically released on COMMIT/ROLLBACK,
+      // even when DATABASE_URL points at a transaction-pooled Neon endpoint.
+      await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [LOCK_KEY]);
 
-    for (const file of files) {
-      const sql = await fs.readFile(path.join(migrationsDirectory, file), 'utf8');
-      const checksum = sha256(sql);
-      if (known.has(file)) {
-        if (known.get(file) !== checksum) {
-          throw new Error(`Applied migration ${file} has changed. Create a new migration instead of editing history.`);
-        }
+      // Another deploy may have applied this migration while this process waited.
+      const current = await client.query('SELECT checksum FROM aurex_schema_migrations WHERE version = $1', [file]);
+      if (current.rows.length) {
+        if (current.rows[0].checksum !== checksum) throw new Error(`Applied migration checksum changed: ${file}`);
+        await client.query('COMMIT');
+        known.set(file, checksum);
         continue;
       }
 
-      await client.query('BEGIN');
-      try {
-        await client.query(sql);
-        await client.query(
-          'INSERT INTO public.aurex_schema_migrations(version, checksum) VALUES($1, $2)',
-          [file, checksum]
-        );
-        await client.query('COMMIT');
-        console.log('Applied PostgreSQL migration:', file);
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw new Error(`Migration ${file} failed: ${error.message}`, { cause: error });
-      }
-    }
-
-    console.log(`PostgreSQL migrations complete. Checked ${files.length} migration(s).`);
-  } finally {
-    try { await client.query('SELECT pg_advisory_unlock($1::bigint)', [LOCK_KEY]); }
-    finally {
-      client.release();
-      await database.close();
+      await client.query(sql);
+      await client.query(
+        'INSERT INTO aurex_schema_migrations (version, checksum) VALUES ($1, $2)',
+        [file, checksum]
+      );
+      await client.query('COMMIT');
+      known.set(file, checksum);
+      console.log(`Applied PostgreSQL migration: ${file}`);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw new Error(`Migration ${file} failed: ${error.message}`);
     }
   }
-}
 
-main().catch(error => {
-  console.error('AUREX PostgreSQL migration failed:', error.message);
-  process.exitCode = 1;
-});
+  console.log(`PostgreSQL migrations complete. Checked ${files.length} migrations.`);
+} finally {
+  client.release();
+  await db.close();
+}
