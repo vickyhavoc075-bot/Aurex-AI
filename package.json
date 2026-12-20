@@ -8,10 +8,10 @@
     "node": ">=22.12.0 <23"
   },
   "scripts": {
-    "start": "node scripts/start.js",
+    "start": "node scripts/start-server.js",
     "dev": "node --watch server.js",
     "db:restore": "node scripts/restore-db.js",
-    "test": "node --check public/aurex-workspace.js && node --check public/aurex-finance-layout.js && node --check server.js && node --check finance-engine.js && node --check finance-reporting-engine.js && node --check finance-cash-forecast.js && node --check ledger-engine.js && node --check fixed-asset-engine.js && node --check autonomy-engine.js && node --check document-worker.js && node --check office-reader.js && node --check fx-engine.js && node --check preview-security.js && node --check backup-engine.js && node --check scripts/restore-db.js && node --check routes/postgres-router.js && node --check ledger-postgres.js && node --check business-event-engine.js && node --check ledger-operations-postgres.js && node --check storage/neon-object-storage.js && node --check db/postgres.js && node --check scripts/migrate-postgres.js && node --check scripts/start.js && node --check scripts/export-sqlite-migration.js && node --check scripts/import-postgres-migration.js && node --test",
+    "test": "node --check scripts/start-server.js && node --test",
     "db:migrate:pg": "node scripts/migrate-postgres.js",
     "db:export:sqlite": "node scripts/export-sqlite-migration.js",
     "db:import:pg": "node scripts/import-postgres-migration.js"

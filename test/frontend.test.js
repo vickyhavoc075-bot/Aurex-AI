@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
 
 test('all inline browser scripts parse before deployment', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -11,6 +12,7 @@ test('all inline browser scripts parse before deployment', () => {
   scripts.forEach((match, index) => {
     assert.doesNotThrow(() => new Function(match[1]), 'inline script ' + (index + 1) + ' must parse');
   });
+  assert.doesNotThrow(() => new Function(workspace), 'workspace script must parse');
 });
 
 test('employee login and first-company workspace setup are available', () => {
@@ -52,6 +54,21 @@ test('company document categories expose only supported modern Office formats', 
   assert.ok(html.includes("accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'"));
   assert.ok(!html.includes("accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'"));
   assert.ok(!html.includes("accept:'.pdf,.doc,.docx,.jpg,.png'"));
+});
+
+test('Sales opportunities support full editing and cancellation', () => {
+  assert.ok(workspace.includes("edit.textContent='Edit opportunity'"));
+  assert.ok(workspace.includes("method:updating?'PUT':'POST'"));
+  assert.ok(workspace.includes('sales-opportunity-cancel'));
+  assert.ok(workspace.includes('Opportunity updated.'));
+});
+
+test('Workforce employee records support editing and lifecycle status updates', () => {
+  assert.ok(workspace.includes('name="status"'));
+  assert.ok(workspace.includes("edit.textContent='Edit employee'"));
+  assert.ok(workspace.includes('Cancel edit'));
+  assert.ok(workspace.includes("method:updating?'PUT':'POST'"));
+  assert.ok(workspace.includes('encodeURIComponent(editingEmployeeId)'));
 });
 
 test('static dashboard element references resolve and IDs are unique', () => {
