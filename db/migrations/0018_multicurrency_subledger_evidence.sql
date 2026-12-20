@@ -3,12 +3,15 @@
 -- Foreign amounts and rates are stored separately so reporting never mixes units.
 
 ALTER TABLE journal_entries
-  ADD COLUMN IF NOT EXISTS transaction_currency char(3) NOT NULL DEFAULT 'INR',
+  ADD COLUMN IF NOT EXISTS transaction_currency char(3);
   ADD COLUMN IF NOT EXISTS foreign_total_minor bigint,
   ADD COLUMN IF NOT EXISTS exchange_rate numeric(24,12),
   ADD COLUMN IF NOT EXISTS fx_rate_source text,
   ADD COLUMN IF NOT EXISTS fx_rate_date date,
   ADD COLUMN IF NOT EXISTS fx_rate_fetched_at timestamptz;
+
+UPDATE journal_entries SET transaction_currency=currency WHERE transaction_currency IS NULL;
+ALTER TABLE journal_entries ALTER COLUMN transaction_currency SET NOT NULL;
 
 ALTER TABLE journal_entries
   ADD CONSTRAINT journal_entries_foreign_amount_positive
