@@ -1,24 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeActionPayload, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { normalizeActionPayload, actionDepartment, detectRobustSeasonalAnomaly, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
-test('AI action payload accepts only bounded sales follow-up actions',()=>{
-  assert.deepEqual(normalizeActionPayload('sales.set_next_action',{opportunityId:'opp-1',nextAction:'Call customer'}),{
-    opportunityId:'opp-1',nextAction:'Call customer'
-  });
+test('AI actions validate Sales Finance HR and all nine department work-item actions',()=>{
+  assert.deepEqual(normalizeActionPayload('sales.set_next_action',{opportunityId:'opp-1',nextAction:'Call customer'}),{opportunityId:'opp-1',nextAction:'Call customer'});
+  assert.equal(actionDepartment('finance.set_budget_target',{}),'finance');
+  assert.equal(actionDepartment('workforce.review_leave_request',{}),'workforce');
+  assert.deepEqual(normalizeActionPayload('finance.set_budget_target',{metric:'expense_limit',label:'Operating costs',targetAmount:50000,periodStart:'2026-12-01',periodEnd:'2026-12-31'}),{metric:'expense_limit',label:'Operating costs',targetAmount:50000,periodStart:'2026-12-01',periodEnd:'2026-12-31'});
+  assert.deepEqual(normalizeActionPayload('workforce.review_leave_request',{leaveRequestId:'leave-1',decision:'approved'}),{leaveRequestId:'leave-1',decision:'approved'});
+  for(const department of ['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']){
+    const payload=normalizeActionPayload('department.create_work_item',{department,title:'Review exception',priority:'high'});
+    assert.equal(payload.department,department);
+    assert.equal(actionDepartment('department.create_work_item',payload),department);
+  }
   assert.throws(()=>normalizeActionPayload('finance.make_payment',{amount:500}),/not supported/);
   assert.throws(()=>normalizeActionPayload('sales.set_next_action',{opportunityId:'',nextAction:'Call'}),/required/);
+  assert.throws(()=>normalizeActionPayload('department.create_work_item',{department:'unknown',title:'Bad'}),/supported department/);
+});
+test('seasonal anomaly detector uses seasonal median and robust MAD baseline',()=>{
+  const history=[{period:'2024-12-01',value:100000},{period:'2025-12-01',value:105000},{period:'2026-10-01',value:99000},{period:'2026-11-01',value:101000}];
+  const result=detectRobustSeasonalAnomaly({currentValue:220000,elapsedDays:20,month:12,history,direction:'increase'});
+  assert.equal(result.detected,true);assert.equal(result.seasonal,true);assert.equal(result.sampleSize,2);
 });
 
-test('predictive scan creates a tenant-scoped expense anomaly with period evidence',async()=>{
+test('predictive scan creates tenant-scoped robust seasonal expense anomaly',async()=>{
   const calls=[];
+  const history=['2026-06-01','2026-07-01','2026-08-01','2026-09-01','2026-10-01','2026-11-01'].map(period=>({period,expenses:'100000',revenue:'120000'}));
   const db={async query(sql,values=[]){
     calls.push({sql,values});
     if(sql==='SELECT id,base_currency FROM companies')return {rows:[{id:'tenant-a',base_currency:'INR'}]};
-    if(sql.includes('FROM journal_entries')){
-      const isCurrent=values[2]==='2026-12-20';
-      return {rows:[isCurrent?{expenses:'180000',revenue:'70000'}:{expenses:'100000',revenue:'120000'}]};
-    }
+    if(sql.includes('GROUP BY date_trunc'))return {rows:history};
+    if(sql.includes('FROM journal_entries')&&sql.includes('BETWEEN'))return {rows:[{expenses:'180000',revenue:'120000'}]};
     if(sql.includes('INSERT INTO autonomy_insights'))return {rowCount:1,rows:[]};
     if(sql.includes('SELECT dedupe_key FROM autonomy_insights'))return {rows:[]};
     if(sql.includes('UPDATE autonomy_insights SET status'))return {rowCount:1,rows:[]};
@@ -27,9 +39,7 @@ test('predictive scan creates a tenant-scoped expense anomaly with period eviden
   const findings=await runPredictiveAnomalyScan(db,{asOf:new Date('2026-12-20T12:00:00.000Z')});
   assert.ok(findings.some(item=>item.key==='tenant-a:predictive:expense-spike:2026-12-01'));
   const insert=calls.find(item=>item.sql.includes('INSERT INTO autonomy_insights'));
-  assert.ok(insert);
-  assert.equal(insert.values[1],'tenant-a');
-  assert.match(insert.values[4],/80% higher/);
+  assert.ok(insert);assert.equal(insert.values[1],'tenant-a');assert.match(insert.values[4],/robust 12-month/);
 });
 
 test('AI provider failure returns an explicit deterministic fallback',async()=>{
