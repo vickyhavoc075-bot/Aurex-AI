@@ -720,6 +720,42 @@ html,body{overflow-x:auto}
           <button type="button" class="btn" id="ai-delivery-check">Check and record capacity before promising</button>
           <p class="sub" id="ai-delivery-status" aria-live="polite"></p>
         </div>
+        <div id="ai-workforce-operations-panel" hidden style="display:grid;gap:8px;margin-top:18px">
+          <h4>HR / Workforce operations</h4>
+          <select id="ai-workforce-employee"><option value="">Choose employee</option></select>
+          <div class="ins">
+            <b>Shift scheduling</b>
+            <input id="ai-shift-start" type="datetime-local"><input id="ai-shift-end" type="datetime-local">
+            <input id="ai-shift-role" maxlength="120" placeholder="Shift role / assignment">
+            <button type="button" class="btn" id="ai-shift-save">Schedule shift (checks overlaps and leave)</button>
+            <p class="sub" id="ai-shift-status" aria-live="polite"></p>
+          </div>
+          <div class="ins">
+            <b>Leave requests</b>
+            <select id="ai-leave-type"><option value="annual">Annual</option><option value="sick">Sick</option><option value="personal">Personal</option><option value="unpaid">Unpaid</option><option value="other">Other</option></select>
+            <input id="ai-leave-start" type="date"><input id="ai-leave-end" type="date">
+            <textarea id="ai-leave-reason" maxlength="1200" placeholder="Reason (optional)"></textarea>
+            <button type="button" class="btn" id="ai-leave-submit">Submit leave request</button>
+            <p class="sub" id="ai-leave-status" aria-live="polite"></p>
+            <div id="ai-leave-list"></div>
+          </div>
+          <div class="ins" id="ai-payroll-panel" hidden>
+            <b>Payroll preparation → Finance reconciliation</b>
+            <input id="ai-payroll-start" type="date"><input id="ai-payroll-end" type="date">
+            <input id="ai-payroll-currency" maxlength="3" value="INR" placeholder="Currency">
+            <textarea id="ai-payroll-items" rows="4" placeholder='Payroll items JSON: [{"employeeId":"...","grossMinor":100000,"employeeDeductionsMinor":5000,"employerContributionsMinor":8000}]'></textarea>
+            <button type="button" class="btn" id="ai-payroll-prepare">Prepare payroll run</button>
+            <div id="ai-payroll-list"></div>
+            <p class="sub" id="ai-payroll-status" aria-live="polite"></p>
+          </div>
+          <div class="ins" id="ai-hr-documents-panel" hidden>
+            <b>Restricted personnel documents</b>
+            <select id="ai-hr-document-type"><option value="identity">Identity</option><option value="address">Address</option><option value="contract">Contract</option><option value="offer">Offer</option><option value="qualification">Qualification</option><option value="policy_acknowledgement">Policy acknowledgement</option><option value="performance">Performance</option><option value="other">Other</option></select>
+            <input id="ai-hr-document-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
+            <button type="button" class="btn" id="ai-hr-document-upload">Upload restricted employee document</button>
+            <p class="sub" id="ai-hr-document-status" aria-live="polite"></p>
+          </div>
+        </div>
       </section>
     </div>
     <div id="ai-action-list" style="display:grid;gap:8px"></div>
@@ -1926,6 +1962,43 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   if((admin||departments.includes('sales'))){
     try{const data=await intelligenceRequest('/api/departments/sales/opportunities');const select=document.getElementById('ai-delivery-opportunity');(data.opportunities||[]).forEach(o=>select.add(new Option(o.name+' · '+o.customer_name,o.id)));}
     catch(error){document.getElementById('ai-delivery-status').textContent=error.message;}
+  }
+
+  const workforcePanel=document.getElementById('ai-workforce-operations-panel');
+  if(admin||departments.includes('workforce'))workforcePanel.hidden=false;
+  const payrollPanel=document.getElementById('ai-payroll-panel');if(admin||(departments.includes('workforce')&&departments.includes('finance')))payrollPanel.hidden=false;
+  const documentsPanel=document.getElementById('ai-hr-documents-panel');if(admin)documentsPanel.hidden=false;
+  let workforceEmployees=[];
+  async function loadWorkforceEmployees(){
+    const data=await intelligenceRequest('/api/departments/workforce/employees');
+    workforceEmployees=data.employees||[];
+    const select=document.getElementById('ai-workforce-employee');select.replaceChildren(new Option('Choose employee',''));
+    workforceEmployees.forEach(e=>select.add(new Option(e.full_name+' · '+e.job_title,e.id)));
+  }
+  if(!workforcePanel.hidden){loadWorkforceEmployees().catch(error=>{document.getElementById('ai-shift-status').textContent=error.message;});}
+  document.getElementById('ai-shift-save').addEventListener('click',async()=>{
+    const status=document.getElementById('ai-shift-status');
+    try{const employeeId=document.getElementById('ai-workforce-employee').value,start=document.getElementById('ai-shift-start').value,end=document.getElementById('ai-shift-end').value,roleLabel=document.getElementById('ai-shift-role').value.trim();
+      const result=await intelligenceRequest('/api/departments/workforce/shifts',{employeeId,shiftStart:new Date(start).toISOString(),shiftEnd:new Date(end).toISOString(),roleLabel,status:'scheduled'});
+      status.textContent='Shift scheduled: '+result.id+'. Existing shift and approved-leave conflicts were checked.';
+    }catch(error){status.textContent=error.message;}
+  });
+  document.getElementById('ai-leave-submit').addEventListener('click',async()=>{
+    const status=document.getElementById('ai-leave-status');
+    try{const result=await intelligenceRequest('/api/departments/workforce/leave-requests',{employeeId:document.getElementById('ai-workforce-employee').value,leaveType:document.getElementById('ai-leave-type').value,startDate:document.getElementById('ai-leave-start').value,endDate:document.getElementById('ai-leave-end').value,reason:document.getElementById('ai-leave-reason').value.trim()});status.textContent='Leave request submitted for review: '+result.id;}
+    catch(error){status.textContent=error.message;}
+  });
+  async function loadLeaveRequests(){
+    try{const data=await intelligenceRequest('/api/departments/workforce/leave-requests'),host=document.getElementById('ai-leave-list');host.replaceChildren();(data.leaveRequests||[]).filter(x=>x.status==='pending').forEach(row=>{const item=document.createElement('div');item.className='ins';const label=document.createElement('span');label.textContent=row.full_name+' · '+row.leave_type+' · '+row.start_date+' to '+row.end_date;item.append(label);if(admin){['approved','rejected'].forEach(decision=>{const btn=document.createElement('button');btn.type='button';btn.className='btn secondary';btn.textContent=decision;btn.addEventListener('click',async()=>{try{await intelligenceRequest('/api/departments/workforce/leave-requests/'+row.id+'/review',{status:decision,rationale:'Administrator reviewed the leave request and recorded the decision.'});await loadLeaveRequests();}catch(error){document.getElementById('ai-leave-status').textContent=error.message;}});item.append(btn);});}host.append(item);});}
+    catch(error){document.getElementById('ai-leave-status').textContent=error.message;}
+  }
+  if(!workforcePanel.hidden)loadLeaveRequests();
+  if(!payrollPanel.hidden){
+    async function loadPayrollRuns(){const data=await intelligenceRequest('/api/departments/workforce/payroll-runs'),host=document.getElementById('ai-payroll-list');host.replaceChildren();(data.payrollRuns||[]).forEach(run=>{const item=document.createElement('div');item.className='ins';const label=document.createElement('span');label.textContent=run.period_start+' to '+run.period_end+' · '+run.status+' · gross '+run.gross_minor+' '+run.currency;item.append(label);if(admin&&run.status==='prepared'){const approve=document.createElement('button');approve.type='button';approve.className='btn secondary';approve.textContent='Approve';approve.addEventListener('click',async()=>{try{await intelligenceRequest('/api/departments/workforce/payroll-runs/'+run.id+'/approve',{});await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});item.append(approve);}if(admin&&run.status==='approved'){const post=document.createElement('button');post.type='button';post.className='btn';post.textContent='Post to Finance';post.addEventListener('click',async()=>{try{const result=await intelligenceRequest('/api/departments/workforce/payroll-runs/'+run.id+'/post',{cashAccountCode:'1000'});document.getElementById('ai-payroll-status').textContent='Posted to Finance journal '+result.journalId;await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});item.append(post);}if(admin&&run.status==='posted'){const reconcile=document.createElement('button');reconcile.type='button';reconcile.className='btn secondary';reconcile.textContent='Verify reconciliation';reconcile.addEventListener('click',async()=>{try{await intelligenceRequest('/api/departments/workforce/payroll-runs/'+run.id+'/reconcile',{});await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});item.append(reconcile);}host.append(item);});}
+    loadPayrollRuns().catch(error=>{document.getElementById('ai-payroll-status').textContent=error.message;});
+    document.getElementById('ai-payroll-prepare').addEventListener('click',async()=>{try{const items=JSON.parse(document.getElementById('ai-payroll-items').value||'[]');const result=await intelligenceRequest('/api/departments/workforce/payroll-runs',{periodStart:document.getElementById('ai-payroll-start').value,periodEnd:document.getElementById('ai-payroll-end').value,currency:document.getElementById('ai-payroll-currency').value.toUpperCase(),items});document.getElementById('ai-payroll-status').textContent='Payroll run prepared: '+result.id+'. It has not been paid.';await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});}
+  if(admin){
+    document.getElementById('ai-hr-document-upload').addEventListener('click',async()=>{const status=document.getElementById('ai-hr-document-status');try{const employeeId=document.getElementById('ai-workforce-employee').value,file=document.getElementById('ai-hr-document-file').files[0];if(!employeeId||!file)throw new Error('Choose an employee and a document file.');if(file.size>15*1024*1024)throw new Error('Employee document must be 15 MB or smaller.');const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('File could not be read.'));reader.readAsDataURL(file);});const result=await intelligenceRequest('/api/departments/workforce/employees/'+encodeURIComponent(employeeId)+'/documents',{fileName:file.name,mimeType:file.type,documentType:document.getElementById('ai-hr-document-type').value,dataBase64:encoded,accessClass:'restricted'});status.textContent='Restricted personnel document stored: '+result.id;}catch(error){status.textContent=error.message;}});
   }
   async function load(){
     try{
