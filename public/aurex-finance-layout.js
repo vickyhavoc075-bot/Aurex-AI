@@ -549,6 +549,7 @@
       try{
         const [runsData,liabilityData]=await Promise.all([payrollApi('/api/finance/payroll/runs'),payrollApi('/api/finance/payroll/liabilities')]);
         const runs=runsData.runs||[],liabilities=liabilityData.liabilities||[];
+        payrollNetForm.dataset.runs=JSON.stringify(runs);
         payrollRunsHost.replaceChildren();
         if(!runs.length){payrollRunsHost.textContent='No payroll runs recorded yet.';}
         runs.forEach(run=>{
@@ -598,7 +599,7 @@
       try{const data=await payrollApi('/api/finance/payroll/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});payrollCreateStatus.textContent='Draft created · '+data.id+' · Net pay '+payrollMoney(data.netPayMinor/100)+'. Approve and post it below.';await refreshPayrollLifecycle();}
       catch(error){payrollCreateStatus.textContent=error.message}finally{button.disabled=false;}
     });
-    payrollNetForm.elements.runId.addEventListener('change',()=>{const selected=(payrollNetForm.dataset.runs||'');});
+    payrollNetForm.elements.runId.addEventListener('change',()=>{const runs=JSON.parse(payrollNetForm.dataset.runs||'[]'),run=runs.find(item=>item.id===payrollNetForm.elements.runId.value);if(run)payrollNetForm.elements.amountMinor.value=Math.max(0,Number(run.net_pay_minor)-Number(run.net_paid_minor||0));});
     payrollNetForm.addEventListener('submit',async event=>{
       event.preventDefault();const v=payrollNetForm.elements,runId=v.runId.value,amount=Number(v.amountMinor.value);
       if(!runId||!Number.isSafeInteger(amount)||amount<=0||!v.paymentDate.value||!v.paymentReference.value.trim()){payrollNetStatus.textContent='Select a payroll run and enter the payment amount and bank reference.';return;}
@@ -621,6 +622,7 @@
       catch(error){payrollStatutoryStatus.textContent=error.message}finally{button.disabled=false;}
     });
     panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),payrollCard,payrollLifecycleCard,ledger);
+    refreshPayrollLifecycle();
     panelMap.banking.append(historyCard);
 
     const bankAaCard=document.createElement('section');bankAaCard.className='company-stat';bankAaCard.style.padding='14px';
