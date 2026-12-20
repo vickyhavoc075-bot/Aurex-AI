@@ -1,3 +1,4 @@
+import { createHash as nodeCreateHash } from 'node:crypto';
 const integer=(value,label,{min=0,max=Number.MAX_SAFE_INTEGER}={})=>{
   const n=Number(value);
   if(!Number.isSafeInteger(n)||n<min||n>max)throw new Error(label+' must be a safe integer in the permitted range.');
@@ -83,7 +84,7 @@ export function validatePeriodClose({periodStart,periodEnd,unpostedDocuments=0,u
 export function hashIdempotencyPayload(payload){
   // Stable key order prevents semantically identical JSON requests from hashing differently.
   const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.keys(value).sort().reduce((o,k)=>(o[k]=stable(value[k]),o),{}):value;
-  return createHash(JSON.stringify(stable(payload)));
+  return nodeCreateHash(JSON.stringify(stable(payload))).digest('hex');
 }
 function createHash(value){
   // Pure deterministic SHA-256 is provided by the Node runtime at the call site via Web Crypto.
