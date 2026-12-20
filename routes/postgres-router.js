@@ -1173,24 +1173,64 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/finance/notes/:id/refund',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
-      const note=(await db.query('SELECT * FROM finance_credit_debit_notes WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
-      if(!note)return res.status(404).json({error:'Credit/debit note not found.'});
-      const eligible=note.direction==='customer'&&note.note_type==='credit'||note.direction==='supplier'&&note.note_type==='debit';
-      if(!eligible||note.status!=='posted'||note.refund_journal_id)return res.status(409).json({error:'Only an unrefunded customer credit note or supplier debit note can be refunded.'});
-      const original=(await db.query('SELECT external_reference FROM ledger_references WHERE company_id=$1 AND journal_entry_id=$2 AND party_key=$3',[req.user.company_id,note.original_journal_id,note.party_key])).rows[0];
-      if(!original)return res.status(409).json({error:'The original invoice/bill reference could not be verified.'});
-      const originalLines=(await db.query('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,note.original_journal_id])).rows;
-      const purchaseAccount=originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&Number(line.debit_minor)>0)?.account_code;
-      if(note.direction==='supplier'&&!purchaseAccount)return res.status(409).json({error:'The original supplier bill purchase account could not be verified.'});
-      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
-      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
       const paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
-      if(!validFinanceDate(paymentDate))return res.status(400).json({error:'Enter a valid refund date.'});
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,idempotencyKey:req.get('Idempotency-Key')||null,
-        transaction:{id:'note-refund-'+note.id,type:note.direction==='customer'?'refund-out':'refund-in',status:'completed',date:paymentDate,
-          party:note.party_key,reference:original.external_reference,amount:Number(note.amount_minor)/scale,taxAmount:Number(note.tax_minor)/scale,
-          currency:company.base_currency,cashAccountCode:req.body?.cashAccountCode||'1000',refundAccountCode:purchaseAccount,creditDebitNoteId:note.id}});
-      res.status(201).json({...result,noteId:note.id});
+      const cashCode=String(req.body?.cashAccountCode||'1010');
+      if(!validFinanceDate(paymentDate)||!['1000','1010','1020'].includes(cashCode))return res.status(400).json({error:'Provide a valid refund date and cash/bank account.'});
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const note=(await client.query('SELECT * FROM finance_credit_debit_notes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!note)return {status:404,error:'Credit/debit note not found.'};
+        const eligible=(note.direction==='customer'&&note.note_type==='credit')||(note.direction==='supplier'&&note.note_type==='debit');
+        if(!eligible||note.status!=='posted'||note.refund_journal_id)return {status:409,error:'Only an unrefunded customer credit note or supplier debit note can be refunded.'};
+        const original=(await client.query('SELECT id,source_type,currency FROM journal_entries WHERE id=$1 AND company_id=$2 FOR UPDATE',[note.original_journal_id,req.user.company_id])).rows[0];
+        const expectedSource=note.direction==='customer'?'customer_invoice':'supplier_bill';
+        if(!original||original.source_type!==expectedSource)return {status:409,error:'The original invoice or bill could not be verified.'};
+        const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+        if(!company||original.currency!==company.base_currency||note.currency!==company.base_currency)return {status:409,error:'Note refund currency does not match the company accounting currency.'};
+        const reference=(await client.query('SELECT external_reference FROM ledger_references WHERE company_id=$1 AND journal_entry_id=$2 AND party_key=$3',[req.user.company_id,original.id,note.party_key])).rows[0];
+        if(!reference)return {status:409,error:'The original invoice/bill counterparty reference could not be verified.'};
+        const originalLines=(await client.query('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,original.id])).rows;
+        const grossMinor=originalLines.filter(line=>line.account_code===(note.direction==='customer'?'1100':'2000')).reduce((n,line)=>n+Number(note.direction==='customer'?line.debit_minor:line.credit_minor),0);
+        const cashSql=note.direction==='customer'
+          ?`SELECT COALESCE(SUM(l.debit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.company_id=s.company_id AND l.journal_entry_id=s.settlement_journal_entry_id
+             WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='customer_receipt' AND l.account_code=ANY($3::text[])`
+          :`SELECT COALESCE(SUM(l.credit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.company_id=s.company_id AND l.journal_entry_id=s.settlement_journal_entry_id
+             WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='supplier_payment' AND l.account_code=ANY($3::text[])`;
+        const cash=(await client.query(cashSql,[req.user.company_id,original.id,['1000','1010','1020']])).rows[0];
+        const adjustments=(await client.query(`SELECT COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN amount_minor ELSE -amount_minor END),0) AS amount_minor
+          FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')`,[req.user.company_id,original.id])).rows[0];
+        const priorRefunds=(await client.query(`SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM finance_credit_debit_notes
+          WHERE company_id=$1 AND original_journal_id=$2 AND status='refunded' AND id<>$3`,[req.user.company_id,original.id,note.id])).rows[0];
+        const adjustedGross=Math.max(0,grossMinor-Number(adjustments?.amount_minor||0));
+        const availableRefund=Math.max(0,Number(cash?.amount_minor||0)-adjustedGross-Number(priorRefunds?.amount_minor||0));
+        if(Number(note.amount_minor)>availableRefund)return {status:409,error:'The original invoice/bill does not have enough confirmed overpayment to refund this full note. Outstanding customer/supplier balances cannot be paid back as refunds.'};
+        if(note.direction==='customer'){
+          const cashBalance=(await client.query('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[req.user.company_id,cashCode])).rows[0];
+          if(Number(cashBalance?.balance_minor||0)<Number(note.amount_minor))return {status:409,error:'The selected cash/bank ledger balance is insufficient for this customer refund.'};
+        }
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,paymentDate]);
+        if(blocked.rowCount)return {status:409,error:'Note refund is blocked because its accounting period is closing or closed.'};
+        const accountCodes=[note.direction==='customer'?'1100':'2000',cashCode];
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,accountCodes]);
+        if(accounts.rowCount!==new Set(accountCodes).size)return {status:409,error:'The required receivable/payable or cash ledger account is missing.'};
+        const existing=(await client.query('SELECT id FROM journal_entries WHERE company_id=$1 AND source_type=$2 AND source_id=$3',[req.user.company_id,note.direction==='customer'?'customer_refund':'supplier_refund','note-refund-'+note.id])).rows[0];
+        if(existing)return {status:409,error:'A refund journal already exists for this note.'};
+        const journalId=crypto.randomUUID(),sourceType=note.direction==='customer'?'customer_refund':'supplier_refund',amount=Number(note.amount_minor);
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+          [journalId,req.user.company_id,paymentDate,company.base_currency,sourceType,'note-refund-'+note.id,(note.direction==='customer'?'Customer credit note refund · ':'Supplier debit note refund · ')+note.note_number,amount]);
+        const lines=note.direction==='customer'
+          ?[{code:'1100',debit:amount,credit:0,memo:'Settle customer credit note balance'},{code:cashCode,debit:0,credit:amount,memo:'Confirmed customer refund'}]
+          :[{code:cashCode,debit:amount,credit:0,memo:'Confirmed supplier refund received'},{code:'2000',debit:0,credit:amount,memo:'Settle supplier debit note balance'}];
+        for(const [index,line] of lines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,line.memo]);
+        await client.query("UPDATE finance_credit_debit_notes SET refund_journal_id=$1,status='refunded' WHERE id=$2 AND company_id=$3 AND status='posted' AND refund_journal_id IS NULL",[journalId,note.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'credit_debit_note_refunded',note.id,JSON.stringify({refundJournalId:journalId,originalJournalId:original.id,amountMinor:amount,paymentDate,sourceType})]);
+        return {status:201,posted:true,noteId:note.id,journalId,originalJournalId:original.id,amountMinor:amount,currency:company.base_currency,sourceType};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.status(result.status).json(result);
     }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note refund could not be posted.'});}
   });
   router.get('/finance/notes',requireDepartment('finance'),userLimiter,async(req,res)=>{
