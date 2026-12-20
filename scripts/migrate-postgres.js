@@ -27,7 +27,7 @@ try {
 
   const applied = await client.query('SELECT version, checksum FROM aurex_schema_migrations');
   const known = new Map(applied.rows.map(row => [row.version, row.checksum]));
-  const files = (await readdir(MIGRATIONS_DIR)).filter(name => /^\\d+_[a-z0-9_-]+\\.sql$/i.test(name)).sort();
+  const files = (await readdir(MIGRATIONS_DIR)).filter(name => /^\d+_[a-z0-9_-]+\.sql$/i.test(name)).sort();
 
   for (const file of files) {
     const sql = await readFile(resolve(MIGRATIONS_DIR, file), 'utf8');
