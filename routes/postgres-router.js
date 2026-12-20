@@ -1765,6 +1765,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   };
   const resourceSelect=async(department,resource,req,res)=>{
     const config=resourceConfigs[department]?.[resource];if(!config)return null;
+    if(department==='sales'&&resource==='targets'){
+      const rows=await db.query("SELECT t.*,COALESCE(SUM(o.amount_minor),0)::bigint AS actual_minor,CASE WHEN t.target_minor=0 THEN 0 ELSE ROUND(COALESCE(SUM(o.amount_minor),0)*100.0/t.target_minor,2) END AS attainment_percent FROM sales_targets t LEFT JOIN sales_opportunities o ON o.company_id=t.company_id AND o.stage='won' AND o.currency=t.currency AND o.expected_close_date BETWEEN t.period_start AND t.period_end AND (t.owner_email IS NULL OR lower(o.owner_email)=lower(t.owner_email)) WHERE t.company_id=$1 GROUP BY t.id ORDER BY t.period_start DESC LIMIT 500",[req.user.company_id]);
+      return rows.rows;
+    }
     if(department==='workforce'&&resource==='leaveBalances'){
       const rows=await db.query("SELECT b.*,e.full_name,COALESCE((SELECT SUM(LEAST(l.end_date,make_date(b.leave_year,12,31))-GREATEST(l.start_date,make_date(b.leave_year,1,1))+1) FROM hr_leave_requests l WHERE l.company_id=b.company_id AND l.employee_id=b.employee_id AND l.leave_type=b.leave_type AND l.status='approved' AND l.start_date<=make_date(b.leave_year,12,31) AND l.end_date>=make_date(b.leave_year,1,1)),0) AS used_days,GREATEST(0,b.entitled_days+b.carried_days+b.adjustment_days-COALESCE((SELECT SUM(LEAST(l.end_date,make_date(b.leave_year,12,31))-GREATEST(l.start_date,make_date(b.leave_year,1,1))+1) FROM hr_leave_requests l WHERE l.company_id=b.company_id AND l.employee_id=b.employee_id AND l.leave_type=b.leave_type AND l.status='approved' AND l.start_date<=make_date(b.leave_year,12,31) AND l.end_date>=make_date(b.leave_year,1,1)),0)) AS available_days FROM hr_leave_balances b JOIN hr_employees e ON e.id=b.employee_id AND e.company_id=b.company_id WHERE b.company_id=$1 ORDER BY b.leave_year DESC,e.full_name LIMIT 1000",[req.user.company_id]);
       return rows.rows;
