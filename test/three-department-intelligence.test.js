@@ -7,7 +7,7 @@ const facts={
   finance:{cashForecast:{available:true}},
   sales:{operations:{qualifiedUnconvertedLeads:4,quotesPendingApproval:2,overdueActivities:3}},
   workforce:{activeEmployees:12,operations:{openRequisitionHeadcount:3,activeCandidates:5,overdueOnboardingTasks:2,blockedOnboardingTasks:1}},
-  eventDeliveries:[{target_department:'sales',status:'pending',count:2},{target_department:'workforce',status:'acknowledged',count:1}],
+  eventDeliveries:[{target_department:'sales',status:'pending',count:2,oldest_created_at:'2026-12-19T00:00:00.000Z'},{target_department:'workforce',status:'acknowledged',count:1}],
   evidence:[{id:'ledger'},{id:'cash_forecast'},{id:'sales'},{id:'sales_operations'},{id:'workforce'},{id:'workforce_operations'},{id:'events'},{id:'department_records'}],
   asOf:'2026-12-21'
 };
@@ -21,6 +21,8 @@ test('the nine integration layers are present for Finance Sales and HR',()=>{
   assert.equal(result.layers.coordinatedWorkflowProposals.items.length,5);
   assert.equal(result.layers.impactSimulation.status,'qualitative_only');
   assert.equal(result.layers.eventMonitoring.health.pendingDeliveries,2);
+  assert.equal(result.layers.eventMonitoring.health.oldestPendingAgeHours,48);
+  assert.equal(result.layers.eventMonitoring.health.stalePendingDeliveries,true);
   assert.equal(result.layers.closedLoopVerification.status,'acknowledgement_only');
   assert.ok(result.layers.crossDepartmentAnomalyDetection.findings.length>=3);
   assert.ok(result.layers.permissionControlledBusinessMemory.evidence.every(item=>item.id!=='department_records'));
