@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
 import { buildLedgerCashForecast } from './finance-cash-forecast.js';
+import { buildThreeDepartmentIntegration } from './three-department-intelligence.js';
 
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
@@ -64,6 +65,13 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
     ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
   ];
+  const threeDepartmentIntegration=buildThreeDepartmentIntegration({
+    access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
+    finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,cashPosition:finance.cashPosition,cashForecast}:null,
+    sales:canSeeSales?{...s,operations:salesOperations.rows[0]||{}}:null,
+    workforce:canSeeWorkforce?{...h,operations:workforceOperations.rows[0]||{}}:null,
+    eventDeliveries:events.rows,evidence,asOf:end
+  });
   return {
     company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
     finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
@@ -154,7 +162,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
-    evidence
+    evidence,
+    threeDepartmentIntegration
   };
 }
 
