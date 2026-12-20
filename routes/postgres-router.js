@@ -1971,6 +1971,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const normalized=items.map(item=>({employeeId:String(item.employeeId||''),gross:Number(item.grossMinor),deductions:Number(item.employeeDeductionsMinor||0),employer:Number(item.employerContributionsMinor||0)}));
       if(normalized.some(x=>!x.employeeId||![x.gross,x.deductions,x.employer].every(Number.isSafeInteger)||x.gross<0||x.deductions<0||x.employer<0||x.deductions>x.gross)||new Set(normalized.map(x=>x.employeeId)).size!==normalized.length)return res.status(400).json({error:'Payroll amounts must be non-negative integer minor units with unique employees.'});
       const gross=normalized.reduce((n,x)=>n+x.gross,0),deductions=normalized.reduce((n,x)=>n+x.deductions,0),employer=normalized.reduce((n,x)=>n+x.employer,0),net=gross-deductions;
+      if(gross<=0||![gross,deductions,employer,net].every(Number.isSafeInteger))return res.status(400).json({error:'Payroll totals must be positive and remain within safe integer limits.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
         await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.payroll.prepare',payload:{amountMinor:gross,status:'prepared'},evidence:['workforce_employee_records','finance_ledger']});
