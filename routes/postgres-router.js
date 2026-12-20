@@ -1809,14 +1809,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   return router;
 }
 +values.length);
-      if(config.table!=='sales_contacts'&&config.table!=='sales_activities'&&config.table!=='sales_quotes'&&config.table!=='sales_targets'&&config.table!=='hr_attendance'&&config.table!=='hr_candidates'&&config.table!=='hr_onboarding_tasks'&&config.table!=='hr_requisitions'&&config.table!=='hr_performance_reviews') {columns.push('updated_by');values.push(req.user.id);params.push('
-  return router;
-}
-+values.length);}
-      if(['sales_leads','sales_accounts','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push('
-  return router;
-}
-+values.length);}
+      if(['sales_leads','sales_accounts','sales_quotes','hr_attendance','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
       try{
         await db.transaction(async client=>{
           const sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
