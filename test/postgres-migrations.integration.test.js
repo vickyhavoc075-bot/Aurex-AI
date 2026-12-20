@@ -60,7 +60,11 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       'fixed_assets','bank_reconciliations','bank_reconciliation_lines',
       'company_budgets','autonomy_insights','autonomy_runtime','company_documents',
       'bank_statement_imports','bank_statement_import_lines','exchange_rates',
-      'business_event_outbox','business_event_deliveries'
+      'business_event_outbox','business_event_deliveries','payroll_runs','payroll_run_lines',
+      'payroll_statutory_liabilities','payroll_statutory_payments','fixed_asset_depreciation_runs',
+      'finance_loans','finance_loan_installments','finance_fx_revaluations','finance_credit_debit_notes',
+      'recurring_finance_documents','recurring_finance_document_runs','accounting_periods',
+      'finance_idempotency_keys','finance_recovery_operations','finance_backup_restore_drills'
     ];
     const result = await client.query(
       "SELECT table_name FROM information_schema.tables WHERE table_schema='public'"
@@ -72,7 +76,7 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       FROM information_schema.table_constraints
       WHERE constraint_schema='public' AND constraint_type='FOREIGN KEY'
     `);
-    assert.ok(fk.rows[0].count >= 15, 'expected tenant and ledger foreign keys');
+    assert.ok(fk.rows[0].count >= 35, 'expected tenant and ledger foreign keys across lifecycle tables');
     const financeIntegrity = await client.query(`
       SELECT constraint_name FROM information_schema.table_constraints
       WHERE constraint_schema='public' AND constraint_name IN (
