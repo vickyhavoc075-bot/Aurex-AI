@@ -2095,6 +2095,132 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(result.status).json(result);
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll run could not be posted.'});}
   });
+
+  router.get('/finance/payroll/liabilities',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query(`SELECT l.id,l.payroll_run_id,l.authority_code,l.liability_type,l.due_date,l.currency,l.assessed_minor,l.paid_minor,l.status,r.period_start,r.period_end,r.status AS payroll_status,
+        COALESCE((SELECT SUM(p.employee_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employee_paid_minor,
+        COALESCE((SELECT SUM(p.employer_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employer_paid_minor
+        FROM payroll_statutory_liabilities l JOIN payroll_runs r ON r.id=l.payroll_run_id AND r.company_id=l.company_id
+        WHERE l.company_id=$1 ORDER BY l.due_date DESC LIMIT 500`,[req.user.company_id]);
+      res.json({liabilities:rows.rows.map(row=>({...row,assessed_minor:Number(row.assessed_minor),paid_minor:Number(row.paid_minor),outstanding_minor:Number(row.assessed_minor)-Number(row.paid_minor),employee_paid_minor:Number(row.employee_paid_minor),employer_paid_minor:Number(row.employer_paid_minor)}))});
+    }catch{res.status(500).json({error:'Payroll statutory liabilities could not be loaded.'});}
+  });
+  router.post('/finance/payroll/liabilities/:id/pay',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const key=String(req.get('Idempotency-Key')||'').trim();
+      if(!key||key.length>160)return res.status(400).json({error:'A unique Idempotency-Key is required for every statutory remittance.'});
+      const paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
+      const cashCode=String(req.body?.cashAccountCode||'1010');
+      const paymentReference=String(req.body?.paymentReference||('PAY-'+key.slice(0,32))).trim().slice(0,120);
+      if(!validFinanceDate(paymentDate)||!['1000','1010','1020'].includes(cashCode)||!paymentReference)return res.status(400).json({error:'Provide a valid payment date, cash/bank account and remittance reference.'});
+      const employeeAmount=Number(req.body?.employeeAmountMinor??req.body?.amountMinor),employerAmount=Number(req.body?.employerAmountMinor||0);
+      if(!Number.isSafeInteger(employeeAmount)||employeeAmount<0||!Number.isSafeInteger(employerAmount)||employerAmount<0||employeeAmount+employerAmount<=0)return res.status(400).json({error:'Remittance amounts must be positive integer minor units.'});
+      const requestHash=hashIdempotencyPayload({liabilityId:req.params.id,paymentDate,cashCode,paymentReference,employeeAmount,employerAmount});
+      const outcome=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const existing=(await client.query('SELECT id,request_hash,journal_entry_id,amount_minor FROM payroll_statutory_payments WHERE company_id=$1 AND idempotency_key=$2 FOR UPDATE',[req.user.company_id,key])).rows[0];
+        if(existing){
+          if(existing.request_hash!==requestHash)return {status:409,error:'This Idempotency-Key was already used for a different statutory payment.'};
+          return {status:200,posted:true,idempotentReplay:true,paymentId:existing.id,journalId:existing.journal_entry_id,amountMinor:Number(existing.amount_minor)};
+        }
+        const liability=(await client.query(`SELECT l.*,r.period_start,r.period_end,r.status AS payroll_status
+          FROM payroll_statutory_liabilities l JOIN payroll_runs r ON r.id=l.payroll_run_id AND r.company_id=l.company_id
+          WHERE l.id=$1 AND l.company_id=$2 FOR UPDATE OF l,r`,[req.params.id,req.user.company_id])).rows[0];
+        if(!liability)return {status:404,error:'Payroll statutory liability not found.'};
+        if(liability.payroll_status!=='posted'&&liability.payroll_status!=='paid')return {status:409,error:'The payroll run must be posted before its statutory liability can be paid.'};
+        if(liability.status==='disputed'||liability.status==='paid')return {status:409,error:'This statutory liability is disputed or already fully paid.'};
+        const outstanding=Number(liability.assessed_minor)-Number(liability.paid_minor);
+        if(outstanding<=0||employeeAmount+employerAmount>outstanding)return {status:409,error:'Remittance exceeds the remaining statutory liability.'};
+        let employeePart=employeeAmount,employerPart=employerAmount,employeeCode=null,employerCode=null;
+        if(liability.liability_type==='provident_fund'){employeeCode='2160';employerCode='2170';}
+        else if(liability.liability_type==='esi'){employeeCode='2160';employerCode='2170';}
+        else if(liability.liability_type==='professional_tax'){employeeCode='2100';if(employerAmount!==0)return {status:400,error:'Professional tax remittance must be recorded as an employee deduction.'};}
+        else if(liability.liability_type==='income_tax'){employeeCode='2150';if(employerAmount!==0)return {status:400,error:'Salary TDS remittance must be recorded as an employee deduction.'};}
+        else return {status:409,error:'This liability type needs a configured statutory ledger mapping before payment.'};
+        if(['provident_fund','esi'].includes(liability.liability_type)){
+          const componentCodes=liability.liability_type==='provident_fund'?['statutory_pf_employee','statutory_pf_employer']:['statutory_esi_employee','statutory_esi_employer'];
+          const original=(await client.query('SELECT component_code,component_type,COALESCE(SUM(amount_minor),0) AS amount_minor FROM payroll_run_lines WHERE company_id=$1 AND payroll_run_id=$2 AND component_code=ANY($3::text[]) GROUP BY component_code,component_type',[req.user.company_id,liability.payroll_run_id,componentCodes])).rows;
+          const paid=(await client.query('SELECT COALESCE(SUM(employee_amount_minor),0) AS employee_paid,COALESCE(SUM(employer_amount_minor),0) AS employer_paid FROM payroll_statutory_payments WHERE company_id=$1 AND liability_id=$2',[req.user.company_id,liability.id])).rows[0];
+          const employeeDue=Number(original.find(x=>x.component_code===componentCodes[0])?.amount_minor||0)-Number(paid?.employee_paid||0);
+          const employerDue=Number(original.find(x=>x.component_code===componentCodes[1])?.amount_minor||0)-Number(paid?.employer_paid||0);
+          if(employeePart>employeeDue||employerPart>employerDue||employeePart+employerPart!==employeeAmount+employerAmount)return {status:409,error:'Employee/employer remittance split exceeds the remaining PF/ESI component balances.'};
+        }else{
+          const componentCode=liability.liability_type==='professional_tax'?'statutory_professional_tax':'statutory_income_tax_tds';
+          const original=(await client.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM payroll_run_lines WHERE company_id=$1 AND payroll_run_id=$2 AND component_code=$3',[req.user.company_id,liability.payroll_run_id,componentCode])).rows[0];
+          if(employeePart>Number(original?.amount||0)-Number(liability.paid_minor))return {status:409,error:'Payment exceeds the original statutory deduction.'};
+        }
+        const amountMinor=employeePart+employerPart,accountCodes=[employeeCode,...(employerPart>0&&employerCode?[employerCode]:[]),cashCode];
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,[...new Set(accountCodes)]]);
+        if(accounts.rowCount!==new Set(accountCodes).size)return {status:409,error:'Required statutory or cash ledger accounts are missing.'};
+        const cash=(await client.query('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[req.user.company_id,cashCode])).rows[0];
+        if(Number(cash?.balance_minor||0)<amountMinor)return {status:409,error:'The selected cash/bank ledger balance is insufficient for this remittance.'};
+        const journalId=crypto.randomUUID(),paymentId=crypto.randomUUID(),periodReference=String(liability.period_start).slice(0,10)+'/'+String(liability.period_end).slice(0,10);
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,'INR','payroll_statutory_payment',$4,$5,$6,$6)`,
+          [journalId,req.user.company_id,paymentDate,paymentId,'Statutory remittance · '+liability.authority_code+' · '+periodReference,amountMinor]);
+        const lines=[];
+        if(employeePart>0)lines.push({code:employeeCode,debit:employeePart,credit:0});
+        if(employerPart>0&&employerCode)lines.push({code:employerCode,debit:employerPart,credit:0});
+        lines.push({code:cashCode,debit:0,credit:amountMinor});
+        for(const [index,line] of lines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',[journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'Verified statutory remittance · '+liability.authority_code]);
+        await client.query(`INSERT INTO payroll_statutory_payments(id,company_id,liability_id,amount_minor,employee_amount_minor,employer_amount_minor,payment_date,payment_reference,journal_entry_id,idempotency_key,request_hash)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [paymentId,req.user.company_id,liability.id,amountMinor,employeePart,employerPart,paymentDate,paymentReference,journalId,key,requestHash]);
+        const paidTotal=Number(liability.paid_minor)+amountMinor,status=paidTotal===Number(liability.assessed_minor)?'paid':'part_paid';
+        await client.query('UPDATE payroll_statutory_liabilities SET paid_minor=$1,status=$2 WHERE id=$3 AND company_id=$4',[paidTotal,status,liability.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_movements(id,company_id,source_type,party_key,external_reference,amount_minor,tax_minor,journal_entry_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+          [crypto.randomUUID(),req.user.company_id,'payroll_statutory_payment','payroll',periodReference,amountMinor,employeePart,journalId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_statutory_liability_paid',liability.id,JSON.stringify({paymentId,journalId,amountMinor,employeePart,employerPart,paymentReference,authorityCode:liability.authority_code})]);
+        return {status:201,posted:true,paymentId,journalId,amountMinor,employeeAmountMinor:employeePart,employerAmountMinor:employerPart,status};
+      });
+      if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
+      res.status(outcome.status).json(outcome);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Statutory remittance could not be posted.'});}
+  });
+  router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const key=String(req.get('Idempotency-Key')||'').trim(),amountMinor=Number(req.body?.amountMinor),paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
+      const cashCode=String(req.body?.cashAccountCode||'1010'),paymentReference=String(req.body?.paymentReference||('NET-'+key.slice(0,32))).trim().slice(0,120);
+      if(!key||key.length>160||!Number.isSafeInteger(amountMinor)||amountMinor<=0||!validFinanceDate(paymentDate)||!['1000','1010','1020'].includes(cashCode)||!paymentReference)return res.status(400).json({error:'Provide an Idempotency-Key, positive integer amount, valid payment date, cash/bank account and payment reference.'});
+      const requestHash=hashIdempotencyPayload({payrollRunId:req.params.id,amountMinor,paymentDate,cashCode,paymentReference});
+      const outcome=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const existing=(await client.query('SELECT id,request_hash,journal_entry_id,amount_minor FROM payroll_net_payments WHERE company_id=$1 AND idempotency_key=$2 FOR UPDATE',[req.user.company_id,key])).rows[0];
+        if(existing){
+          if(existing.request_hash!==requestHash)return {status:409,error:'This Idempotency-Key was already used for a different payroll payment.'};
+          return {status:200,posted:true,idempotentReplay:true,paymentId:existing.id,journalId:existing.journal_entry_id,amountMinor:Number(existing.amount_minor)};
+        }
+        const run=(await client.query('SELECT * FROM payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!run)return {status:404,error:'Payroll run not found.'};
+        if(!['posted','paid'].includes(run.status))return {status:409,error:'Only a posted payroll run can be paid.'};
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,paymentDate]);
+        if(blocked.rowCount)return {status:409,error:'Salary payment is blocked because its accounting period is closing or closed.'};
+        const paid=(await client.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM payroll_net_payments WHERE company_id=$1 AND payroll_run_id=$2',[req.user.company_id,run.id])).rows[0];
+        const outstanding=Number(run.net_pay_minor)-Number(paid?.amount||0);
+        if(amountMinor>outstanding||outstanding<=0)return {status:409,error:'Salary payment exceeds the remaining net payroll payable.'};
+        const cash=(await client.query('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[req.user.company_id,cashCode])).rows[0];
+        if(Number(cash?.balance_minor||0)<amountMinor)return {status:409,error:'The selected cash/bank ledger balance is insufficient for this salary payment.'};
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,['2180',cashCode]]);
+        if(accounts.rowCount!==new Set(['2180',cashCode]).size)return {status:409,error:'Net payroll payable or cash ledger account is missing.'};
+        const paymentId=crypto.randomUUID(),journalId=crypto.randomUUID();
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,'INR','payroll_net_payment',$4,$5,$6,$6)`,[journalId,req.user.company_id,paymentDate,paymentId,'Net salary payment · '+run.period_start+' / '+run.period_end,amountMinor]);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,$3,$4,0,$5)',[journalId,req.user.company_id,'2180',amountMinor,'Net salaries payable settlement']);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',[journalId,req.user.company_id,cashCode,amountMinor,'Verified salary bank payment']);
+        await client.query(`INSERT INTO payroll_net_payments(id,company_id,payroll_run_id,amount_minor,payment_date,payment_reference,journal_entry_id,idempotency_key,request_hash)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[paymentId,req.user.company_id,run.id,amountMinor,paymentDate,paymentReference,journalId,key,requestHash]);
+        const totalPaid=Number(paid?.amount||0)+amountMinor,status=totalPaid===Number(run.net_pay_minor)?'paid':'posted';
+        await client.query('UPDATE payroll_runs SET status=$1,updated_at=now() WHERE id=$2 AND company_id=$3',[status,run.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_net_salary_paid',run.id,JSON.stringify({paymentId,journalId,amountMinor,paymentReference,totalPaid,status})]);
+        return {status:201,posted:true,paymentId,journalId,amountMinor,totalPaidMinor:totalPaid,status};
+      });
+      if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
+      res.status(outcome.status).json(outcome);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Net salary payment could not be posted.'});}
+  });
   router.get('/finance/open-payables',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query(`SELECT r.journal_entry_id,r.party_key,r.external_reference,e.entry_date,
