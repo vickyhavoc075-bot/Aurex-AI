@@ -319,7 +319,16 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('.account-dropdown:not([hidden])').waitFor({ state: 'visible' });
       await page.locator('#settings-open').click();
       await page.locator('#settings-panel').waitFor({ state: 'visible' });
+      const chartsToggle = page.locator('#aurex-user-access .aurex-permission-toggle[data-feature="finance.charts"]');
+      await chartsToggle.scrollIntoViewIfNeeded();
       await auditVisibleButtonHitTargets(page, label + ' Settings');
+      assert.equal(await chartsToggle.getAttribute('aria-pressed'), 'false');
+      await chartsToggle.click();
+      await page.waitForTimeout(300);
+      assert.equal(await chartsToggle.getAttribute('aria-pressed'), 'true');
+      await chartsToggle.click();
+      await page.waitForTimeout(300);
+      assert.equal(await chartsToggle.getAttribute('aria-pressed'), 'false');
       await page.locator('#settings-back').click();
     }
 
