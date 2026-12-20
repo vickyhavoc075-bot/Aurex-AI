@@ -42,7 +42,6 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     created=true;
     const targetUrl=new URL(process.env.MIGRATION_TEST_DATABASE_URL);
     targetUrl.pathname='/'+databaseName;
-    pool=new pg.Pool({connectionString:targetUrl.toString(),ssl,max:1});
     const migrationRuns = await Promise.all([
       runMigrationProcess(targetUrl.toString()),
       runMigrationProcess(targetUrl.toString())
