@@ -1520,9 +1520,23 @@ app.get('/api/company-documents/:id/download',requireDurableDocumentStorage,(req
   res.send(row.file_data);
 });
 app.delete('/api/company-documents/:id',requireDurableDocumentStorage,(req,res)=>{
-  const result=db.prepare('DELETE FROM company_documents WHERE id=? AND company_id=?').run(req.params.id,req.user.company_id);
-  if(!result.changes)return res.status(404).json({error:'Document not found.'});
-  res.json({deleted:true});
+  try{
+    const result=db.transaction(()=>{
+      const doc=db.prepare('SELECT review_status,posted_journal_id FROM company_documents WHERE id=? AND company_id=?').get(req.params.id,req.user.company_id);
+      if(!doc)return {status:404,error:'Document not found.'};
+      if(doc.review_status!=='rejected'||doc.posted_journal_id)return {status:409,error:'Only rejected documents that have not been posted to the ledger can be deleted.'};
+      const deleted=db.prepare("DELETE FROM company_documents WHERE id=? AND company_id=? AND review_status='rejected' AND posted_journal_id IS NULL").run(req.params.id,req.user.company_id);
+      if(!deleted.changes)return {status:409,error:'The document changed while deletion was being prepared. Refresh and retry.'};
+      db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
+        .run(req.user.company_id,req.user.id,'document_deleted',req.params.id,JSON.stringify({reviewStatus:'rejected'}));
+      return {deleted:true};
+    })();
+    if(result.error)return res.status(result.status).json({error:result.error});
+    res.json({deleted:true});
+  }catch(error){
+    if(String(error?.code||'').startsWith('SQLITE_CONSTRAINT'))return res.status(409).json({error:'This document is linked to a bank statement import and cannot be deleted.'});
+    res.status(500).json({error:'The document could not be deleted.'});
+  }
 });
 app.post('/api/company-documents/:id/retry',requireDurableDocumentStorage,(req,res)=>{
   const result=db.prepare("UPDATE company_documents SET extraction_status='queued',extraction_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND extraction_status='failed'").run(req.params.id,req.user.company_id);
