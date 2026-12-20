@@ -42,7 +42,7 @@ ALTER TABLE bank_statement_import_lines
 
 ALTER TABLE bank_statement_import_lines
   ADD CONSTRAINT bank_statement_lines_status_ck
-  CHECK (status IN ('pending_review', 'matched', 'posted', 'ignored')) NOT VALID;
+  CHECK (status IN ('pending_review', 'matched')) NOT VALID;
 
 CREATE INDEX IF NOT EXISTS idx_bank_statement_import_lines_company_import
   ON bank_statement_import_lines (company_id, import_id, line_date);
