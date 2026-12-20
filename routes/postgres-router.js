@@ -15,7 +15,7 @@ import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
-import { buildVerifiedCompanyContext, normalizeActionPayload, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -1556,45 +1556,90 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.post('/ai/actions',aiLimiter,async(req,res)=>{
     try {
-      const actionType=String(req.body?.actionType||''),payload=normalizeActionPayload(actionType,req.body?.payload||{}),rationale=String(req.body?.rationale||'').trim().slice(0,1200);
-      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes('sales'))return res.status(403).json({error:'Sales department access is required to propose this action.'});
+      const actionType=String(req.body?.actionType||''),payload=normalizeActionPayload(actionType,req.body?.payload||{}),department=actionDepartment(actionType,payload),rationale=String(req.body?.rationale||'').trim().slice(0,1200);
+      if(!department||(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department)))return res.status(403).json({error:'You are not authorized for this action department.'});
       if(!rationale)return res.status(400).json({error:'Provide the recommendation rationale.'});
-      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
-      const opportunity=(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
-      if(!opportunity)return res.status(404).json({error:'Sales opportunity not found in this company.'});
-      const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):['sales'];
+      const companyId=req.user.company_id;
+      if(actionType==='sales.set_next_action'&&!(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,companyId])).rowCount)return res.status(404).json({error:'Sales opportunity not found in this company.'});
+      if(actionType==='workforce.review_leave_request'&&!(await db.query("SELECT id FROM hr_leave_requests WHERE id=$1 AND company_id=$2 AND status='pending'",[payload.leaveRequestId,companyId])).rowCount)return res.status(404).json({error:'Pending leave request not found in this company.'});
+      if(actionType==='department.update_work_item'&&!(await db.query('SELECT id FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department work item not found in this company.'});
+      const context=await buildVerifiedCompanyContext(db,companyId,{departments:req.user.departments||[],role:req.user.role});
+      const defaults={sales:['sales'],finance:['ledger'],workforce:['workforce'],inventory:['events'],procurement:['events'],customer_success:['events'],operations:['events'],risk:['monitor'],strategy:['events']};
+      const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):(defaults[department]||['events']).filter(id=>context.evidence.some(item=>item.id===id));
       if(!evidence.length)return res.status(400).json({error:'At least one verified evidence source is required.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
-        await client.query('INSERT INTO ai_action_proposals(id,company_id,created_by,action_type,payload_json,evidence_json,rationale) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[id,req.user.company_id,req.user.id,actionType,JSON.stringify(payload),JSON.stringify(evidence),rationale]);
-        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_proposed',id,JSON.stringify({actionType,evidence,opportunityId:payload.opportunityId})]);
+        await client.query('INSERT INTO ai_action_proposals(id,company_id,created_by,action_type,payload_json,evidence_json,rationale) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[id,companyId,req.user.id,actionType,JSON.stringify(payload),JSON.stringify(evidence),rationale]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[companyId,req.user.id,'ai_action_proposed',id,JSON.stringify({actionType,department,evidence})]);
       });
-      res.status(201).json({id,status:'pending_approval',message:'No action has been executed. An authorised user must approve it.'});
+      res.status(201).json({id,status:'pending_approval',department,message:'No action has been executed. An authorised user must approve it.'});
     } catch(error) { res.status(400).json({error:error.message||'AI action proposal could not be created.'}); }
   });
   router.post('/ai/actions/:id/reject',aiLimiter,async(req,res)=>{
     try { const result=await db.transaction(async client=>{
-      const row=(await client.query('SELECT id,status FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+      const row=(await client.query('SELECT id,action_type,payload_json,status FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
       if(!row)return {status:404,error:'Action proposal not found.'}; if(row.status!=='pending')return {status:409,error:'Only a pending action can be rejected.'};
+      const department=actionDepartment(row.action_type,row.payload_json);
+      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return {status:403,error:'Approval permission for this department is required.'};
       await client.query("UPDATE ai_action_proposals SET status='rejected',approved_by=$1,approved_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,row.id,req.user.company_id]);
-      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_rejected',row.id,JSON.stringify({})]); return {status:200,rejected:true};
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_rejected',row.id,JSON.stringify({department})]); return {status:200,rejected:true};
     }); if(result.error)return res.status(result.status).json({error:result.error});res.json(result); } catch { res.status(500).json({error:'Action proposal could not be rejected.'}); }
   });
   router.post('/ai/actions/:id/approve',aiLimiter,async(req,res)=>{
     try { const result=await db.transaction(async client=>{
       const row=(await client.query('SELECT * FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
       if(!row)return {status:404,error:'Action proposal not found.'}; if(row.status!=='pending')return {status:409,error:'Only a pending action can be approved.'};
-      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes('sales'))return {status:403,error:'Sales department approval permission is required.'};
-      const payload=normalizeActionPayload(row.action_type,row.payload_json);
-      const updated=await client.query('UPDATE sales_opportunities SET next_action=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 RETURNING id,next_action,updated_at',[payload.nextAction,req.user.id,payload.opportunityId,req.user.company_id]);
-      if(!updated.rowCount)throw new Error('The target sales opportunity no longer exists.');
-      const verified=(await client.query('SELECT id,next_action FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
-      const outcome={verified:Boolean(verified&&verified.next_action===payload.nextAction),entityId:payload.opportunityId,field:'next_action',value:verified?.next_action||null,verifiedAt:new Date().toISOString()};
-      if(!outcome.verified)throw new Error('Action execution could not be verified.');
-      const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_updated',sourceId:payload.opportunityId,payload:{opportunityId:payload.opportunityId,changedField:'next_action',nextAction:payload.nextAction,origin:'approved_ai_action'}});
-      outcome.departmentEventId=event?.eventId||null;
+      const payload=normalizeActionPayload(row.action_type,row.payload_json),department=actionDepartment(row.action_type,payload);
+      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return {status:403,error:'Approval permission for this department is required.'};
+      let outcome={verified:false,department,actionType:row.action_type,verifiedAt:new Date().toISOString()};
+      if(row.action_type==='sales.set_next_action'){
+        const updated=await client.query('UPDATE sales_opportunities SET next_action=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 RETURNING id,next_action,updated_at',[payload.nextAction,req.user.id,payload.opportunityId,req.user.company_id]);
+        if(!updated.rowCount)throw new Error('The target sales opportunity no longer exists.');
+        const verified=(await client.query('SELECT id,next_action FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&verified.next_action===payload.nextAction),entityId:payload.opportunityId,field:'next_action',value:verified?.next_action||null};
+        if(!outcome.verified)throw new Error('Sales action execution could not be verified.');
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_updated',sourceId:payload.opportunityId,payload:{opportunityId:payload.opportunityId,changedField:'next_action',nextAction:payload.nextAction,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='finance.set_budget_target'){
+        const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+        if(!company)throw new Error('Company accounting currency was not found.');
+        const amountMinor=toMinorUnits(payload.targetAmount,company.base_currency||'INR'),budgetId=crypto.randomUUID();
+        await client.query(`INSERT INTO company_budgets(id,company_id,metric,label,target_minor,period_start,period_end)
+          VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(company_id,metric,period_start,period_end)
+          DO UPDATE SET label=excluded.label,target_minor=excluded.target_minor,updated_at=now()`,
+          [budgetId,req.user.company_id,payload.metric,payload.label,amountMinor,payload.periodStart,payload.periodEnd]);
+        const verified=(await client.query('SELECT id,metric,label,target_minor,period_start,period_end FROM company_budgets WHERE company_id=$1 AND metric=$2 AND period_start=$3 AND period_end=$4',[req.user.company_id,payload.metric,payload.periodStart,payload.periodEnd])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&Number(verified.target_minor)===Number(amountMinor)),entityId:verified?.id||null,value:verified||null};
+        if(!outcome.verified)throw new Error('Finance budget target could not be verified after saving.');
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'finance',eventType:'budget_target_updated',sourceId:verified.id,payload:{metric:payload.metric,label:payload.label,periodStart:payload.periodStart,periodEnd:payload.periodEnd,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='workforce.review_leave_request'){
+        const updated=await client.query("UPDATE hr_leave_requests SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 AND company_id=$4 AND status='pending' RETURNING employee_id,leave_type,start_date,end_date,status",[payload.decision,req.user.id,payload.leaveRequestId,req.user.company_id]);
+        if(!updated.rowCount)throw new Error('The leave request is no longer pending or does not exist in this company.');
+        const verified=(await client.query('SELECT status FROM hr_leave_requests WHERE id=$1 AND company_id=$2',[payload.leaveRequestId,req.user.company_id])).rows[0];
+        outcome={...outcome,verified:verified?.status===payload.decision,entityId:payload.leaveRequestId,value:verified?.status||null};
+        if(!outcome.verified)throw new Error('HR leave decision could not be verified.');
+        const item=updated.rows[0],event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'leave_'+payload.decision,sourceId:payload.leaveRequestId+':'+payload.decision,payload:{leaveRequestId:payload.leaveRequestId,employeeId:item.employee_id,leaveType:item.leave_type,startDate:item.start_date,endDate:item.end_date,status:payload.decision,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='department.create_work_item'){
+        const workItemId=crypto.randomUUID();
+        await client.query('INSERT INTO department_work_items(id,company_id,department,title,description,priority,status,due_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,\'open\',$7,$8,$8)',[workItemId,req.user.company_id,payload.department,payload.title,payload.description,payload.priority,payload.dueDate,req.user.id]);
+        const verified=(await client.query('SELECT id,department,title,status FROM department_work_items WHERE id=$1 AND company_id=$2',[workItemId,req.user.company_id])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&verified.title===payload.title&&verified.status==='open'),entityId:workItemId,value:verified||null};
+        if(!outcome.verified)throw new Error('Department work item creation could not be verified.');
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_created',sourceId:workItemId,payload:{workItemId,title:payload.title,priority:payload.priority,dueDate:payload.dueDate,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='department.update_work_item'){
+        const updated=await client.query('UPDATE department_work_items SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 RETURNING id,title,status',[payload.status,req.user.id,payload.workItemId,req.user.company_id,payload.department]);
+        if(!updated.rowCount)throw new Error('Department work item not found in this company.');
+        outcome={...outcome,verified:updated.rows[0].status===payload.status,entityId:payload.workItemId,value:updated.rows[0]};
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status,payload:{workItemId:payload.workItemId,status:payload.status,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else throw new Error('This approved action has no execution handler.');
+      if(!outcome.verified)throw new Error('Action outcome verification failed.');
       await client.query("UPDATE ai_action_proposals SET status='executed',approved_by=$1,approved_at=now(),executed_at=now(),outcome_json=$2::jsonb WHERE id=$3 AND company_id=$4",[req.user.id,JSON.stringify(outcome),row.id,req.user.company_id]);
-      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_executed',row.id,JSON.stringify(outcome)]); return {status:200,executed:true,outcome};
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_executed',row.id,JSON.stringify(outcome)]);
+      return {status:200,executed:true,outcome};
     }); if(result.error)return res.status(result.status).json({error:result.error});res.json(result); } catch(error) { res.status(400).json({error:error.message||'Approved action could not be executed.'}); }
   });
   router.post('/ai/ask',aiLimiter,async(req,res)=>{
