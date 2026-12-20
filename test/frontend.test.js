@@ -43,6 +43,7 @@ test('company uploads use the current category-based inputs', () => {
 test('Workforce employee records support editing and lifecycle status updates', () => {
   assert.ok(workspace.includes('name="status"'));
   assert.ok(workspace.includes("edit.textContent='Edit employee'"));
+  assert.ok(workspace.includes('Cancel edit'));
   assert.ok(workspace.includes("method:updating?'PUT':'POST'"));
   assert.ok(workspace.includes('encodeURIComponent(editingEmployeeId)'));
 });
