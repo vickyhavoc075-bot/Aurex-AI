@@ -14,7 +14,7 @@ import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgre
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
-import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization } from '../finance-lifecycle.js';
+import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization, calculateFxRevaluation } from '../finance-lifecycle.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
@@ -1284,6 +1284,55 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({insights:await listAutonomyInsights(db,req.user.company_id)});
   });
 
+
+  router.post('/finance/fx/revalue',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},foreignCurrency=validateCurrencyCode(body.foreignCurrency),priorDate=String(body.priorDate||''),valuationDate=String(body.valuationDate||'');
+      const accountCode=String(body.accountCode||'').trim(),foreignBalanceMinor=Number(body.foreignBalanceMinor),balanceSource=String(body.balanceSource||'');
+      if(!validFinanceDate(priorDate)||!validFinanceDate(valuationDate)||priorDate>=valuationDate)return res.status(400).json({error:'Provide a valid prior valuation date before the closing valuation date.'});
+      if(!Number.isSafeInteger(foreignBalanceMinor)||foreignBalanceMinor<=0)return res.status(400).json({error:'Foreign-currency balance must be a positive safe integer in minor units.'});
+      if(!['bank_statement','customer_subledger','supplier_subledger','loan_register','manual_reconciled','user_attested'].includes(balanceSource))return res.status(400).json({error:'Select the source used to reconcile the foreign-currency balance.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
+      const baseCurrency=validateCurrencyCode(company.base_currency);
+      if(baseCurrency===foreignCurrency)return res.status(400).json({error:'Foreign currency must differ from the company base currency.'});
+      const account=(await db.query('SELECT code,account_type,normal_balance FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=1',[req.user.company_id,accountCode])).rows[0];
+      if(!account||!['asset','liability'].includes(account.account_type))return res.status(400).json({error:'FX revaluation is restricted to active monetary asset or liability accounts.'});
+      const [priorQuote,closingQuote]=await Promise.all([
+        fetchFxRate(db,foreignCurrency,baseCurrency,{date:priorDate}),
+        fetchFxRate(db,foreignCurrency,baseCurrency,{date:valuationDate})
+      ]);
+      if(priorQuote.stale||closingQuote.stale||!String(priorQuote.source).includes('Frankfurter')||!String(closingQuote.source).includes('Frankfurter'))return res.status(503).json({error:'A verified, non-stale Frankfurter/ECB reference rate is required. No journal was posted.'});
+      const exponent=currency=>new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+      const calculated=calculateFxRevaluation({foreignBalanceMinor,priorRate:priorQuote.rate,closingRate:closingQuote.rate,foreignMinorUnit:exponent(foreignCurrency),baseMinorUnit:exponent(baseCurrency)});
+      if(calculated.differenceBaseMinor===0)return res.status(409).json({error:'No FX adjustment is required for this balance.'});
+      const difference=Math.abs(calculated.differenceBaseMinor),gain=calculated.differenceBaseMinor>0;
+      let first,second;
+      if(account.account_type==='asset')first=gain?{code:accountCode,debit:difference,credit:0}:{code:'5450',debit:difference,credit:0},second=gain?{code:'4300',debit:0,credit:difference}:{code:accountCode,debit:0,credit:difference};
+      else first=gain?{code:'5450',debit:difference,credit:0}:{code:accountCode,debit:difference,credit:0},second=gain?{code:accountCode,debit:0,credit:difference}:{code:'4300',debit:0,credit:difference};
+      const journalId=crypto.randomUUID(),sourceId='fx-revaluation:'+accountCode+':'+foreignCurrency+':'+valuationDate;
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,valuationDate]);
+        if(blocked.rowCount)throw Object.assign(new Error('FX revaluation is blocked because its accounting period is closing or closed.'),{status:409});
+        const duplicate=await client.query('SELECT id FROM finance_fx_revaluations WHERE company_id=$1 AND account_code=$2 AND foreign_currency=$3 AND valuation_date=$4 FOR UPDATE',[req.user.company_id,accountCode,foreignCurrency,valuationDate]);
+        if(duplicate.rowCount)throw Object.assign(new Error('This account already has an FX revaluation for the selected date.'),{status:409});
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,[first.code,second.code]]);
+        if(accounts.rowCount!==new Set([first.code,second.code]).size)throw new Error('Required FX gain/loss ledger accounts are missing.');
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,'fx_revaluation',$5,$6,$7,$7)`,
+          [journalId,req.user.company_id,valuationDate,baseCurrency,sourceId,'FX revaluation · '+accountCode+' · '+foreignCurrency,difference]);
+        for(const [index,line] of [first,second].entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'FX revaluation using Frankfurter / ECB reference rate']);
+        await client.query(`INSERT INTO finance_fx_revaluations(id,company_id,account_code,foreign_currency,base_currency,valuation_date,foreign_balance_minor,prior_rate,closing_rate,prior_base_minor,closing_base_minor,difference_base_minor,balance_source,journal_entry_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          [crypto.randomUUID(),req.user.company_id,accountCode,foreignCurrency,baseCurrency,valuationDate,foreignBalanceMinor,priorQuote.rate,closingQuote.rate,calculated.priorBaseMinor,calculated.closingBaseMinor,calculated.differenceBaseMinor,balanceSource,journalId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'fx_revaluation_posted',journalId,JSON.stringify({accountCode,foreignCurrency,baseCurrency,foreignBalanceMinor,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source,balanceSource,calculated})]);
+      });
+      res.status(201).json({posted:true,journalId,accountCode,foreignCurrency,baseCurrency,balanceSource,...calculated,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source});
+    }catch(error){res.status(error.status||503).json({error:error.message||'FX revaluation could not be completed.'});}
+  });
   router.get('/fx/rate',async(req,res)=>{
     try {
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
