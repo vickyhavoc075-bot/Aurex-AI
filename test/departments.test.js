@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 const migration = await readFile(new URL('../db/migrations/0022_hr_sales_operational_suite.sql', import.meta.url), 'utf8');
 const router = await readFile(new URL('../routes/postgres-router.js', import.meta.url), 'utf8');
 const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+const intelligence = await readFile(new URL('../ai-intelligence-engine.js', import.meta.url), 'utf8');
+const eventEngine = await readFile(new URL('../business-event-engine.js', import.meta.url), 'utf8');
 
 test('HR and Sales migration creates tenant-scoped operational records', () => {
   for (const table of [
@@ -48,4 +50,25 @@ test('Sales and HR workspaces expose the operational modules', () => {
     'data-hr-attendance','data-hr-requisition','data-hr-candidate','data-hr-onboarding','data-hr-review','data-hr-leave-balance'
   ]) assert.ok(workspace.includes(selector), 'missing UI module '+selector);
   assert.ok(workspace.includes('Convert to opportunity'));
+});
+
+
+test('Finance, Sales and HR are joined in permission-aware company intelligence', () => {
+  for (const metric of [
+    'qualified_unconverted_leads','quotes_pending_approval','overdue_activities',
+    'open_requisition_headcount','active_candidates','overdue_onboarding_tasks',
+    'attendance_exceptions_today','financeSales','financeWorkforce','salesWorkforce'
+  ]) assert.ok(intelligence.includes(metric), 'missing integrated intelligence metric '+metric);
+  assert.ok(intelligence.includes("id:'sales_operations'"));
+  assert.ok(intelligence.includes("id:'workforce_operations'"));
+  assert.ok(intelligence.includes('canSeeFinance&&canSeeSales'));
+  assert.ok(intelligence.includes('canSeeFinance&&canSeeWorkforce'));
+  assert.ok(intelligence.includes('Sales pipeline and live quote values are not posted cash or booked revenue'));
+});
+
+test('Sales and HR writes publish cross-department events', () => {
+  assert.ok(router.includes('await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,'));
+  for (const event of ['sales_lead_created','sales_quote_created','workforce_attendance_recorded','workforce_requisition_created']) {
+    assert.ok(eventEngine.includes(event), 'missing cross-department event '+event);
+  }
 });
