@@ -40,6 +40,13 @@ test('company uploads use the current category-based inputs', () => {
   assert.doesNotMatch(html, /company-file-input/);
 });
 
+test('Sales opportunities support full editing and cancellation', () => {
+  assert.ok(workspace.includes("edit.textContent='Edit opportunity'"));
+  assert.ok(workspace.includes("method:updating?'PUT':'POST'"));
+  assert.ok(workspace.includes('sales-opportunity-cancel'));
+  assert.ok(workspace.includes('Opportunity updated.'));
+});
+
 test('Workforce employee records support editing and lifecycle status updates', () => {
   assert.ok(workspace.includes('name="status"'));
   assert.ok(workspace.includes("edit.textContent='Edit employee'"));
