@@ -402,8 +402,6 @@ const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legac
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
 const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
 const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,storage:documentStorage,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
-process.once('SIGTERM',()=>{autonomyMonitor.stop();documentWorker.stop();documentStorage?.close();databaseBackup.stop();if(isPostgresMode)db.close().catch(()=>{})});
-process.once('SIGINT',()=>{autonomyMonitor.stop();documentWorker.stop();documentStorage?.close();databaseBackup.stop();if(isPostgresMode)db.close().catch(()=>{})});
 
 const supportLimiter = rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
 const supportMailerReady = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
@@ -1647,3 +1645,29 @@ export const server = app.listen(PORT, () => {
   console.log(`AUREX Finance Intelligence running at http://localhost:${PORT}`);
   console.log(`AI configured: ${Boolean(openai)}`);
 });
+
+async function shutdown(signal) {
+  console.log(`Received ${signal}; shutting down Businest server.`);
+  const forceExit = setTimeout(() => process.exit(1), 10000);
+  forceExit.unref();
+  try {
+    await Promise.allSettled([
+      Promise.resolve(autonomyMonitor.stop()),
+      Promise.resolve(documentWorker.stop()),
+      Promise.resolve(documentStorage?.close()),
+      Promise.resolve(databaseBackup.stop())
+    ]);
+    await new Promise((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+    });
+    if (isPostgresMode) await db.close();
+    clearTimeout(forceExit);
+    process.exit(0);
+  } catch (error) {
+    console.error('Businest graceful shutdown failed:', error?.message || error);
+    clearTimeout(forceExit);
+    process.exit(1);
+  }
+}
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
