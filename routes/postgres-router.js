@@ -1562,6 +1562,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const opportunity=(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
       if(!opportunity)return res.status(404).json({error:'Sales opportunity not found in this company.'});
       const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):['sales'];
+      if(!evidence.length)return res.status(400).json({error:'At least one verified evidence source is required.'});
       const id=crypto.randomUUID();
       await db.query('INSERT INTO ai_action_proposals(id,company_id,created_by,action_type,payload_json,evidence_json,rationale) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[id,req.user.company_id,req.user.id,actionType,JSON.stringify(payload),JSON.stringify(evidence),rationale]);
       await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_proposed',id,JSON.stringify({actionType,evidence,opportunityId:payload.opportunityId})]);
