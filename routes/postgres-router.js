@@ -68,11 +68,13 @@ function pgError(error) {
 
 export function createPostgresRouter({db,accessGateEnabled=false,documentStorage=null,openai=null,supportTransport=null,supportEmail='support@example.invalid'}) {
   const router=express.Router();
-  const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false});
-  const userLimiter=rateLimit({windowMs:60_000,limit:12,standardHeaders:true,legacyHeaders:false});
-  const supportLimiter=rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false});
-  const documentLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
-  const aiLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
+  const rateLimitHandler=(_req,res)=>res.status(429).json({error:'Too many requests. Please wait a minute and try again.'});
+  const sessionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
+  const configuredUserLimit=Number(process.env.API_USER_RATE_LIMIT||12);
+  const userLimiter=rateLimit({windowMs:60_000,limit:Number.isSafeInteger(configuredUserLimit)&&configuredUserLimit>0?configuredUserLimit:12,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
+  const supportLimiter=rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
+  const documentLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
+  const aiLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
 
 
   router.get('/health',async(_req,res)=>{
