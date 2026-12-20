@@ -2548,7 +2548,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_created',sourceId:opportunityId,payload:{opportunityId,name:lead.company_name,customer:lead.company_name,stage:'qualified',amountMinor:amount,currency,probability}});
       });
       res.status(201).json({converted:true,opportunityId});
-    }catch(error){res.status(error.status||500).json({error:error.status?error.message:'Lead could not be converted.'});}
+    }catch(error){console.error('[sales-lead-conversion]',{code:error.code||null,status:error.status||null,message:error.message||'unknown'});res.status(error.status||500).json({error:error.status?error.message:'Lead could not be converted.'});}
   });
   router.get('/departments/:department/:resource',userLimiter,async(req,res,next)=>{
     const department=String(req.params.department||''),resource=String(req.params.resource||'');
