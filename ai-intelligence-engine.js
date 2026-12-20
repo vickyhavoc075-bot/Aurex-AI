@@ -45,7 +45,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked') AS blocked_onboarding_tasks,
       (SELECT COUNT(*)::int FROM hr_performance_reviews WHERE company_id=$1 AND status IN ('draft','submitted')) AS outstanding_reviews,
       (SELECT COUNT(*)::int FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2::date AND status IN ('absent','half_day')) AS attendance_exceptions_today`,[companyId,end]) : Promise.resolve({rows:[{}]}),
-    db.query(`SELECT target_department,status,COUNT(*)::int AS count
+    db.query(`SELECT target_department,status,COUNT(*)::int AS count,MIN(created_at) AS oldest_created_at
       FROM business_event_deliveries WHERE company_id=$1 GROUP BY target_department,status ORDER BY target_department,status`,[companyId]),
     db.query(`SELECT department,COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status IN ('open','in_progress','blocked'))::int AS open
       FROM department_work_items WHERE company_id=$1 GROUP BY department`,[companyId]),
