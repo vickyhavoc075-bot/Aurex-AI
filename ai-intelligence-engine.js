@@ -95,7 +95,7 @@ export function detectRobustSeasonalAnomaly({currentValue,elapsedDays,month,hist
   }).filter(Boolean).sort((a,b)=>a.year-b.year||a.month-b.month);
   const seasonal=usable.filter(item=>item.month===Number(month));
   const baselineSet=seasonal.length>=2?seasonal:usable.slice(-12);
-  if(baselineSet.length<6)return {detected:false,reason:'insufficient_history',sampleSize:baselineSet.length,seasonal:seasonal.length>=2};
+  if(baselineSet.length<(seasonal.length>=2?2:6))return {detected:false,reason:'insufficient_history',sampleSize:baselineSet.length,seasonal:seasonal.length>=2};
   const values=baselineSet.map(item=>item.rate),center=median(values);
   const mad=median(values.map(value=>Math.abs(value-center)));
   const scale=mad>0?1.4826*mad:Math.max(Math.abs(center)*0.08,1);
