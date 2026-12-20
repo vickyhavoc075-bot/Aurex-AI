@@ -1,4 +1,5 @@
 import test from 'node:test';
+import '../routes/postgres-router.js';
 import assert from 'node:assert/strict';
 import {calculateGst,calculateTds,prepareGstr1,prepareGstr3b,prepareTdsReturn,validateIndianGstin} from '../india-tax-engine.js';
 import {buildBankConsent,setuAaConfig} from '../banking-setu-aa.js';
