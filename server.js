@@ -280,7 +280,7 @@ CREATE TABLE IF NOT EXISTS finance_fx_revaluations (
  foreign_currency TEXT NOT NULL CHECK(length(foreign_currency)=3), base_currency TEXT NOT NULL CHECK(length(base_currency)=3),
  valuation_date TEXT NOT NULL, foreign_balance_minor INTEGER NOT NULL, prior_rate REAL NOT NULL CHECK(prior_rate>0),
  closing_rate REAL NOT NULL CHECK(closing_rate>0), prior_base_minor INTEGER NOT NULL, closing_base_minor INTEGER NOT NULL,
- difference_base_minor INTEGER NOT NULL, journal_entry_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ difference_base_minor INTEGER NOT NULL, balance_source TEXT NOT NULL DEFAULT 'user_attested' CHECK(balance_source IN ('bank_statement','customer_subledger','supplier_subledger','loan_register','manual_reconciled','user_attested')), journal_entry_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(company_id,account_code) REFERENCES ledger_accounts(company_id,code) ON DELETE RESTRICT,
  FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
  UNIQUE(company_id,account_code,foreign_currency,valuation_date)
@@ -363,6 +363,8 @@ CREATE TABLE IF NOT EXISTS bank_reconciliation_lines (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_reconciliation_entry_once ON bank_reconciliation_lines(company_id,journal_entry_id);
 
 `);
+const fxRevaluationColumns=new Set(db.prepare("PRAGMA table_info(finance_fx_revaluations)").all().map(column=>column.name));
+if(!fxRevaluationColumns.has('balance_source'))db.exec("ALTER TABLE finance_fx_revaluations ADD COLUMN balance_source TEXT NOT NULL DEFAULT 'user_attested'");
 const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
 if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
 const referenceColumns=new Set(db.prepare("PRAGMA table_info(ledger_references)").all().map(column=>column.name));
