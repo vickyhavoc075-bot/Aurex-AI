@@ -79,7 +79,11 @@ export function buildThreeDepartmentIntegration({access={},finance=null,sales=nu
     crossDepartmentAnomalyDetection:{status:'active_rules_based',findings:anomalies},
     permissionControlledBusinessMemory:{status:'active',evidence:allowedEvidence,departments:visible,rule:'Only authorised department facts and their evidence identifiers are included.'}
   };
-  return {version:2,asOf,departments:visible,layers,dependencySignals:dependencies,workflowCandidates,activeWorkflows,eventHealth,anomalies};
+  const opportunities=[];
+  if(canSee(access,'sales')&&n(s.qualifiedUnconvertedLeads)>0)opportunities.push({id:'sales_qualified_lead_conversion',departments:['sales'],severity:'opportunity',count:n(s.qualifiedUnconvertedLeads),evidence:['sales_operations'],interpretation:'Qualified leads are awaiting conversion review. Confirm customer intent and create an opportunity only after Sales validation.'});
+  if(canSee(access,'sales')&&n(s.liveQuotes)>0&&n(s.quotesPendingApproval)===0)opportunities.push({id:'sales_live_quote_followthrough',departments:['sales'],severity:'opportunity',count:n(s.liveQuotes),evidence:['sales_operations'],interpretation:'Live quotes have no pending approval backlog. Review customer follow-through; quote values are not booked revenue.'});
+  if(canSee(access,'workforce')&&n(w.openRequisitionHeadcount)>0&&n(w.activeCandidates)>0)opportunities.push({id:'workforce_candidate_pipeline',departments:['workforce'],severity:'opportunity',count:n(w.activeCandidates),evidence:['workforce_operations'],interpretation:'Active candidates can be matched against open requisitions. Candidate counts are not approved hires or available capacity.'});
+  return {version:3,asOf,departments:visible,layers,dependencySignals:dependencies,opportunitySignals:opportunities,workflowCandidates,activeWorkflows,eventHealth,anomalies};
 }
 
 
