@@ -159,7 +159,9 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   }
 
   const journalId=crypto.randomUUID();
-  const transactionResult=await db.transaction(async client=>{
+  let transactionResult;
+  try {
+    transactionResult=await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
     if(safeIdempotencyKey){
       const inserted=await client.query(`INSERT INTO finance_idempotency_keys(company_id,operation,idempotency_key,request_hash,status)
@@ -374,10 +376,21 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
         [companyId,actorUserId,'document_posted_to_ledger',linkedDocument.id,JSON.stringify({journalId,sourceType:journal.sourceType,sourceId:journal.sourceId})]);
     }
     const response={posted:true,journalId,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,currency:journal.currency};
+    await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+      VALUES($1,$2,'posting',$3,$4,'succeeded',1,$5::jsonb,now(),now())`,
+      [crypto.randomUUID(),companyId,journalId,safeIdempotencyKey||null,JSON.stringify({verified:true,sourceType:journal.sourceType,sourceId:journal.sourceId,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor})]);
     if(safeIdempotencyKey)await client.query(`UPDATE finance_idempotency_keys SET status='completed',response_json=$1::jsonb,resource_id=$2,completed_at=now()
       WHERE company_id=$3 AND operation='ledger.post_transaction' AND idempotency_key=$4`,
       [JSON.stringify(response),journalId,companyId,safeIdempotencyKey]);
     return response;
-  });
+    });
+  } catch(error) {
+    try{
+      await db.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,error_code,error_summary,verification_json,started_at,finished_at)
+        VALUES($1,$2,'posting',$3,$4,'failed',1,$5,$6,'{}'::jsonb,now(),now())`,
+        [crypto.randomUUID(),companyId,String(transaction?.id||'').slice(0,160)||null,safeIdempotencyKey||null,String(error?.code||error?.status||'POSTING_FAILED').slice(0,80),String(error?.message||'Ledger posting failed.').slice(0,500)]);
+    }catch(recoveryError){console.error('[Finance posting recovery record]',recoveryError?.message||recoveryError);}
+    throw error;
+  }
   return transactionResult;
 }
