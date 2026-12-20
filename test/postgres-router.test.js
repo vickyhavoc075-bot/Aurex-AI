@@ -552,3 +552,22 @@ test('API rate limits return JSON errors instead of plain-text responses',async 
   const body=await limited.json();
   assert.equal(body.error,'Too many requests. Please wait a minute and try again.');
 });
+
+test('AI action and operational-record endpoints enforce department permissions before database access',async t=>{
+  const express=(await import('express')).default;
+  let queryCount=0;
+  const db={async query(){queryCount++;return {rows:[],rowCount:0};},async transaction(work){return work({query:db.query});}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'sales-user',company_id:'tenant-a',role:'user',departments:['sales']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:false}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api';
+  const action=await fetch(base+'/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({actionType:'finance.set_budget_target',payload:{metric:'expense_limit',label:'Costs',targetAmount:1000,periodStart:'2026-12-01',periodEnd:'2026-12-31'},rationale:'Test'})});
+  assert.equal(action.status,403);
+  const records=await fetch(base+'/departments/risk/operational-records');
+  assert.equal(records.status,403);
+  const payables=await fetch(base+'/finance/open-payables');
+  assert.equal(payables.status,403);
+  assert.equal(queryCount,0,'unauthorised department requests must be rejected before querying tenant records');
+});
