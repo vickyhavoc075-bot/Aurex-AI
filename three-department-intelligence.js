@@ -9,7 +9,7 @@ const n=value=>Number.isFinite(Number(value))?Number(value):0;
  * It never estimates money, infers causation, creates actions, or exposes a
  * department unless the caller has permission for it.
  */
-export function buildThreeDepartmentIntegration({access={},finance=null,sales=null,workforce=null,eventDeliveries=[],evidence=[],asOf=null}={}){
+export function buildThreeDepartmentIntegration({access={},finance=null,sales=null,workforce=null,eventDeliveries=[],evidence=[],activeWorkflows=[],asOf=null}={}){
   const visible=DEPARTMENTS.filter(department=>canSee(access,department));
   const allowedEvidence=evidence.filter(item=>{
     if(item.id==='ledger'||item.id==='cash_forecast'||item.id==='monitor')return canSee(access,'finance');
@@ -72,14 +72,14 @@ export function buildThreeDepartmentIntegration({access={},finance=null,sales=nu
     sharedBusinessContext:{status:'active',departments:visible,evidence:allowedEvidence.map(item=>item.id)},
     relationshipGraph:{status:'active',connections},
     dependencyDetection:{status:'active',signals:dependencies},
-    coordinatedWorkflowProposals:{status:'suggestions_only',items:workflowCandidates},
+    coordinatedWorkflowProposals:{status:'approval_gated_execution_available',items:workflowCandidates,active:activeWorkflows,rule:'A proposal creates no tasks. Approval creates linked department work items atomically; each task requires an authorised owner to complete it with a completion note.'},
     impactSimulation:{status:'qualitative_only',previews:impactPreviews},
     eventMonitoring:{status:'read_only',health:eventHealth},
-    closedLoopVerification:{status:'acknowledgement_only',rule:'A delivery acknowledgement is not a verified business outcome; outcome verification must reference the source record after an approved action.'},
+    closedLoopVerification:{status:'persisted_record_and_owner_attestation',activeWorkflows:activeWorkflows.map(item=>({id:item.id,status:item.status,verifiedSteps:n(item.verified_steps),totalSteps:n(item.total_steps)})),rule:'A department event acknowledgement is not a verified business outcome. A coordinated workflow is complete only when every linked department work item is persisted as completed and its authorised owner supplies a completion note; the system re-reads each source work item and stores a verification record.'},
     crossDepartmentAnomalyDetection:{status:'active_rules_based',findings:anomalies},
     permissionControlledBusinessMemory:{status:'active',evidence:allowedEvidence,departments:visible,rule:'Only authorised department facts and their evidence identifiers are included.'}
   };
-  return {version:1,asOf,departments:visible,layers,dependencySignals:dependencies,workflowCandidates,eventHealth,anomalies};
+  return {version:2,asOf,departments:visible,layers,dependencySignals:dependencies,workflowCandidates,activeWorkflows,eventHealth,anomalies};
 }
 
 
