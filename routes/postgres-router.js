@@ -2253,6 +2253,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [crypto.randomUUID(),req.user.company_id,'payroll_statutory_payment','payroll',periodReference,amountMinor,employeePart,journalId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [req.user.company_id,req.user.id,'payroll_statutory_liability_paid',liability.id,JSON.stringify({paymentId,journalId,amountMinor,employeePart,employerPart,paymentReference,authorityCode:liability.authority_code})]);
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'bank_payment',$3,$4,'verified',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,paymentId,key,JSON.stringify({verified:true,journalId,amountMinor,liabilityId:liability.id,bankTransferExecuted:false})]);
         return {status:201,posted:true,paymentId,journalId,amountMinor,employeeAmountMinor:employeePart,employerAmountMinor:employerPart,status};
       });
       if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
@@ -2295,6 +2298,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('UPDATE payroll_runs SET status=$1,updated_at=now() WHERE id=$2 AND company_id=$3',[status,run.id,req.user.company_id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
           [req.user.company_id,req.user.id,'payroll_net_salary_paid',run.id,JSON.stringify({paymentId,journalId,amountMinor,paymentReference,totalPaid,status})]);
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'bank_payment',$3,$4,'verified',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,paymentId,key,JSON.stringify({verified:true,journalId,amountMinor,payrollRunId:run.id,bankTransferExecuted:false})]);
         return {status:201,posted:true,paymentId,journalId,amountMinor,totalPaidMinor:totalPaid,status};
       });
       if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
