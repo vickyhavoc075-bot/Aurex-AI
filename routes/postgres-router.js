@@ -467,8 +467,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!employeeId||!leaveTypes.has(leaveType)||!validDate(start)||!validDate(end)||end<start||reason.length>1200)return res.status(400).json({error:'Provide an employee, leave type, valid dates and an optional short reason.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
-        const employee=(await client.query("SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2 AND status IN ('active','on_leave') FOR UPDATE",[employeeId,req.user.company_id])).rows[0];
+        const employee=(await client.query("SELECT id,work_email FROM hr_employees WHERE id=$1 AND company_id=$2 AND status IN ('active','on_leave') FOR UPDATE",[employeeId,req.user.company_id])).rows[0];
         if(!employee)throw Object.assign(new Error('Employee not found in this company.'),{status:404});
+        if(req.user.role==='user'&&String(employee.work_email||'').toLowerCase()!==String(req.user.email||'').toLowerCase())throw Object.assign(new Error('Employees may submit leave only for their own personnel record.'),{status:403});
         const overlap=await client.query("SELECT id FROM hr_leave_requests WHERE company_id=$1 AND employee_id=$2 AND status IN ('pending','approved') AND start_date<=$4::date AND end_date>=$3::date LIMIT 1",[req.user.company_id,employeeId,start,end]);
         if(overlap.rowCount)throw Object.assign(new Error('This employee already has an overlapping pending or approved leave request.'),{status:409});
         await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.leave.request',payload:{leaveType,startDate:start,endDate:end},evidence:['workforce_employee_records']});
