@@ -1657,7 +1657,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   async function enforceCompanyPolicy(client,req,{department,action,payload={},evidence=[]}={}){
     const rows=await client.query("SELECT id,enforcement,rule_json,scope_departments,status FROM company_operating_policies WHERE company_id=$1 AND status='active' AND (cardinality(scope_departments)=0 OR $2=ANY(scope_departments))",[req.user.company_id,department]);
     const result=evaluateCompanyPolicies(rows.rows,{department,action,payload,evidence});
-    await auditDepartment(client,req.user,'company_policy_evaluated',action,{department,allowed:result.allowed,approvalRequired:result.approvalRequired,decisions:result.decisions});
+    await auditDepartment(db,req.user,'company_policy_evaluated',action,{department,allowed:result.allowed,approvalRequired:result.approvalRequired,decisions:result.decisions});
     if(!result.allowed)throw Object.assign(new Error('This action is blocked by an active company operating policy.'),{status:403,policyEvaluation:result});
     if(result.approvalRequired)throw Object.assign(new Error('This action requires a separate approval under company policy.'),{status:409,policyEvaluation:result});
     return result;
