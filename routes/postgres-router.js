@@ -454,6 +454,49 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({deleted:true});
   });
 
+  router.get('/departments/workforce/leave-requests',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT l.id,l.employee_id,e.full_name,l.leave_type,l.start_date,l.end_date,l.reason,l.status,l.reviewed_by,l.reviewed_at,l.created_at FROM hr_leave_requests l JOIN hr_employees e ON e.id=l.employee_id AND e.company_id=l.company_id WHERE l.company_id=$1 ORDER BY l.created_at DESC LIMIT 1000',[req.user.company_id]);
+      res.json({leaveRequests:rows.rows});
+    }catch{res.status(500).json({error:'Leave requests could not be loaded.'});}
+  });
+  router.post('/departments/workforce/leave-requests',workforceAccess,userLimiter,async(req,res)=>{
+    try{
+      const employeeId=String(req.body?.employeeId||''),leaveType=String(req.body?.leaveType||''),start=String(req.body?.startDate||''),end=String(req.body?.endDate||''),reason=String(req.body?.reason||'').trim();
+      if(!employeeId||!leaveTypes.has(leaveType)||!validDate(start)||!validDate(end)||end<start||reason.length>1200)return res.status(400).json({error:'Provide an employee, leave type, valid dates and an optional short reason.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        const employee=(await client.query("SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2 AND status IN ('active','on_leave') FOR UPDATE",[employeeId,req.user.company_id])).rows[0];
+        if(!employee)throw Object.assign(new Error('Employee not found in this company.'),{status:404});
+        const overlap=await client.query("SELECT id FROM hr_leave_requests WHERE company_id=$1 AND employee_id=$2 AND status IN ('pending','approved') AND start_date<=$4::date AND end_date>=$3::date LIMIT 1",[req.user.company_id,employeeId,start,end]);
+        if(overlap.rowCount)throw Object.assign(new Error('This employee already has an overlapping pending or approved leave request.'),{status:409});
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.leave.request',payload:{leaveType,startDate:start,endDate:end},evidence:['workforce_employee_records']});
+        await client.query("INSERT INTO hr_leave_requests(id,company_id,employee_id,leave_type,start_date,end_date,reason,status,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8)",[id,req.user.company_id,employeeId,leaveType,start,end,reason||null,req.user.id]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'leave_requested',sourceId:id,payload:{employeeId,leaveType,startDate:start,endDate:end,status:'pending'}});
+        await auditDepartment(client,req.user,'workforce_leave_requested',id,{employeeId,leaveType,startDate:start,endDate:end});
+      });
+      res.status(201).json({id,status:'pending'});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Leave request could not be submitted.'});}
+  });
+  router.post('/departments/workforce/leave-requests/:id/review',workforceAccess,userLimiter,async(req,res)=>{
+    if(!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator approval is required to decide leave requests.'});
+    try{
+      const status=String(req.body?.status||''),rationale=String(req.body?.rationale||'').trim();
+      if(!['approved','rejected'].includes(status)||rationale.length<10)return res.status(400).json({error:'Choose approval or rejection and provide a reason of at least 10 characters.'});
+      const result=await db.transaction(async client=>{
+        const row=(await client.query("SELECT * FROM hr_leave_requests WHERE id=$1 AND company_id=$2 FOR UPDATE",[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Leave request not found.'};
+        if(row.status!=='pending')return {status:409,error:'Only pending leave requests can be reviewed.'};
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.leave.review',payload:{status},evidence:['workforce_leave_request']});
+        await client.query('UPDATE hr_leave_requests SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 AND company_id=$4',[status,req.user.id,row.id,req.user.company_id]);
+        await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:status==='approved'?'leave_approved':'leave_rejected',sourceId:row.id,payload:{employeeId:row.employee_id,status,startDate:row.start_date,endDate:row.end_date}});
+        await auditDepartment(client,req.user,'workforce_leave_'+status,row.id,{employeeId:row.employee_id,rationale});
+        return {status:200,updated:true,leaveStatus:status};
+      });
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Leave request could not be reviewed.'});}
+  });
+
   router.get('/departments/workforce/employees',workforceAccess,userLimiter,async(req,res)=>{
     try {
       const rows=await db.query('SELECT id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_at,updated_at FROM hr_employees WHERE company_id=$1 ORDER BY status,full_name LIMIT 1000',[req.user.company_id]);
@@ -485,6 +528,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const id=String(req.params.id||''),fullName=String(req.body?.fullName||'').trim(),email=String(req.body?.workEmail||'').trim().toLowerCase(),title=String(req.body?.jobTitle||'').trim(),department=String(req.body?.department||'').trim(),employmentType=String(req.body?.employmentType||'full_time'),status=String(req.body?.status||'active');
       if(!fullName||!validEmail(email)||!title||!department||!employmentTypes.has(employmentType)||!employeeStatuses.has(status))return res.status(400).json({error:'Check the employee details and status.'});
       const result=await db.transaction(async client=>{
+        await enforceCompanyPolicy(client,req,{department:'workforce',action:'workforce.employee.update',payload:{status,employmentType},evidence:['workforce_employee_records']});
         const updated=await client.query('UPDATE hr_employees SET full_name=$1,work_email=$2,job_title=$3,department=$4,manager_email=$5,employment_type=$6,status=$7,start_date=$8,updated_by=$9,updated_at=now() WHERE id=$10 AND company_id=$11 RETURNING updated_at',
           [fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id,id,req.user.company_id]);
         if(!updated.rowCount)return {notFound:true};
