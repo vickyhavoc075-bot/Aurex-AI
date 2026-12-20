@@ -15,7 +15,7 @@ import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
-import { buildVerifiedCompanyContext, normalizeActionPayload } from '../ai-intelligence-engine.js';
+import { buildVerifiedCompanyContext, normalizeActionPayload, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -1602,16 +1602,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const question=String(req.body?.question||'').trim(); if(!question||question.length>1500)return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
       const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role}),companyId=req.user.company_id;
       await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'user',question]);
-      let answer,provider='rules_fallback',model=null;
-      if(openai){ try {
-        const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
-        const response=await openai.responses.create({model:process.env.OPENAI_MODEL||'gpt-6.2-astra',instructions,input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\\n'+JSON.stringify(context)+'\\nQUESTION:\\n'+question}],store:false});
-        answer=String(response.output_text||'').trim(); if(!answer)throw new Error('The AI provider returned an empty response.'); provider='openai';model=process.env.OPENAI_MODEL||'gpt-6.2-astra';
-      } catch(error) { console.error('[AI provider fallback]',error?.message||error); } }
-      if(!answer){ const findings=(context.crossDepartment.openMonitorFindings||[]).slice(0,8).map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\\n');
-        answer='The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\\n\\nCompany: '+context.company.name+' [ledger]. Date: '+context.company.asOf+'.\\nOpen sales opportunities: '+(context.sales?context.sales.openOpportunities:'restricted')+'; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+' [sales].\\nActive employees: '+(context.workforce?context.workforce.activeEmployees:'restricted')+'; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+' [workforce].\\n'+(findings?'Monitor findings:\\n'+findings:'No open monitor findings [monitor].')+'\\nNo action was taken.'; }
+      const analysis=await runReliableAiAnalysis(openai,context,question);
+      const {answer,provider,model}=analysis;
       await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'assistant',answer]);
-      res.json({answer,provider,model,evidence:context.evidence,contextAsOf:context.company.asOf});
+      res.json({answer,provider,model,failureReason:analysis.failureReason||null,evidence:context.evidence,contextAsOf:context.company.asOf});
     } catch(error) { console.error('BUSINEST AI error:',error?.message||error);res.status(500).json({error:'BUSINEST could not assemble verified company intelligence. No action was taken.'}); }
   });
   router.get('/ai/history',async(req,res)=>{ const rows=(await db.query('SELECT role,content,created_at FROM ai_conversations WHERE company_id=$1 ORDER BY id DESC LIMIT 50',[req.user.company_id])).rows.reverse();res.json({messages:rows}); });
