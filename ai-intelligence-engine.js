@@ -57,48 +57,75 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   };
 }
 
+const median = values => {
+  const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
+  if(!sorted.length)return 0;
+  const middle=Math.floor(sorted.length/2);
+  return sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2;
+};
+
+export function detectRobustSeasonalAnomaly({currentValue,elapsedDays,month,history=[],direction='increase'}){
+  const current=Number(currentValue),days=Math.max(1,Number(elapsedDays)||1);
+  const rate=current/days*30.4375;
+  const usable=history.map(item=>{
+    const period=String(item.period||'').slice(0,10),value=Number(item.value);
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(period)||!Number.isFinite(value))return null;
+    const year=Number(period.slice(0,4)),m=Number(period.slice(5,7));
+    const monthDays=new Date(Date.UTC(year,m,0)).getUTCDate();
+    return {year,month:m,rate:value/monthDays*30.4375};
+  }).filter(Boolean).sort((a,b)=>a.year-b.year||a.month-b.month);
+  const seasonal=usable.filter(item=>item.month===Number(month));
+  const baselineSet=seasonal.length>=2?seasonal:usable.slice(-12);
+  if(baselineSet.length<6)return {detected:false,reason:'insufficient_history',sampleSize:baselineSet.length,seasonal:seasonal.length>=2};
+  const values=baselineSet.map(item=>item.rate),center=median(values);
+  const mad=median(values.map(value=>Math.abs(value-center)));
+  const scale=mad>0?1.4826*mad:Math.max(Math.abs(center)*0.08,1);
+  const robustZ=(rate-center)/scale;
+  const relative=center===0?0:(rate-center)/Math.abs(center);
+  const detected=direction==='increase'?(robustZ>=3.5&&relative>=0.25):(robustZ<=-3.5&&relative<=-0.25);
+  return {detected,rate,baseline:center,robustZ,relativeChangePct:center?Math.round(relative*100):null,sampleSize:baselineSet.length,seasonal:seasonal.length>=2};
+}
+
 export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
   const companies=(await db.query('SELECT id,base_currency FROM companies')).rows;
   const created=[];
-  const end=asOf.toISOString().slice(0,10);
-  const currentStart=monthStart(asOf);
-  const previousMonthLastDay=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth(),0)).getUTCDate();
-  const comparableDay=Math.min(asOf.getUTCDate(),previousMonthLastDay);
-  const previousEnd=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,comparableDay)).toISOString().slice(0,10);
-  const previousStart=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,1)).toISOString().slice(0,10);
+  const end=asOf.toISOString().slice(0,10),currentStart=monthStart(asOf),elapsedDays=asOf.getUTCDate();
+  const historyStart=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-24,1)).toISOString().slice(0,10);
+  const month=asOf.getUTCMonth()+1;
   for(const company of companies){
     const activeKeys=new Set();
-    const periods=(await db.query(`SELECT
+    const historyRows=(await db.query(`SELECT date_trunc('month',j.entry_date)::date AS period,
       COALESCE(SUM(l.debit_minor-l.credit_minor) FILTER(WHERE a.account_type='expense'),0) AS expenses,
       COALESCE(SUM(l.credit_minor-l.debit_minor) FILTER(WHERE a.account_type='income'),0) AS revenue
       FROM journal_entries j JOIN journal_lines l ON l.journal_entry_id=j.id AND l.company_id=j.company_id
       JOIN ledger_accounts a ON a.company_id=l.company_id AND a.code=l.account_code
-      WHERE j.company_id=$1 AND j.source_type<>'opening_balance'
-      AND j.entry_date BETWEEN $2 AND $3`,[company.id,currentStart,end])).rows[0]||{};
-    const prior=(await db.query(`SELECT
+      WHERE j.company_id=$1 AND j.source_type<>'opening_balance' AND j.entry_date >= $2 AND j.entry_date < $3
+      GROUP BY date_trunc('month',j.entry_date)::date ORDER BY period`,[company.id,historyStart,currentStart])).rows;
+    const current=(await db.query(`SELECT
       COALESCE(SUM(l.debit_minor-l.credit_minor) FILTER(WHERE a.account_type='expense'),0) AS expenses,
       COALESCE(SUM(l.credit_minor-l.debit_minor) FILTER(WHERE a.account_type='income'),0) AS revenue
       FROM journal_entries j JOIN journal_lines l ON l.journal_entry_id=j.id AND l.company_id=j.company_id
       JOIN ledger_accounts a ON a.company_id=l.company_id AND a.code=l.account_code
-      WHERE j.company_id=$1 AND j.source_type<>'opening_balance'
-      AND j.entry_date BETWEEN $2 AND $3`,[company.id,previousStart,previousEnd])).rows[0]||{};
+      WHERE j.company_id=$1 AND j.source_type<>'opening_balance' AND j.entry_date BETWEEN $2 AND $3`,[company.id,currentStart,end])).rows[0]||{};
     const rules=[
-      {key:'expense-spike',base:safeNumber(prior.expenses),actual:safeNumber(periods.expenses),threshold:1.5,kind:'expense',title:'Expense run-rate is materially higher',direction:'increase'},
-      {key:'revenue-drop',base:safeNumber(prior.revenue),actual:safeNumber(periods.revenue),threshold:.7,kind:'revenue',title:'Revenue is materially below the previous month',direction:'decrease'}
+      {key:'expense-spike',field:'expenses',direction:'increase',title:'Expense run-rate is an unusual seasonal outlier'},
+      {key:'revenue-drop',field:'revenue',direction:'decrease',title:'Revenue run-rate is an unusual seasonal outlier'}
     ];
     for(const rule of rules){
-      if(rule.base<=0)continue;
-      const breached=rule.direction==='increase'?rule.actual>rule.base*rule.threshold:rule.actual<rule.base*rule.threshold;
-      if(!breached)continue;
-      const pct=Math.round((rule.actual-rule.base)/rule.base*100);
+      const anomaly=detectRobustSeasonalAnomaly({currentValue:safeNumber(current[rule.field]),elapsedDays,month,
+        history:historyRows.map(item=>({period:item.period,value:safeNumber(item[rule.field])})),direction:rule.direction});
+      if(!anomaly.detected)continue;
       const key=company.id+':predictive:'+rule.key+':'+currentStart;
       activeKeys.add(key);
-      const detail=rule.kind+' posted-ledger total is '+pct+'% '+(pct>=0?'higher':'lower')+' than the previous comparable month-to-date period. Current comparison period: '+currentStart+' to '+end+'. Previous comparable period: '+previousStart+' to '+previousEnd+'. This is a screening alert, not a causal diagnosis.';
+      const detail=rule.field+' posted-ledger run-rate is '+anomaly.relativeChangePct+'% '+(rule.direction==='increase'?'above':'below')+
+        ' a robust '+(anomaly.seasonal?'same-calendar-month seasonal':'rolling 12-month')+' baseline. Robust z-score: '+
+        anomaly.robustZ.toFixed(2)+'. Baseline samples: '+anomaly.sampleSize+'. Current period: '+currentStart+' to '+end+
+        '. This statistical alert is a screening signal, not a causal diagnosis or a trained-ML prediction.';
       await db.query(`INSERT INTO autonomy_insights(id,company_id,dedupe_key,severity,category,title,detail,status,first_seen,last_seen)
-        VALUES($1,$2,$3,'warning','Predictive anomaly', $4,$5,'open',$6,$6)
+        VALUES($1,$2,$3,'warning','Seasonal statistical anomaly',$4,$5,'open',$6,$6)
         ON CONFLICT(dedupe_key) DO UPDATE SET detail=excluded.detail,status='open',last_seen=excluded.last_seen,resolved_at=NULL`,
         [crypto.randomUUID(),company.id,key,rule.title,detail,asOf.toISOString()]);
-      created.push({companyId:company.id,key,title:rule.title});
+      created.push({companyId:company.id,key,title:rule.title,anomaly});
     }
     const previous=(await db.query("SELECT dedupe_key FROM autonomy_insights WHERE company_id=$1 AND status='open' AND dedupe_key LIKE $2",[company.id,company.id+':predictive:%'])).rows;
     for(const item of previous)if(!activeKeys.has(item.dedupe_key))await db.query("UPDATE autonomy_insights SET status='resolved',resolved_at=$1 WHERE company_id=$2 AND dedupe_key=$3 AND status='open'",[asOf.toISOString(),company.id,item.dedupe_key]);
