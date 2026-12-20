@@ -1075,7 +1075,7 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
       seen.add(journalId);
       const row=db.prepare(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
         FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-        WHERE e.company_id=? AND e.id=? AND l.account_code=? GROUP BY e.id`).get(companyId,journalId,accountCode);
+        WHERE e.company_id=? AND e.id=? AND e.source_type<>'opening_balance' AND l.account_code=? GROUP BY e.id`).get(companyId,journalId,accountCode);
       if(!row||row.entry_date<start||row.entry_date>end) throw new Error('Matched journal '+(index+1)+' is not a transaction for this account within the statement period.');
       if(row.currency!==company.base_currency) throw new Error('Bank statement and ledger currencies must match.');
       const signed=Number(item.statementAmount);
