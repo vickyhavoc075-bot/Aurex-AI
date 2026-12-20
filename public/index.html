@@ -1769,7 +1769,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         const payload=item.payload_json||{};
         const detail=document.createElement('p');detail.textContent=(item.rationale||'')+' · '+(payload.nextAction||payload.title||payload.label||payload.leaveRequestId||payload.billJournalEntryId||'')+(payload.amountMinor?' · '+payload.amountMinor+' minor units':'');
         card.append(title,detail);
-        const actionDept=item.action_type==='sales.set_next_action'?'sales':item.action_type==='finance.set_budget_target'?'finance':item.action_type==='workforce.review_leave_request'?'workforce':payload.department;
+        const actionDept=item.action_type==='sales.set_next_action'?'sales':['finance.set_budget_target','finance.prepare_supplier_payment'].includes(item.action_type)?'finance':item.action_type==='workforce.review_leave_request'?'workforce':payload.department;
         const canApprove=admin||departments.includes(actionDept);
         if(item.status==='pending'&&canApprove){
           const approve=document.createElement('button');approve.type='button';approve.className='btn';approve.textContent='Approve & execute';
