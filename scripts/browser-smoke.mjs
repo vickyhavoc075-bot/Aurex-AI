@@ -70,7 +70,7 @@ async function provisionTestAccounts() {
       'Content-Type': 'application/json', Cookie: cookie,
       'X-AUREX-CSRF': adminSession.csrfToken, Origin: baseUrl
     },
-    body: JSON.stringify({ ...testAccounts.user, role: 'user', departments: ['finance'] })
+    body: JSON.stringify({ ...testAccounts.user, role: 'user', departments: ['finance', 'sales', 'workforce'] })
   });
   assert.equal(createUser.status, 201, await createUser.clone().text());
 
@@ -323,13 +323,59 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#settings-back').click();
     }
 
+    await page.locator('.sidebar-nav [data-view="departments"]').click();
+      await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+      await page.locator('[data-department="sales"]').click();
+      await page.locator('#sales-opportunity-form').waitFor({ state: 'visible' });
+      await page.locator('#sales-opportunity-form input[name="name"]').fill('Browser smoke opportunity');
+      await page.locator('#sales-opportunity-form input[name="customerName"]').fill('Browser smoke customer');
+      await page.locator('#sales-opportunity-form input[name="amount"]').fill('125000');
+      await page.locator('#sales-opportunity-form input[name="probability"]').fill('70');
+      await page.locator('#sales-opportunity-form button[type="submit"]').click();
+      await page.locator('#sales-opportunity-list').getByText('Browser smoke opportunity').waitFor({ state: 'visible' });
+      await page.locator('#sales-opportunity-list button', { hasText: 'Edit opportunity' }).click();
+      await page.locator('#sales-opportunity-form input[name="amount"]').fill('135000');
+      await page.locator('#sales-opportunity-form input[name="nextAction"]').fill('Follow up with CFO');
+      await page.locator('#sales-opportunity-form button[type="submit"]').click();
+      await page.locator('#sales-form-status').getByText('Opportunity updated.').waitFor({ state: 'visible' });
+
+      await page.locator('.department-preview-back').click();
+      await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+      await page.locator('[data-department="workforce"]').click();
+      await page.locator('#hr-employee-form').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-form input[name="fullName"]').fill('Browser Smoke Employee');
+      await page.locator('#hr-employee-form input[name="workEmail"]').fill('browser.smoke.employee@example.test');
+      await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Analyst');
+      await page.locator('#hr-employee-form input[name="department"]').fill('Finance');
+      await page.locator('#hr-employee-form select[name="employmentType"]').selectOption('full_time');
+      await page.locator('#hr-employee-form select[name="status"]').selectOption('active');
+      await page.locator('#hr-employee-form input[name="startDate"]').fill('2027-01-05');
+      await page.locator('#hr-employee-form button[type="submit"]').click();
+      await page.locator('#hr-employee-list').getByText('Browser Smoke Employee').waitFor({ state: 'visible' });
+
+      await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
+      await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Senior Analyst');
+      await page.locator('#hr-employee-form select[name="status"]').selectOption('on_leave');
+      await page.locator('#hr-employee-form button[type="submit"]').click();
+      await page.locator('#hr-employee-list').getByText('Senior Analyst').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-list').getByText('on_leave').waitFor({ state: 'visible' });
+
+      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: 'Browser Smoke Employee · browser.smoke.employee@example.test' });
+      await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
+      await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
+      await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
+      await page.locator('#hr-leave-form button[type="submit"]').click();
+      await page.locator('#hr-leave-list').getByText('pending').waitFor({ state: 'visible' });
+      await page.locator('#hr-leave-list button', { hasText: 'Approve' }).click();
+      await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
+
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1
     );
     assert.equal(horizontalOverflow, false, `${label}: page has horizontal viewport overflow`);
     assert.deepEqual(pageErrors, [], `${label}: uncaught browser errors`);
 
-    process.stdout.write(`PASS ${label}: login, department entry, allowed Finance tab access, account menu, settings, visible button hit targets, and viewport width.\n`);
+    process.stdout.write(`PASS ${label}: login, Finance permissions, Sales pipeline, Workforce employee editing and leave approval, account settings, button hit targets, and phone viewport.\n`);
   } finally {
     await context.close();
     await browser.close();
