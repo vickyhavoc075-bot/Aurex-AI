@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculatePayroll,buildStraightLineDepreciation,buildLoanAmortization,calculateFxRevaluation,nextRecurringDate,validateCreditDebitNote,validatePeriodClose,hashIdempotencyPayload} from '../finance-lifecycle.js';
+import {calculatePayroll,buildStraightLineDepreciation,buildLoanAmortization,calculateFxRevaluation,nextRecurringDate,validateCreditDebitNote,validatePeriodClose,hashIdempotencyPayload,calculateIndiaPayrollStatutory} from '../finance-lifecycle.js';
 
 test('payroll totals reconcile gross, deductions, employer costs and net pay',()=>{
  const x=calculatePayroll({earnings:[{amountMinor:100000},{amountMinor:25000}],employeeDeductions:[{amountMinor:15000}],employerContributions:[{amountMinor:12000}]});
@@ -38,4 +38,27 @@ test('period close blocks on incomplete posting, reconciliation, statutory or jo
 });
 test('idempotency hashes canonicalize object key order',async()=>{
  assert.equal(await hashIdempotencyPayload({b:2,a:1}),await hashIdempotencyPayload({a:1,b:2}));
+});
+
+
+test('India 2026-27 statutory payroll applies PF, ESI, Karnataka PT and declared TDS inputs',()=>{
+ const x=calculateIndiaPayrollStatutory({pfWagesMinor:3000000,esiWagesMinor:2000000,grossMonthlyWagesMinor:3000000,month:1,pfCovered:true,esiCovered:true,incomeTaxTdsMinor:5000});
+ assert.equal(x.employee.providentFundMinor,300000);
+ assert.equal(x.employer.epsMinor,208300);
+ assert.equal(x.employer.epfMinor,91700);
+ assert.equal(x.employee.esiMinor,15000);
+ assert.equal(x.employer.esiMinor,65000);
+ assert.equal(x.employee.professionalTaxMinor,20000);
+ assert.equal(x.employee.incomeTaxTdsMinor,5000);
+ assert.equal(x.employee.totalDeductionsMinor,340000);
+ assert.equal(x.employer.totalContributionsMinor,365000);
+ assert.equal(x.ruleset,'IN_2026_27_EFFECTIVE_2026_11_21');
+});
+test('India statutory payroll respects ESI coverage ceiling and Karnataka February PT',()=>{
+ const regular=calculateIndiaPayrollStatutory({esiWagesMinor:2200000,grossMonthlyWagesMinor:2600000,month:2,esiCovered:true});
+ assert.equal(regular.employee.esiMinor,0);
+ assert.equal(regular.employee.professionalTaxMinor,30000);
+ const disability=calculateIndiaPayrollStatutory({esiWagesMinor:2400000,grossMonthlyWagesMinor:2400000,month:2,esiCovered:true,employeeWithDisability:true});
+ assert.ok(disability.employee.esiMinor>0);
+ assert.equal(disability.employee.professionalTaxMinor,0);
 });
