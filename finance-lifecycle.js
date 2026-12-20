@@ -127,7 +127,7 @@ export function calculateIndiaPayrollStatutory({
   const employeeDeductionsMinor=employeePf+employeeEsi+professionalTax+tds;
   const employerContributionsMinor=employerPf+employerEsi;
   return {
-    ruleset:'IN_2026_27_EFFECTIVE_2026_11_21',
+    ruleset:'IN_2026_27_SOCIAL_SECURITY_CODE_2025_11_21_EPFO_CEILING_2026_09_17',
     currency:'INR',
     employee:{providentFundMinor:employeePf,esiMinor:employeeEsi,esiEmployeeContributionExempt:employeeEsiExempt,professionalTaxMinor:professionalTax,incomeTaxTdsMinor:tds,totalDeductionsMinor:employeeDeductionsMinor},
     employer:{providentFundMinor:employerPf,epsMinor:eps,epfMinor:epf,esiMinor:employerEsi,totalContributionsMinor:employerContributionsMinor},
