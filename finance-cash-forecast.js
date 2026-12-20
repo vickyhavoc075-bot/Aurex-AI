@@ -96,7 +96,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
       WHEN r.source_type='supplier_bill' THEN
         COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a JOIN journal_entries ae ON ae.id=a.application_journal_entry_id AND ae.company_id=a.company_id
           WHERE a.company_id=r.company_id AND a.bill_journal_entry_id=e.id AND ae.entry_date<=$2),0)
-      ELSE 0 END AS advance_minor,
+      ELSE 0 END AS advance_minor
       FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
       JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
         AND ((r.source_type='customer_invoice' AND l.account_code='1100')
