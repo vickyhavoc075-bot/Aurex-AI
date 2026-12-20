@@ -1239,6 +1239,7 @@ async function readFinanceApiResponse(response,fallback){
  if(!response.ok)throw new Error(data.error||data.message||fallback||'The Finance request failed.');
  return data;
 }
+window.readFinanceApiResponse=readFinanceApiResponse;
 function addCompanyDoc(name,file,category){
  return new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=async function(){try{
   var dataBase64=String(reader.result).split(',')[1]||'';
@@ -1629,7 +1630,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    try{
      const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read the selected file.'));reader.readAsDataURL(file)});
      const response=await fetch('/api/documents/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileName:file.name,mimeType:mime,dataBase64:base64})});
-     const data=await readFinanceApiResponse(response,'Document extraction failed.');
+     const data=await window.readFinanceApiResponse(response,'Document extraction failed.');
      latestExtraction=data.extracted;latestFile=file;showResult(latestExtraction);review.hidden=false;status.textContent='Extraction complete. Check every field before using it. No document or financial record has been saved.';
    }catch(err){status.textContent='BUSINEST could not extract this document: '+err.message}
    finally{readButton.disabled=false}
