@@ -5,7 +5,7 @@ function eventTargets(sourceType, transaction = {}) {
   const targets=new Set();
   const add=(...departments)=>departments.forEach(department=>targets.add(department));
   if(['customer_invoice','customer_receipt','customer_refund','customer_advance'].includes(type)) add('sales','customer_success','operations','strategy');
-  if(['supplier_bill','supplier_payment','supplier_advance','supplier_refund'].includes(type)) add('procurement','inventory','operations','risk');
+  if(['supplier_bill','supplier_payment','supplier_advance','supplier_refund'].includes(type)) add('procurement','operations','risk');
   if(['payroll_run','payroll_statutory_payment'].includes(type)) add('workforce','risk','operations','strategy');
   if(['tax_liability','tax_payment','gst_payment','tds_payment'].includes(type)) add('risk','strategy');
   if(['loan_received','loan_repayment','investor_funding','owner_contribution','investment_purchase','other_income_receipt'].includes(type)) add('strategy','risk','operations');
