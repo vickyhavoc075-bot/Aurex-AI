@@ -78,6 +78,12 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       WHERE constraint_schema='public' AND constraint_type='FOREIGN KEY'
     `);
     assert.ok(fk.rows[0].count >= 35, 'expected tenant and ledger foreign keys across lifecycle tables');
+    const lifecycleColumns=await client.query(`SELECT table_name,column_name FROM information_schema.columns
+      WHERE table_schema='public' AND ((table_name='finance_fx_revaluations' AND column_name='evidence_reference')
+        OR (table_name='payroll_statutory_payments' AND column_name IN ('employee_amount_minor','employer_amount_minor','request_hash'))
+        OR (table_name='payroll_net_payments' AND column_name IN ('payroll_run_id','idempotency_key','request_hash')))`);
+    const lifecycleColumnSet=new Set(lifecycleColumns.rows.map(row=>row.table_name+'.'+row.column_name));
+    for(const column of ['finance_fx_revaluations.evidence_reference','payroll_statutory_payments.employee_amount_minor','payroll_statutory_payments.employer_amount_minor','payroll_statutory_payments.request_hash','payroll_net_payments.payroll_run_id','payroll_net_payments.idempotency_key','payroll_net_payments.request_hash'])assert.ok(lifecycleColumnSet.has(column),'missing lifecycle column: '+column);
     const financeIntegrity = await client.query(`
       SELECT constraint_name FROM information_schema.table_constraints
       WHERE constraint_schema='public' AND constraint_name IN (
