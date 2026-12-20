@@ -53,7 +53,7 @@ test('India 2026-27 statutory payroll applies PF, ESI, Karnataka PT and declared
  assert.equal(x.employee.incomeTaxTdsMinor,5000);
  assert.equal(x.employee.totalDeductionsMinor,340000);
  assert.equal(x.employer.totalContributionsMinor,365000);
- assert.equal(x.ruleset,'IN_2026_27_EFFECTIVE_2026_11_21');
+ assert.equal(x.ruleset,'IN_2026_27_SOCIAL_SECURITY_CODE_2025_11_21_EPFO_CEILING_2026_09_17');
 });
 test('India statutory payroll respects ESI coverage ceiling and Karnataka February PT',()=>{
  const regular=calculateIndiaPayrollStatutory({esiWagesMinor:2200000,grossMonthlyWagesMinor:2600000,month:2,esiCovered:true});
