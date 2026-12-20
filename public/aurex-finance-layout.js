@@ -490,23 +490,13 @@
     payrollLifecycleCard.innerHTML=`
       <div class="company-head"><div><h3>Payroll lifecycle</h3><p class="sub">Create a draft, approve and post accruals, then record salary and statutory payments separately.</p></div></div>
       <form data-payroll-create class="finance-payroll-form">
-        <h4>Create monthly payroll draft · one employee</h4>
-        <div class="settings-grid">
-          <label>Employee ID<input name="employeeId" required maxlength="120" placeholder="Employee record ID"></label>
-          <label>Payroll period start<input name="periodStart" type="date" required></label>
-          <label>Payroll period end<input name="periodEnd" type="date" required></label>
-          <label>Salary payment date<input name="paymentDate" type="date" required></label>
-          <label>Gross monthly wages (₹)<input name="gross" type="number" min="0.01" step="0.01" required></label>
-          <label>PF wages (₹)<input name="pfWages" type="number" min="0" step="0.01" value="0"></label>
-          <label>ESI wages (₹)<input name="esiWages" type="number" min="0" step="0.01" value="0"></label>
-          <label>State code<input name="stateCode" required maxlength="2" placeholder="KA"></label>
-          <label>Income-tax TDS (₹)<input name="tds" type="number" min="0" step="0.01" value="0"></label>
-        </div>
-        <div class="finance-payroll-flags">
-          <label><input name="pfCovered" type="checkbox"> PF covered</label>
-          <label><input name="esiCovered" type="checkbox"> ESI covered</label>
-          <label><input name="disability" type="checkbox"> ESI disability ceiling applies</label>
-        </div>
+        <h4>Create monthly payroll draft · multiple employees</h4>
+        <div class="settings-grid"><label>Payroll period start<input name="periodStart" type="date" required></label><label>Payroll period end<input name="periodEnd" type="date" required></label><label>Salary payment date<input name="paymentDate" type="date" required></label></div>
+        <div data-payroll-employee-rows><div class="finance-payroll-employee-row" data-employee-row>
+          <div class="settings-grid"><label>Employee ID<input name="employeeId" required maxlength="120" placeholder="Employee record ID"></label><label>Gross monthly wages (₹)<input name="gross" type="number" min="0.01" step="0.01" required></label><label>PF wages (₹)<input name="pfWages" type="number" min="0" step="0.01" value="0"></label><label>ESI wages (₹)<input name="esiWages" type="number" min="0" step="0.01" value="0"></label><label>State code<input name="stateCode" required maxlength="2" placeholder="KA"></label><label>Income-tax TDS (₹)<input name="tds" type="number" min="0" step="0.01" value="0"></label></div>
+          <div class="finance-payroll-flags"><label><input name="pfCovered" type="checkbox"> PF covered</label><label><input name="esiCovered" type="checkbox"> ESI covered</label><label><input name="disability" type="checkbox"> ESI disability ceiling applies</label><button type="button" class="btn ghost" data-remove-employee>Remove employee</button></div>
+        </div></div>
+        <button type="button" class="btn ghost" data-add-employee>Add employee</button>
         <h4>Statutory due dates</h4>
         <div class="settings-grid">
           <label>EPFO due date<input name="epfoDue" type="date"></label>
@@ -544,7 +534,7 @@
         <button class="btn ghost" type="submit">Record statutory payment</button><p class="sub" role="status" data-payroll-statutory-status></p>
       </form>`;
     const lifecycleStyle=document.createElement('style');
-    lifecycleStyle.textContent='.finance-payroll-lifecycle{margin:0 0 14px;padding:15px}.finance-payroll-lifecycle h3{margin:0;font:600 16px Georgia,serif}.finance-payroll-lifecycle h4{margin:12px 0 8px;font-size:12px;color:var(--ink)}.finance-payroll-lifecycle .settings-grid{margin-bottom:10px}.finance-payroll-lifecycle label{display:grid;gap:5px;color:var(--mute);font-size:11px}.finance-payroll-lifecycle input,.finance-payroll-lifecycle select{min-width:0;width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.finance-payroll-flags{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}.finance-payroll-flags label{display:flex;align-items:center;gap:6px}.finance-payroll-flags input{width:auto;height:auto}.finance-payroll-run{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.finance-payroll-run p{margin:3px 0;color:var(--mute);font-size:11px}.finance-payroll-run-actions{display:flex;gap:6px;flex-wrap:wrap}.finance-payroll-run-actions button{font-size:11px;padding:7px 9px}';
+    lifecycleStyle.textContent='.finance-payroll-lifecycle{margin:0 0 14px;padding:15px}.finance-payroll-lifecycle h3{margin:0;font:600 16px Georgia,serif}.finance-payroll-lifecycle h4{margin:12px 0 8px;font-size:12px;color:var(--ink)}.finance-payroll-lifecycle .settings-grid{margin-bottom:10px}.finance-payroll-lifecycle label{display:grid;gap:5px;color:var(--mute);font-size:11px}.finance-payroll-lifecycle input,.finance-payroll-lifecycle select{min-width:0;width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.finance-payroll-flags{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}.finance-payroll-flags label{display:flex;align-items:center;gap:6px}.finance-payroll-flags input{width:auto;height:auto}.finance-payroll-employee-row{padding:10px 0;border-bottom:1px solid var(--line)}.finance-payroll-run{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.finance-payroll-run p{margin:3px 0;color:var(--mute);font-size:11px}.finance-payroll-run-actions{display:flex;gap:6px;flex-wrap:wrap}.finance-payroll-run-actions button{font-size:11px;padding:7px 9px}';
     document.head.append(lifecycleStyle);
     const payrollCreateForm=payrollLifecycleCard.querySelector('[data-payroll-create]'),payrollRunsHost=payrollLifecycleCard.querySelector('[data-payroll-runs]');
     const payrollNetForm=payrollLifecycleCard.querySelector('[data-payroll-net-pay]'),payrollStatutoryForm=payrollLifecycleCard.querySelector('[data-payroll-statutory-pay]');
@@ -581,14 +571,29 @@
         payrollStatutoryForm.dataset.liabilities=JSON.stringify(liabilities);
       }catch(error){payrollRunsHost.textContent=error.message}
     }
+    const employeeRowsHost=payrollLifecycleCard.querySelector('[data-payroll-employee-rows]');
+    payrollLifecycleCard.querySelector('[data-add-employee]').addEventListener('click',()=>{
+      if(employeeRowsHost.querySelectorAll('[data-employee-row]').length>=500)return;
+      const clone=employeeRowsHost.querySelector('[data-employee-row]').cloneNode(true);
+      clone.querySelectorAll('input').forEach(input=>{if(input.type==='checkbox')input.checked=false;else input.value=input.name==='pfWages'||input.name==='esiWages'||input.name==='tds'?'0':'';});
+      employeeRowsHost.append(clone);
+    });
+    employeeRowsHost.addEventListener('click',event=>{
+      const remove=event.target.closest('[data-remove-employee]');if(!remove)return;
+      const rows=employeeRowsHost.querySelectorAll('[data-employee-row]');if(rows.length>1)remove.closest('[data-employee-row]').remove();
+    });
     payrollCreateForm.addEventListener('submit',async event=>{
       event.preventDefault();const v=payrollCreateForm.elements;
-      const gross=lifecycleMinor(v.gross.value),pf=lifecycleMinor(v.pfWages.value),esi=lifecycleMinor(v.esiWages.value),tds=lifecycleMinor(v.tds.value);
-      if(!v.employeeId.value.trim()||!v.stateCode.value.trim()||gross<=0||tds>gross){payrollCreateStatus.textContent='Enter a valid employee ID, state code and payroll amounts.';return;}
+      const employees=Array.from(payrollCreateForm.querySelectorAll('[data-employee-row]')).map(row=>{
+        const field=name=>row.querySelector('[name="'+name+'"]');
+        const gross=lifecycleMinor(field('gross').value),pf=lifecycleMinor(field('pfWages').value),esi=lifecycleMinor(field('esiWages').value),tds=lifecycleMinor(field('tds').value);
+        return {employeeId:field('employeeId').value.trim(),gross,pf,esi,tds,stateCode:field('stateCode').value.trim().toUpperCase(),pfCovered:field('pfCovered').checked,esiCovered:field('esiCovered').checked,employeeWithDisability:field('disability').checked};
+      });
+      if(!employees.length||employees.some(row=>!row.employeeId||!row.stateCode||row.gross<=0||row.tds>row.gross)||new Set(employees.map(row=>row.employeeId)).size!==employees.length){payrollCreateStatus.textContent='Enter distinct employee IDs, state codes and valid payroll amounts for every employee.';return;}
       const dueDates={EPFO:v.epfoDue.value,ESIC:v.esicDue.value,KARNATAKA_COMMERCIAL_TAXES:v.ptDue.value,INCOME_TAX:v.tdsDue.value};
       if(!Object.values(dueDates).every(Boolean)){payrollCreateStatus.textContent='Enter all statutory due dates; unused liability dates will be ignored.';return;}
       const payload={periodStart:v.periodStart.value,periodEnd:v.periodEnd.value,paymentDate:v.paymentDate.value,statutoryDueDates:dueDates,
-        employees:[{employeeId:v.employeeId.value.trim(),earnings:[{code:'gross_salary',amountMinor:gross}],pfWagesMinor:pf,esiWagesMinor:esi,stateCode:v.stateCode.value.trim().toUpperCase(),pfCovered:v.pfCovered.checked,esiCovered:v.esiCovered.checked,employeeWithDisability:v.disability.checked,incomeTaxTdsMinor:tds}]};
+        employees:employees.map(row=>({employeeId:row.employeeId,earnings:[{code:'gross_salary',amountMinor:row.gross}],pfWagesMinor:row.pf,esiWagesMinor:row.esi,stateCode:row.stateCode,pfCovered:row.pfCovered,esiCovered:row.esiCovered,employeeWithDisability:row.employeeWithDisability,incomeTaxTdsMinor:row.tds}))};
       const button=payrollCreateForm.querySelector('button[type=submit]');button.disabled=true;payrollCreateStatus.textContent='Creating payroll draft…';
       try{const data=await payrollApi('/api/finance/payroll/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});payrollCreateStatus.textContent='Draft created · '+data.id+' · Net pay '+payrollMoney(data.netPayMinor/100)+'. Approve and post it below.';await refreshPayrollLifecycle();}
       catch(error){payrollCreateStatus.textContent=error.message}finally{button.disabled=false;}
