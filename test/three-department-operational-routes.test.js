@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createPostgresRouter } from '../routes/postgres-router.js';
+
+const routerSource=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+const foundation=await readFile(new URL('../db/migrations/0024_business_intelligence_foundation.sql',import.meta.url),'utf8');
+const payroll=await readFile(new URL('../db/migrations/0025_payroll_delivery_and_workflow_reliability.sql',import.meta.url),'utf8');
+
+test('PostgreSQL router exposes policies, business memory, simulations and specialist agents',()=>{
+  const router=createPostgresRouter({db:{query:async()=>({rows:[],rowCount:0}),transaction:async fn=>fn({query:async()=>({rows:[],rowCount:0})})},accessGateEnabled:true,documentStorage:{upload:async()=>({key:'k'}),download:async()=>Buffer.alloc(0),remove:async()=>{}}});
+  const paths=router.stack.filter(layer=>layer.route).map(layer=>layer.route.path);
+  for(const path of ['/ai/company-policies','/ai/company-policies/:id/activate','/ai/business-memory','/ai/decision-simulations','/ai/department-agents/:department/run','/departments/sales/delivery-capacity-check','/departments/sales/delivery-commitments','/departments/workforce/shifts','/departments/workforce/payroll-runs','/departments/workforce/payroll-runs/:id/approve','/departments/workforce/payroll-runs/:id/post','/departments/workforce/payroll-runs/:id/reconcile','/ai/workflows/:id/steps/:stepId/retry'])assert.ok(paths.includes(path),'missing route '+path);
+});
+test('shared intelligence persistence is tenant scoped and carries evidence and permissions',()=>{
+  for(const table of ['business_memory_entries','company_operating_policies','business_decision_simulations','department_agent_runs','hr_employee_documents','hr_shift_assignments','hr_capacity_forecasts'])assert.match(foundation,new RegExp('CREATE TABLE IF NOT EXISTS '+table));
+  assert.match(foundation,/visibility_departments text\[\]/);
+  assert.match(foundation,/FOREIGN KEY\(created_by,company_id\) REFERENCES app_users\(id,company_id\)/);
+});
+test('payroll, delivery capacity and retry evidence have database constraints',()=>{
+  for(const table of ['hr_payroll_runs','hr_payroll_items','sales_delivery_commitments','business_workflow_step_attempts'])assert.match(payroll,new RegExp('CREATE TABLE IF NOT EXISTS '+table));
+  assert.match(payroll,/FOREIGN KEY\(employee_id,company_id\) REFERENCES hr_employees\(id,company_id\)/);
+  assert.match(payroll,/FOREIGN KEY\(finance_journal_entry_id,company_id\) REFERENCES journal_entries\(id,company_id\)/);
+  assert.match(payroll,/UNIQUE\(step_id,attempt_no\)/);
+});
+test('sensitive actions call the company policy evaluator and HR documents require explicit permission',()=>{
+  assert.match(routerSource,/async function enforceCompanyPolicy/);
+  assert.match(routerSource,/enforceCompanyPolicy\(db,req,\{department:'finance',action:'finance\.ledger\.post'/);
+  assert.match(routerSource,/sensitiveHrRecordsAccess=requireFeaturePermission\('hr\.personnel_records'\)/);
+  assert.match(routerSource,/workflow\.step\.retry/);
+  assert.match(routerSource,/verification_json=NULL,completed_by=NULL,completed_at=NULL,verified_at=NULL/);
+});
