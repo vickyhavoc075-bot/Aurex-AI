@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS bank_aa_consents (
   created_by text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE(company_id, provider, provider_consent_id)
+  UNIQUE(company_id, provider, provider_consent_id),
+  UNIQUE(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_bank_aa_consents_company ON bank_aa_consents(company_id,created_at DESC);
 
