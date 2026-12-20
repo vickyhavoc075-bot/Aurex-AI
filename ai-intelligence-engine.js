@@ -15,7 +15,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const canSeeWorkforce=hasDepartmentAccess(role,departments,'workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
-  const [finance,cashForecast,sales,workforce,salesOperations,workforceOperations,events,workItems,departmentRecords,insights] = await Promise.all([
+  const [finance,cashForecast,sales,workforce,salesOperations,workforceOperations,events,workItems,departmentRecords,insights,workflowRows] = await Promise.all([
     canSeeFinance?buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}):Promise.resolve(null),
     canSeeFinance?buildLedgerCashForecast(db,companyId,{days:60,asOf:end}):Promise.resolve(null),
     canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
@@ -54,7 +54,11 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       COALESCE(SUM(amount_minor),0) AS amount_minor
       FROM department_operational_records WHERE company_id=$1 GROUP BY department,record_type,status ORDER BY department,record_type,status`,[companyId,end]),
     db.query(`SELECT severity,category,title,detail,last_seen FROM autonomy_insights
-      WHERE company_id=$1 AND status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 30`,[companyId])
+      WHERE company_id=$1 AND status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 30`,[companyId]),
+    db.query(`SELECT w.id,w.workflow_type,w.title,w.status,w.source_signal,w.created_at,w.approved_at,w.completed_at,
+      COUNT(s.id)::int AS total_steps,COUNT(s.id) FILTER(WHERE s.status='verified')::int AS verified_steps
+      FROM business_workflows w LEFT JOIN business_workflow_steps s ON s.workflow_id=w.id AND s.company_id=w.company_id
+      WHERE w.company_id=$1 GROUP BY w.id ORDER BY w.created_at DESC LIMIT 30`,[companyId])
   ]);
   const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
   const evidence = [
@@ -65,12 +69,18 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
     ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
   ];
+  const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance']};
+  const activeWorkflows=workflowRows.rows.filter(item=>(workflowDepartments[item.workflow_type]||[]).every(department=>hasDepartmentAccess(role,departments,department))).map(item=>({
+    id:item.id,type:item.workflow_type,title:item.title,status:item.status,sourceSignal:item.source_signal,
+    totalSteps:Number(item.total_steps||0),verifiedSteps:Number(item.verified_steps||0),
+    createdAt:item.created_at,approvedAt:item.approved_at,completedAt:item.completed_at
+  }));
   const threeDepartmentIntegration=buildThreeDepartmentIntegration({
     access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
     finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,cashPosition:finance.cashPosition,cashForecast}:null,
     sales:canSeeSales?{operations:{qualifiedUnconvertedLeads:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),quotesPendingApproval:safeNumber((salesOperations.rows[0]||{}).quotes_pending_approval),overdueActivities:safeNumber((salesOperations.rows[0]||{}).overdue_activities)}}:null,
     workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),operations:{openRequisitionHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),blockedOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).blocked_onboarding_tasks)}}:null,
-    eventDeliveries:events.rows,evidence,asOf:end
+    eventDeliveries:events.rows,evidence,activeWorkflows,asOf:end
   });
   return {
     company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
