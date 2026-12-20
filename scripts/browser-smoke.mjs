@@ -333,6 +333,11 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#sales-opportunity-form input[name="probability"]').fill('70');
       await page.locator('#sales-opportunity-form button[type="submit"]').click();
       await page.locator('#sales-opportunity-list').getByText('Browser smoke opportunity').waitFor({ state: 'visible' });
+      await page.locator('#sales-opportunity-list button', { hasText: 'Edit opportunity' }).click();
+      await page.locator('#sales-opportunity-form input[name="amount"]').fill('135000');
+      await page.locator('#sales-opportunity-form input[name="nextAction"]').fill('Follow up with CFO');
+      await page.locator('#sales-opportunity-form button[type="submit"]').click();
+      await page.locator('#sales-form-status').getByText('Opportunity updated.').waitFor({ state: 'visible' });
 
       await page.locator('.department-preview-back').click();
       await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
