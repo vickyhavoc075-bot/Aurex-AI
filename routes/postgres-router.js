@@ -1859,7 +1859,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const result=await db.transaction(async client=>{
           const statusColumn=resource==='candidates'?'stage':'status';
           const current=resource==='quotes'?(await client.query('SELECT status FROM sales_quotes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0]:null;
-          if(resource==='quotes'&&(!current||(status==='pending_approval'&&current.status!=='draft')||(status==='approved'&&current.status!=='pending_approval'&&current.status!=='draft')||(status==='rejected'&&current.status!=='pending_approval')||(status==='sent'&&current.status!=='approved')||(status==='accepted'&&current.status!=='sent')||(status==='expired'&&current.status!=='sent')))throw Object.assign(new Error('The requested quote status transition is not allowed.'),{status:409});
+          const quoteTransitions={draft:['pending_approval','approved','cancelled'],pending_approval:['approved','rejected','cancelled'],approved:['sent','cancelled'],sent:['accepted','expired','cancelled'],accepted:[],rejected:[],expired:[],cancelled:[]};
+          if(resource==='quotes'&&(!current||!quoteTransitions[current.status]?.includes(status)))throw Object.assign(new Error('The requested quote status transition is not allowed.'),{status:409});
           const updated=await client.query('UPDATE '+config.table+' SET '+statusColumn+'=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id',[status,req.params.id,req.user.company_id]);
           if(!updated.rowCount)return false;
           await auditDepartment(client,req.user,config.event+'_status_changed',req.params.id,{status});
