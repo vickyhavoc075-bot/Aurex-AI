@@ -1271,7 +1271,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(result.status).json(result);
     }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note could not be posted.'});}
   });
-  router.get('/ledger/fixed-assets',async(req,res)=>{
+  router.get('/ledger/fixed-assets',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try {
       const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
         JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
@@ -1279,7 +1279,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({assets:rows.map(row=>({...row,cost_minor:Number(row.cost_minor||0),residual_minor:Number(row.residual_minor||0),accumulated_depreciation_minor:Number(row.accumulated_depreciation_minor||0)}))});
     } catch { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
   });
-  router.post('/ledger/fixed-assets',async(req,res)=>{
+  router.post('/ledger/fixed-assets',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     const companyId=req.user.company_id;
     try {
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
@@ -1310,7 +1310,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(400).json({error:error?.message||'Fixed asset could not be registered.'});
     }
   });
-  router.post('/ledger/fixed-assets/:id/depreciate',async(req,res)=>{
+  router.post('/ledger/fixed-assets/:id/depreciate',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     const companyId=req.user.company_id;
     try {
       const row=(await db.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2',[String(req.params.id||''),companyId])).rows[0];
