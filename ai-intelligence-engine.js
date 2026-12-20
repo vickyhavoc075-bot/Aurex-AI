@@ -88,7 +88,7 @@ export function detectRobustSeasonalAnomaly({currentValue,elapsedDays,month,hist
   const rate=current/days*30.4375;
   const usable=history.map(item=>{
     const period=String(item.period||'').slice(0,10),value=Number(item.value);
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(period)||!Number.isFinite(value))return null;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(period)||!Number.isFinite(value))return null;
     const year=Number(period.slice(0,4)),m=Number(period.slice(5,7));
     const monthDays=new Date(Date.UTC(year,m,0)).getUTCDate();
     return {year,month:m,rate:value/monthDays*30.4375};
@@ -154,7 +154,7 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
 
 const ACTION_DEPARTMENTS = new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
 const BUDGET_METRICS = new Set(['revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit','gross_profit_target','inventory_limit','debt_limit','tax_liability_limit']);
-const validDate = value => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||'')) && !Number.isNaN(Date.parse(String(value)+'T00:00:00Z'));
+const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value||'')) && !Number.isNaN(Date.parse(String(value)+'T00:00:00Z'));
 
 export function hasDepartmentAccess(role,departments=[],department=''){return ['admin','developer'].includes(role)||(Array.isArray(departments)&&departments.includes(department));}
 
