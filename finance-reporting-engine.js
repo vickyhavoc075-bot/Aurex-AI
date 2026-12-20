@@ -107,7 +107,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
   const cashMovements=db.prepare(`SELECT substr(e.entry_date,1,7) AS month,
       SUM(l.debit_minor-l.credit_minor) AS net_minor
     FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-    WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020')
+    WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020') AND e.source_type<>'opening_balance'
     GROUP BY substr(e.entry_date,1,7) ORDER BY month`).all(companyId,from,to);
 
   // Management cash-flow classification uses the transaction's recorded source type.
@@ -118,7 +118,7 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
   const cashFlowEntries=db.prepare(`SELECT e.id,e.entry_date,e.source_type,e.source_id,e.description,
       SUM(l.debit_minor-l.credit_minor) AS net_minor
     FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-    WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020')
+    WHERE e.company_id=? AND e.entry_date BETWEEN ? AND ? AND l.account_code IN ('1000','1010','1020') AND e.source_type<>'opening_balance'
     GROUP BY e.id,e.entry_date,e.source_type,e.source_id,e.description
     ORDER BY e.entry_date,e.created_at,e.id`).all(companyId,from,to).map(row=>({
       ...row,
@@ -245,7 +245,7 @@ async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={
   const cashMovementResult=await db.query(`SELECT to_char(e.entry_date,'YYYY-MM') AS month,
       SUM(l.debit_minor-l.credit_minor) AS net_minor
     FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-    WHERE e.company_id=$1 AND e.entry_date BETWEEN $2 AND $3 AND l.account_code IN ('1000','1010','1020')
+    WHERE e.company_id=$1 AND e.entry_date BETWEEN $2 AND $3 AND l.account_code IN ('1000','1010','1020') AND e.source_type<>'opening_balance'
     GROUP BY to_char(e.entry_date,'YYYY-MM') ORDER BY month`,[companyId,from,to]);
   const cashMovements=cashMovementResult.rows.map(r=>({...r,net_minor:money(r.net_minor)}));
 
@@ -255,7 +255,7 @@ async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={
   const cashFlowResult=await db.query(`SELECT e.id,e.entry_date,e.source_type,e.source_id,e.description,
       SUM(l.debit_minor-l.credit_minor) AS net_minor
     FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-    WHERE e.company_id=$1 AND e.entry_date BETWEEN $2 AND $3 AND l.account_code IN ('1000','1010','1020')
+    WHERE e.company_id=$1 AND e.entry_date BETWEEN $2 AND $3 AND l.account_code IN ('1000','1010','1020') AND e.source_type<>'opening_balance'
     GROUP BY e.id,e.entry_date,e.source_type,e.source_id,e.description,e.created_at
     ORDER BY e.entry_date,e.created_at,e.id`,[companyId,from,to]);
   const cashFlowEntries=cashFlowResult.rows.map(row=>({...row,net_minor:money(row.net_minor),
