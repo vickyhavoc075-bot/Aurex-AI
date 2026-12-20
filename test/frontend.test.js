@@ -50,6 +50,15 @@ test('document intelligence accepts supported office formats', () => {
   assert.ok(html.includes('Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV'));
 });
 
+test('Finance document APIs handle rate limits and non-JSON responses safely', () => {
+  assert.match(html, /async function readFinanceApiResponse/);
+  assert.match(html, /response\.status===429/);
+  assert.match(html, /readFinanceApiResponse\(response,'Document extraction failed\.'/);
+  assert.match(html, /readFinanceApiResponse\(response,'Document upload failed\.'/);
+  assert.match(html, /readFinanceApiResponse\(ledgerResponse,'Ledger posting failed\.'/);
+  assert.ok(html.includes('accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx,.csv"'));
+});
+
 test('company document categories expose only supported modern Office formats', () => {
   assert.ok(html.includes("accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'"));
   assert.ok(!html.includes("accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'"));
