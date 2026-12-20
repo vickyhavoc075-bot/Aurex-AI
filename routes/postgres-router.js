@@ -2053,7 +2053,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const gross=earnings.reduce((n,x)=>n+x.amountMinor,0);
         const statutory=calculateIndiaPayrollStatutory({
           pfWagesMinor:employee.pfWagesMinor||0,esiWagesMinor:employee.esiWagesMinor||0,
-          grossMonthlyWagesMinor:gross,month,stateCode:employee.stateCode||'IN',
+          grossMonthlyWagesMinor:gross,month,payrollPeriodStart:start,payrollPeriodEnd:end,stateCode:employee.stateCode||'IN',
           pfCovered:employee.pfCovered===true,esiCovered:employee.esiCovered===true,
           esiCoverageContinues:employee.esiCoverageContinues===true,dailyWageMinor:employee.dailyWageMinor==null?null:employee.dailyWageMinor,
           employeeWithDisability:employee.employeeWithDisability===true,
