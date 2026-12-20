@@ -42,6 +42,19 @@ test('transaction commits successful work and always releases its client', async
   assert.equal(db.pool.options.ssl.rejectUnauthorized, true);
 });
 
+test('PostgreSQL SSL can be disabled explicitly for local test services', () => {
+  class FakePool {
+    constructor(options) { this.options = options; }
+    on() {}
+  }
+  const db = createPostgresDatabase({
+    connectionString: 'postgres://user:pass@localhost:5432/test',
+    PoolClass: FakePool,
+    ssl: false
+  });
+  assert.equal(db.pool.options.ssl, false);
+});
+
 test('transaction rolls back on failure and releases its client', async () => {
   const calls = [];
   const client = {
