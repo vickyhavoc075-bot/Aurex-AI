@@ -151,7 +151,7 @@ test('PostgreSQL bank reconciliation accepts a zero statement closing balance',a
     },
     async transaction(work){return work({async query(sql){if(sql.includes('AS balance_minor'))return {rows:[{balance_minor:'0'}]};if(sql.includes('AS net_minor'))return {rows:[{net_minor:'0'}]};return {rows:[],rowCount:1};}});}
   };
-  const result=await reconcileBankPostgres(db,{companyId:'co-1',actorUserId:'user-1',accountCode:'1010',statementStart:'2026-12-01',statementEnd:'2026-12-31',statementClosingBalance:0,matchedEntries:[]});
+  const result=await reconcileBankPostgres(db,{companyId:'co-1',actorUserId:'user-1',accountCode:'1020',statementStart:'2026-12-01',statementEnd:'2026-12-31',statementClosingBalance:0,matchedEntries:[]});
   assert.equal(result.reconciled,true);
   assert.equal(result.statementClosingMinor,0);
   assert.equal(result.differenceMinor,0);
