@@ -1873,7 +1873,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           const updateValues=[status,req.params.id,req.user.company_id];
           if(resource!=='activities'){setParts.push('updated_by=$4');updateValues.push(req.user.id);}
           if(resource==='quotes'){
-            setParts.push("approved_by=CASE WHEN $1='approved' THEN $4 WHEN $1='rejected' THEN $4 ELSE approved_by END");
+            setParts.push("approved_by=CASE WHEN $1='approved' THEN $4 WHEN $1='rejected' THEN NULL ELSE approved_by END");
             setParts.push("approved_at=CASE WHEN $1='approved' THEN now() WHEN $1='rejected' THEN NULL ELSE approved_at END");
           }
           const updated=await client.query('UPDATE '+config.table+' SET '+setParts.join(',')+' WHERE id=$2 AND company_id=$3 RETURNING id',updateValues);
