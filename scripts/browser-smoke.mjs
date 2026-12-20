@@ -24,8 +24,8 @@ const server = spawn(process.execPath, ['server.js'], {
   },
   stdio: ['ignore','pipe','pipe']
 });
-server.stdout.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
-server.stderr.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
+server.stdout.on('data',chunk=>{serverLogs.push(String(chunk).slice(0,1000));process.stdout.write(chunk);});
+server.stderr.on('data',chunk=>{serverLogs.push(String(chunk).slice(0,1000));process.stderr.write(chunk);});
 server.on('error',error=>{serverLogs.push('SERVER SPAWN ERROR: '+error.message);});
 server.on('exit',(code,signal)=>{process.stdout.write('SERVER EXIT '+JSON.stringify({code,signal})+'\\n');});
 
@@ -129,7 +129,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   const pageErrors = [];
   const failedRequests=[];
   const apiResponses=[];
-  page.on('response',response=>{if(/\/api\/(auth\/login|auth\/session|permissions\/me|finance\/workspace-state)/.test(response.url()))apiResponses.push({url:response.url(),status:response.status()});});
+  page.on('response',response=>{if(/\/api\/(auth\/login|auth\/session|permissions\/me|finance\/workspace-state|departments\/finance\/business-events)/.test(response.url()))apiResponses.push({url:response.url(),status:response.status()});});
   page.on('requestfailed',request=>failedRequests.push({url:request.url(),failure:request.failure()?.errorText||''}));
   page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
@@ -390,6 +390,29 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-list button', { hasText: 'Approve' }).click();
       await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
       await auditVisibleButtonHitTargets(page, label + ' Leave actions');
+
+      if (accessType !== 'user') {
+        await page.locator('.department-preview-back').click();
+        await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+        if (contextOptions.isMobile) {
+          await page.locator('#select-finance').evaluate(button => button.click());
+        } else {
+          await page.locator('#select-finance').click();
+        }
+        await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
+        await page.locator('#finance-tab-activity').click();
+        const impactEvents = page.locator('#finance-impact-events');
+        await impactEvents.waitFor({ state: 'visible' });
+        await page.waitForTimeout(500);
+        const impactText = await impactEvents.textContent();
+        assert.ok(impactText.includes('sales · opportunity updated'), `${label}: Finance impact inbox missing Sales update: ${impactText}; API responses=${JSON.stringify(apiResponses)}`);
+        await impactEvents.getByText('Browser smoke opportunity').first().waitFor({ state: 'visible' });
+        await impactEvents.getByText('workforce · employee updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+        await impactEvents.getByText('Analyst').first().waitFor({ state: 'visible' });
+        const salesEvent = impactEvents.locator('.finance-user-activity-row').filter({ hasText: 'sales · opportunity updated' }).first();
+        await salesEvent.getByRole('button', { name: 'Acknowledge review' }).click();
+        await salesEvent.waitFor({ state: 'detached' });
+      }
 
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1

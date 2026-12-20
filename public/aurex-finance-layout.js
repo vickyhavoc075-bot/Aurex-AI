@@ -528,12 +528,12 @@
     panelMap.intelligence.append(intro('Intelligence','AI-powered insights, explanations and business signals for your Finance workspace.'));
     if(insightsCard)panelMap.intelligence.append(insightsCard);if(ai)panelMap.intelligence.append(ai);
     panelMap.activity.append(intro('Activity & audit trail','Review actions recorded in this workspace.'));
-    const impactInbox=document.createElement('section');impactInbox.className='finance-user-recent-activity';impactInbox.style.marginBottom='16px';
+    const impactInbox=document.createElement('section');impactInbox.id='finance-impact-inbox';impactInbox.className='finance-user-recent-activity';impactInbox.style.marginBottom='16px';
     const impactHead=document.createElement('div');impactHead.className='finance-user-activity-head';
     const impactCopy=document.createElement('div'),impactTitle=document.createElement('h3'),impactNote=document.createElement('p');
     impactTitle.textContent='Business impact inbox';impactNote.textContent='Sales and Workforce changes that may affect financial forecasts and business capacity. These are signals, not posted cash.';
-    impactCopy.append(impactTitle,impactNote);const impactRefresh=document.createElement('button');impactRefresh.type='button';impactRefresh.textContent='Refresh';impactHead.append(impactCopy,impactRefresh);
-    const impactList=document.createElement('div');impactList.className='finance-user-activity-list';impactList.setAttribute('aria-live','polite');impactInbox.append(impactHead,impactList);panelMap.activity.append(impactInbox);
+    impactCopy.append(impactTitle,impactNote);const impactRefresh=document.createElement('button');impactRefresh.id='finance-impact-refresh';impactRefresh.type='button';impactRefresh.textContent='Refresh';impactHead.append(impactCopy,impactRefresh);
+    const impactList=document.createElement('div');impactList.id='finance-impact-events';impactList.className='finance-user-activity-list';impactList.setAttribute('aria-live','polite');impactInbox.append(impactHead,impactList);panelMap.activity.append(impactInbox);
     async function refreshFinanceImpactInbox(){
       impactRefresh.disabled=true;impactList.textContent='Loading cross-department business events…';
       try{
