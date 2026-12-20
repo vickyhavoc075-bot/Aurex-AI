@@ -14,7 +14,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const canSeeWorkforce=hasDepartmentAccess(role,departments,'workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
-  const [finance,cashForecast,sales,workforce,events,workItems,departmentRecords,insights] = await Promise.all([
+  const [finance,cashForecast,sales,workforce,salesOperations,workforceOperations,events,workItems,departmentRecords,insights] = await Promise.all([
     canSeeFinance?buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}):Promise.resolve(null),
     canSeeFinance?buildLedgerCashForecast(db,companyId,{days:60,asOf:end}):Promise.resolve(null),
     canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
@@ -28,6 +28,22 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       COUNT(*) FILTER(WHERE status='inactive')::int AS inactive_count,
       (SELECT COUNT(*)::int FROM hr_leave_requests WHERE company_id=$1 AND status='pending') AS pending_leave_count
       FROM hr_employees WHERE company_id=$1`,[companyId]) : Promise.resolve({rows:[{}]}),
+    canSeeSales ? db.query(`SELECT
+      (SELECT COUNT(*)::int FROM sales_leads WHERE company_id=$1 AND status IN ('new','contacted','qualified')) AS active_leads,
+      (SELECT COUNT(*)::int FROM sales_leads WHERE company_id=$1 AND status='qualified' AND converted_opportunity_id IS NULL) AS qualified_unconverted_leads,
+      (SELECT COUNT(*)::int FROM sales_quotes WHERE company_id=$1 AND status='pending_approval') AS quotes_pending_approval,
+      (SELECT COUNT(*)::int FROM sales_quotes WHERE company_id=$1 AND status IN ('sent','accepted')) AS live_quotes,
+      (SELECT COALESCE(SUM(total_minor),0)::bigint FROM sales_quotes WHERE company_id=$1 AND status IN ('sent','accepted') AND currency=$2) AS live_quote_value_minor,
+      (SELECT COUNT(*)::int FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at < now()) AS overdue_activities,
+      (SELECT COUNT(*)::int FROM sales_targets WHERE company_id=$1 AND period_start<=$3::date AND period_end>=$3::date AND currency=$2) AS active_targets`,[companyId,company.base_currency,end]) : Promise.resolve({rows:[{}]}),
+    canSeeWorkforce ? db.query(`SELECT
+      (SELECT COUNT(*)::int FROM hr_requisitions WHERE company_id=$1 AND status='open') AS open_requisitions,
+      (SELECT COALESCE(SUM(headcount),0)::int FROM hr_requisitions WHERE company_id=$1 AND status='open') AS open_requisition_headcount,
+      (SELECT COUNT(*)::int FROM hr_candidates WHERE company_id=$1 AND stage IN ('applied','screening','interview','offer')) AS active_candidates,
+      (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status IN ('open','in_progress','blocked') AND due_date<$2::date) AS overdue_onboarding_tasks,
+      (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked') AS blocked_onboarding_tasks,
+      (SELECT COUNT(*)::int FROM hr_performance_reviews WHERE company_id=$1 AND status IN ('draft','submitted')) AS outstanding_reviews,
+      (SELECT COUNT(*)::int FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2::date AND status IN ('absent','half_day')) AS attendance_exceptions_today`,[companyId,end]) : Promise.resolve({rows:[{}]}),
     db.query(`SELECT target_department,status,COUNT(*)::int AS count
       FROM business_event_deliveries WHERE company_id=$1 GROUP BY target_department,status ORDER BY target_department,status`,[companyId]),
     db.query(`SELECT department,COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status IN ('open','in_progress','blocked'))::int AS open
@@ -42,8 +58,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
   const evidence = [
     ...(canSeeFinance?[{id:'ledger',source:'Posted general ledger',verified:true,asOf:end},{id:'cash_forecast',source:'60-day ledger cash forecast with recorded assumptions; forecast values are estimates',verified:true,asOf:end}]:[]),
-    ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end}]:[]),
-    ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end}]:[]),
+    ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end},{id:'sales_operations',source:'Sales leads, quotes, activities and active target aggregates',verified:true,asOf:end}]:[]),
+    ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end},{id:'workforce_operations',source:'HR attendance, hiring pipeline, onboarding and performance review aggregates',verified:true,asOf:end}]:[]),
     ...(departments.length||['admin','developer'].includes(role)?[{id:'events',source:'Cross-department event delivery register',verified:true,asOf:end},{id:'department_work_items',source:'Approved department work-item register for authorised departments',verified:true,asOf:end}]:[]),
     ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
     ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
@@ -55,10 +71,49 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
     sales:canSeeSales?{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
       weightedPipelineMinor:safeNumber(s.weighted_pipeline_minor),staleOpportunities:safeNumber(s.stale_count),
-      overdueCloseDates:safeNumber(s.overdue_close_count)}:null,
+      overdueCloseDates:safeNumber(s.overdue_close_count),operations:{
+        activeLeads:safeNumber((salesOperations.rows[0]||{}).active_leads),
+        qualifiedUnconvertedLeads:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),
+        quotesPendingApproval:safeNumber((salesOperations.rows[0]||{}).quotes_pending_approval),
+        liveQuotes:safeNumber((salesOperations.rows[0]||{}).live_quotes),
+        liveQuoteValueMinor:safeNumber((salesOperations.rows[0]||{}).live_quote_value_minor),
+        overdueActivities:safeNumber((salesOperations.rows[0]||{}).overdue_activities),
+        activeTargets:safeNumber((salesOperations.rows[0]||{}).active_targets)
+      }}:null,
     workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),onLeave:safeNumber(h.on_leave_count),
-      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count)}:null,
+      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count),operations:{
+        openRequisitions:safeNumber((workforceOperations.rows[0]||{}).open_requisitions),
+        openRequisitionHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),
+        activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),
+        overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),
+        blockedOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).blocked_onboarding_tasks),
+        outstandingReviews:safeNumber((workforceOperations.rows[0]||{}).outstanding_reviews),
+        attendanceExceptionsToday:safeNumber((workforceOperations.rows[0]||{}).attendance_exceptions_today)
+      }}:null,
     crossDepartment:{
+      integration:{
+        financeSales:canSeeFinance&&canSeeSales?{
+          cashForecastAvailable:true,
+          weightedSalesPipelineMinor:safeNumber(s.weighted_pipeline_minor),
+          liveQuoteValueMinor:safeNumber((salesOperations.rows[0]||{}).live_quote_value_minor),
+          qualifiedLeadsAwaitingConversion:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),
+          overdueSalesFollowUps:safeNumber((salesOperations.rows[0]||{}).overdue_activities),
+          interpretation:'Sales pipeline and quotes are commercial indicators, not posted cash or booked revenue. Compare them with the posted-ledger cash forecast; do not add pipeline values to cash.'
+        }:null,
+        financeWorkforce:canSeeFinance&&canSeeWorkforce?{
+          activeEmployees:safeNumber(h.active_count),
+          openHiringHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),
+          overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),
+          pendingLeaveApprovals:safeNumber(h.pending_leave_count),
+          interpretation:'Hiring demand and workforce obligations should be reviewed against Finance cash and approved payroll records. Headcount is not a payroll expense estimate.'
+        }:null,
+        salesWorkforce:canSeeSales&&canSeeWorkforce?{
+          openOpportunities:safeNumber(s.open_count),
+          activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),
+          openHiringHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),
+          interpretation:'Compare sales capacity demand with open hiring and candidate pipeline; no causal link is assumed.'
+        }:null
+      },
       departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
         .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
         .map(department=>({
@@ -278,7 +333,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     };
   };
   if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
-  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, but do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
       input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\n'+JSON.stringify(context)+'\nQUESTION:\n'+question}],store:false},{timeout:30000,maxRetries:2});
