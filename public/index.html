@@ -1771,7 +1771,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       const title=document.createElement('b');title.textContent=workflow.title+' · '+workflow.status.replaceAll('_',' ');
       const meta=document.createElement('p');meta.className='sub';meta.textContent='Signal: '+workflow.source_signal+' · '+(workflow.verification_json?.verifiedSteps||0)+'/'+(workflow.verification_json?.totalSteps||workflow.steps.length)+' steps verified';
       card.append(title,meta);
-      if(workflow.status==='proposed'){
+      if(workflow.status==='proposed'&&workflow.canManage){
         const approve=document.createElement('button');approve.type='button';approve.className='btn';approve.textContent='Approve and create all department tasks';
         approve.addEventListener('click',async()=>{try{await workflowRequest('/'+encodeURIComponent(workflow.id)+'/approve');workflowStatus.textContent='Approved. All department tasks were created in one transaction.';await loadWorkflows();}catch(error){workflowStatus.textContent=error.message;}});
         const reject=document.createElement('button');reject.type='button';reject.className='btn secondary';reject.textContent='Reject workflow';
@@ -1791,7 +1791,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         }
         card.append(item);
       });
-      if(['in_progress','completed'].includes(workflow.status)){
+      if(['in_progress','completed'].includes(workflow.status)&&workflow.canManage){
         const verify=document.createElement('button');verify.type='button';verify.className='btn secondary';verify.textContent='Re-check workflow outcome';
         verify.addEventListener('click',async()=>{try{const result=await workflowRequest('/'+encodeURIComponent(workflow.id)+'/verify');workflowStatus.textContent=result.completed?'Every linked work item passed verification.':'Verification checked; one or more department tasks remain incomplete.';await loadWorkflows();}catch(error){workflowStatus.textContent=error.message;}});
         card.append(verify);
