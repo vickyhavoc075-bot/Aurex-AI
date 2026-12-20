@@ -59,7 +59,9 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
   const created=[];
   const end=asOf.toISOString().slice(0,10);
   const currentStart=monthStart(asOf);
-  const previousEnd=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth(),0)).toISOString().slice(0,10);
+  const previousMonthLastDay=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth(),0)).getUTCDate();
+  const comparableDay=Math.min(asOf.getUTCDate(),previousMonthLastDay);
+  const previousEnd=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,comparableDay)).toISOString().slice(0,10);
   const previousStart=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,1)).toISOString().slice(0,10);
   for(const company of companies){
     const periods=(await db.query(`SELECT
@@ -86,7 +88,7 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
       if(!breached)continue;
       const pct=Math.round((rule.actual-rule.base)/rule.base*100);
       const key=company.id+':predictive:'+rule.key+':'+currentStart;
-      const detail=rule.kind+' posted-ledger total is '+pct+'% '+(pct>=0?'higher':'lower')+' than the previous full month. Current comparison period: '+currentStart+' to '+end+'. Previous period: '+previousStart+' to '+previousEnd+'. This is a screening alert, not a causal diagnosis.';
+      const detail=rule.kind+' posted-ledger total is '+pct+'% '+(pct>=0?'higher':'lower')+' than the previous full month. Current comparison period: '+currentStart+' to '+end+'. Previous comparable period: '+previousStart+' to '+previousEnd+'. This is a screening alert, not a causal diagnosis.';
       await db.query(`INSERT INTO autonomy_insights(id,company_id,dedupe_key,severity,category,title,detail,status,first_seen,last_seen)
         VALUES($1,$2,$3,'warning','Predictive anomaly', $4,$5,'open',$6,$6)
         ON CONFLICT(dedupe_key) DO UPDATE SET detail=excluded.detail,status='open',last_seen=excluded.last_seen,resolved_at=NULL`,
