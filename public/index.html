@@ -1767,7 +1767,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         const card=document.createElement('div');card.className='ins';
         const title=document.createElement('b');title.textContent=item.action_type+' · '+item.status;
         const payload=item.payload_json||{};
-        const detail=document.createElement('p');detail.textContent=(item.rationale||'')+' · '+(payload.nextAction||payload.title||payload.label||payload.leaveRequestId||'');
+        const detail=document.createElement('p');detail.textContent=(item.rationale||'')+' · '+(payload.nextAction||payload.title||payload.label||payload.leaveRequestId||payload.billJournalEntryId||'')+(payload.amountMinor?' · '+payload.amountMinor+' minor units':'');
         card.append(title,detail);
         const actionDept=item.action_type==='sales.set_next_action'?'sales':item.action_type==='finance.set_budget_target'?'finance':item.action_type==='workforce.review_leave_request'?'workforce':payload.department;
         const canApprove=admin||departments.includes(actionDept);
@@ -1778,7 +1778,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
           reject.addEventListener('click',()=>decide(item.id,'reject'));
           card.append(approve,reject);
         }
-        if(item.outcome_json&&item.outcome_json.verified){const verified=document.createElement('p');verified.textContent='Outcome verified: '+item.outcome_json.value;card.append(verified);}
+        if(item.outcome_json&&item.outcome_json.verified){const verified=document.createElement('p');verified.textContent='Outcome verified: '+JSON.stringify(item.outcome_json.value)+(item.outcome_json.externalTransferSent===false?' · No external transfer was sent.':item.outcome_json.status==='awaiting_bank_execution'?' · Awaiting bank execution.':'');card.append(verified);}
         list.append(card);
       });
     }catch(error){status.textContent=error.message;}
