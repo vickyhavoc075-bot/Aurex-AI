@@ -660,7 +660,16 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/post-transaction',async(req,res)=>{
     try {
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction,documentId:req.body?.documentId||null,idempotencyKey:req.get('Idempotency-Key')||null});
+      const transaction={...(req.body?.transaction||{})};
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)throw Object.assign(new Error('Company ledger was not found.'),{status:404});
+      const requestedCurrency=String(transaction.currency||company.base_currency).toUpperCase();
+      if(requestedCurrency!==String(company.base_currency).toUpperCase()){
+        const fx=await fetchFxRate(db,requestedCurrency,company.base_currency,{date:String(transaction.date||'')});
+        if(fx.stale)throw Object.assign(new Error('The exchange-rate provider returned only a stale cached rate. Foreign-currency posting is paused until a fresh rate is available.'),{status:503});
+        transaction.fxRate=fx;
+      }
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction,documentId:req.body?.documentId||null,idempotencyKey:req.get('Idempotency-Key')||null});
       res.status(201).json(result);
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
