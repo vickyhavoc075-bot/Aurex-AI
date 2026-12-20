@@ -657,6 +657,22 @@ html,body{overflow-x:auto}
       <textarea id="ai-record-rationale" maxlength="1200" placeholder="Evidence and reason for this record" required></textarea>
       <button class="btn" type="submit">Submit operational record for approval</button>
     </form>
+    <div class="ins" id="ai-workflow-panel" style="margin-top:14px">
+      <h3 style="margin-top:0">Coordinated workflows · Finance, Sales and HR</h3>
+      <p class="sub">Propose a multi-department plan from a current verified dependency. Approval creates linked tasks for each department. Each task owner records completion; BUSINEST re-reads the saved task before marking the workflow complete.</p>
+      <form id="ai-workflow-form" style="display:grid;gap:8px">
+        <select id="ai-workflow-type" required>
+          <option value="">Choose a coordinated workflow</option>
+          <option value="sales_workforce_delivery_alignment">Sales + HR delivery alignment (includes Finance review)</option>
+          <option value="quote_to_cash_readiness">Quote approval + cash-readiness</option>
+          <option value="hiring_budget_readiness">Hiring + budget readiness</option>
+        </select>
+        <textarea id="ai-workflow-rationale" maxlength="2000" minlength="12" placeholder="Why should these departments coordinate? Use the current evidence." required></textarea>
+        <button class="btn" type="submit">Propose coordinated workflow</button>
+      </form>
+      <p class="sub" id="ai-workflow-status" aria-live="polite"></p>
+      <div id="ai-workflow-list" style="display:grid;gap:8px"></div>
+    </div>
     <div id="ai-action-list" style="display:grid;gap:8px"></div>
   </div>
 </section>
