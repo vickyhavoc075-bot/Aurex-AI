@@ -81,7 +81,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
   const date=validDate(asOf,'Forecast date');
   const horizon=Math.max(7,Math.min(180,Math.trunc(Number(days)||60))),horizonEnd=shiftDate(date,horizon);
   const report=await buildLedgerFinancialReport(db,companyId,{asOf:date});
-  const [preferences,items,cashActivity,salesPipelineRows]=await Promise.all([
+  const [preferences,items,cashActivity,salesPipelineRows,payrollNetRows]=await Promise.all([
     db.query('SELECT cash_buffer_minor,collection_speed_days,recurring_flows_json FROM company_finance_preferences WHERE company_id=$1',[companyId]),
     db.query(`SELECT r.source_type,r.party_key,r.external_reference,r.due_date,r.expected_date,e.entry_date,
       SUM(CASE WHEN r.source_type='customer_invoice' THEN l.debit_minor ELSE l.credit_minor END) AS gross_minor,
@@ -114,7 +114,12 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
       COALESCE(SUM(CASE WHEN currency=$4 AND expected_close_date BETWEEN $2 AND $3 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS within_horizon_weighted_minor,
       COUNT(*) FILTER(WHERE currency=$4 AND expected_close_date IS NULL)::int AS missing_close_date_count,
       COUNT(*) FILTER(WHERE currency<>$4)::int AS other_currency_count
-      FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost')`,[companyId,date,horizonEnd,report.currency])
+      FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost')`,[companyId,date,horizonEnd,report.currency]),
+    db.query(`SELECT r.id,r.period_start,r.period_end,r.payment_date,r.net_pay_minor,
+      COALESCE((SELECT SUM(p.amount_minor) FROM payroll_net_payments p WHERE p.company_id=r.company_id AND p.payroll_run_id=r.id),0) AS paid_minor
+      FROM payroll_runs r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+      WHERE r.company_id=$1 AND r.status IN ('posted','paid') AND e.entry_date<=$2
+      ORDER BY COALESCE(r.payment_date,r.period_end),r.period_start`,[companyId,date])
   ]);
   const preferencesRow=preferences.rows[0]||{},flows=Array.isArray(preferencesRow.recurring_flows_json)?preferencesRow.recurring_flows_json:[];
   const receivables=[],payables=[],taxes=[],payrollDues=[];
@@ -124,9 +129,10 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
     const item={party:row.party_key,reference:row.external_reference,balanceMinor:balance,expectedDate,dueDate:row.due_date?String(row.due_date).slice(0,10):null};
     if(row.source_type==='customer_invoice')receivables.push(item);
     else if(row.source_type==='supplier_bill')payables.push(item);
-    else if(row.source_type==='payroll_run')payrollDues.push(item);
+    else if(row.source_type==='payroll_run')payrollDues.push({...item,party:'Payroll statutory dues'});
     else taxes.push(item);
   }
+  for(const row of payrollNetRows.rows){const balance=Math.max(0,Number(row.net_pay_minor)-Number(row.paid_minor||0));if(balance<=0)continue;const expectedDate=row.payment_date?String(row.payment_date).slice(0,10):String(row.period_end).slice(0,10);payrollDues.push({party:'Net salaries payable',reference:String(row.period_start).slice(0,10)+'/'+String(row.period_end).slice(0,10),balanceMinor:balance,expectedDate,dueDate:expectedDate});}
   const result=calculateLedgerCashForecast({asOf:date,days,openingCashMinor:report.cashPosition.cashMinor,
     cashBufferMinor:preferencesRow.cash_buffer_minor,collectionSpeedDays:preferencesRow.collection_speed_days,
     receivables,payables,taxes,payrollDues,recurringFlows:flows,hasCashLedgerActivity:Number(cashActivity.rows[0]?.count||0)>0});
