@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS hr_payroll_runs (
   period_start date NOT NULL,
   period_end date NOT NULL,
   currency char(3) NOT NULL DEFAULT 'INR',
-  status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','prepared','reviewed','approved','posted','reconciled','cancelled')),
+  status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','prepared','reviewed','approved','posting','posted','reconciled','cancelled')),
   gross_minor bigint NOT NULL DEFAULT 0 CHECK(gross_minor>=0),
   employee_deductions_minor bigint NOT NULL DEFAULT 0 CHECK(employee_deductions_minor>=0),
   employer_contributions_minor bigint NOT NULL DEFAULT 0 CHECK(employer_contributions_minor>=0),
