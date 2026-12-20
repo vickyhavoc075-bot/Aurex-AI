@@ -194,7 +194,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     let recurringContext=null;
     if(recurringSchedule){
       const scheduleId=String(recurringSchedule.scheduleId||''),scheduledDate=String(recurringSchedule.scheduledDate||'');
-      if(!scheduleId||!/^\\d{4}-\\d{2}-\\d{2}$/.test(scheduledDate))reject('Recurring document schedule reference is invalid.',400);
+      if(!scheduleId||!/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate))reject('Recurring document schedule reference is invalid.',400);
       const schedule=await one(client,'SELECT id,document_type,frequency,interval_count,next_run_date,end_date,status,template_json FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[scheduleId,companyId]);
       if(!schedule||schedule.status!=='active')reject('Recurring document schedule is not active in this company.',409);
       const nextRun=schedule.next_run_date instanceof Date?schedule.next_run_date.toISOString().slice(0,10):String(schedule.next_run_date).slice(0,10);
