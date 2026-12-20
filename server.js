@@ -400,7 +400,7 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER_SERVICE_ID) {
 app.use(express.static(path.join(__dirname,'public'),{dotfiles:'deny',index:false,fallthrough:true}));
 
 const aiLimiter = rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false});
-const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY}) : null;
+const openai = process.env.OPENAI_API_KEY ? new OpenAI({apiKey:process.env.OPENAI_API_KEY,timeout:30_000,maxRetries:2}) : null;
 const autonomyMonitor = startAutonomyMonitor(db,{intervalMs:1000,onError:error=>console.error('AUREX monitoring loop error:',error?.message||error)});
 const predictiveAnomalyMonitor = startPredictiveAnomalyMonitor(db,{intervalMs:Number(process.env.AI_ANOMALY_INTERVAL_MS)||300000,onError:error=>console.error('AUREX predictive anomaly scan failed:',error?.message||error)});
 const documentWorker = startDocumentWorker(db,openai,{intervalMs:1000,storage:documentStorage,onError:(error,id)=>console.error('AUREX document processing failed:',id,error?.message||error)});
