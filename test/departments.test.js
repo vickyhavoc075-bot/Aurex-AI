@@ -71,7 +71,10 @@ test('Sales and HR writes publish cross-department events', () => {
   assert.ok(router.includes("eventType:config.event+'_status_changed'"));
   assert.ok(eventEngine.includes('workforce_(attendance_recorded|leave_balance_created'));
   assert.ok(eventEngine.includes('sales_(lead|account|contact|activity|quote|target)_created'));
-  for (const event of ['workforce_attendance_recorded','workforce_requisition_created']) {
-    assert.ok(eventEngine.includes(event), 'missing cross-department event '+event);
+  assert.ok(eventEngine.includes('workforce_(attendance_recorded|leave_balance_created|requisition_created'));
+  assert.ok(eventEngine.includes('const DEPARTMENT_EVENT_ROUTES'));
+  for (const department of ['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']) {
+    assert.ok(eventEngine.includes(department+':'), 'missing department route '+department);
   }
+  assert.ok(eventEngine.includes("finance:['sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
 });
