@@ -20,6 +20,8 @@ test('predictive scan creates a tenant-scoped expense anomaly with period eviden
       return {rows:[isCurrent?{expenses:'180000',revenue:'70000'}:{expenses:'100000',revenue:'120000'}]};
     }
     if(sql.includes('INSERT INTO autonomy_insights'))return {rowCount:1,rows:[]};
+    if(sql.includes('SELECT dedupe_key FROM autonomy_insights'))return {rows:[]};
+    if(sql.includes('UPDATE autonomy_insights SET status'))return {rowCount:1,rows:[]};
     throw new Error('Unexpected query: '+sql);
   }};
   const findings=await runPredictiveAnomalyScan(db,{asOf:new Date('2026-12-20T12:00:00.000Z')});
