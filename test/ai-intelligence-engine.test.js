@@ -8,6 +8,10 @@ test('AI actions validate Sales Finance HR and all nine department work-item act
   assert.equal(actionDepartment('workforce.review_leave_request',{}),'workforce');
   assert.deepEqual(normalizeActionPayload('finance.set_budget_target',{metric:'expense_limit',label:'Operating costs',targetAmount:50000,periodStart:'2026-12-01',periodEnd:'2026-12-31'}),{metric:'expense_limit',label:'Operating costs',targetAmount:50000,periodStart:'2026-12-01',periodEnd:'2026-12-31'});
   assert.deepEqual(normalizeActionPayload('workforce.review_leave_request',{leaveRequestId:'leave-1',decision:'approved'}),{leaveRequestId:'leave-1',decision:'approved'});
+  assert.deepEqual(normalizeActionPayload('finance.prepare_supplier_payment',{billJournalEntryId:'bill-1',amountMinor:12500,executionDate:'2026-12-31'}),{billJournalEntryId:'bill-1',amountMinor:12500,executionDate:'2026-12-31'});
+  assert.equal(actionDepartment('finance.prepare_supplier_payment',{}),'finance');
+  assert.throws(()=>normalizeActionPayload('finance.prepare_supplier_payment',{billJournalEntryId:'bill-1',amountMinor:0,executionDate:'2026-12-31'}),/positive amount/);
+
   for(const department of ['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']){
     const payload=normalizeActionPayload('department.create_work_item',{department,title:'Review exception',priority:'high'});
     assert.equal(payload.department,department);
@@ -65,7 +69,9 @@ test('AI provider failure returns an explicit deterministic fallback',async()=>{
 
 test('AI provider success returns only the provider answer',async()=>{
   const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,crossDepartment:{openMonitorFindings:[]},evidence:[{id:'ledger'}]};
-  const result=await runReliableAiAnalysis({responses:{create:async()=>({output_text:'Evidence-backed answer [ledger].'})}},context,'Question?');
+  let requestOptions;
+  const result=await runReliableAiAnalysis({responses:{create:async(_payload,options)=>{requestOptions=options;return {output_text:'Evidence-backed answer [ledger].'};}}},context,'Question?');
+  assert.deepEqual(requestOptions,{timeout:30000,maxRetries:2});
   assert.equal(result.provider,'openai');
   assert.equal(result.answer,'Evidence-backed answer [ledger].');
 });
