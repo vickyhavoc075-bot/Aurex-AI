@@ -86,3 +86,53 @@ export function hashIdempotencyPayload(payload){
   const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.keys(value).sort().reduce((o,k)=>(o[k]=stable(value[k]),o),{}):value;
   return nodeCreateHash('sha256').update(JSON.stringify(stable(payload))).digest('hex');
 }
+
+
+// Effective-dated India payroll defaults for statutory year 2026-27.
+// PF coverage ceiling: ₹25,000 effective 17-Sep-2026; ESI ceiling: ₹21,000
+// (₹25,000 for eligible employees with disability) effective 21-Nov-2026.
+// Karnataka PT: ₹200 monthly, ₹300 in February, for monthly salary >= ₹25,000.
+// Income-tax TDS is supplied by the employer's employee-specific tax computation;
+// this function deliberately does not guess declarations, regime, rebates or reliefs.
+export function calculateIndiaPayrollStatutory({
+  pfWagesMinor=0, esiWagesMinor=0, grossMonthlyWagesMinor=0, month,
+  stateCode='KA', pfCovered=false, esiCovered=false, employeeWithDisability=false,
+  incomeTaxTdsMinor=0, pfWageCeilingMinor=2500000,
+  esiWageCeilingMinor=2100000
+}){
+  const pfWages=integer(pfWagesMinor,'PF wages'),esiWages=integer(esiWagesMinor,'ESI wages'),
+    gross=integer(grossMonthlyWagesMinor,'Gross monthly wages'),tds=integer(incomeTaxTdsMinor,'Income-tax TDS'),
+    monthNumber=integer(month,'Payroll month',{min:1,max:12});
+  const state=String(stateCode||'').toUpperCase();
+  const roundNearestRupee=value=>Math.round(value/100)*100;
+  const roundUpRupee=value=>Math.ceil(value/100)*100;
+  let employeePf=0,employerPf=0,eps=0,epf=0;
+  if(pfCovered){
+    const basis=Math.min(pfWages,integer(pfWageCeilingMinor,'PF wage ceiling',{min:1}));
+    employeePf=roundNearestRupee(basis*0.12);
+    employerPf=roundNearestRupee(basis*0.12);
+    eps=roundNearestRupee(Math.min(basis,2500000)*0.0833);
+    epf=Math.max(0,employerPf-eps);
+  }
+  let employeeEsi=0,employerEsi=0;
+  const esiCeiling=employeeWithDisability?2500000:integer(esiWageCeilingMinor,'ESI wage ceiling',{min:1});
+  if(esiCovered&&esiWages<=esiCeiling){
+    employeeEsi=roundUpRupee(esiWages*0.0075);
+    employerEsi=roundUpRupee(esiWages*0.0325);
+  }
+  const professionalTax=state==='KA'&&gross>=2500000?(monthNumber===2?30000:20000):0;
+  const employeeDeductionsMinor=employeePf+employeeEsi+professionalTax+tds;
+  const employerContributionsMinor=employerPf+employerEsi;
+  return {
+    ruleset:'IN_2026_27_EFFECTIVE_2026_11_21',
+    currency:'INR',
+    employee:{providentFundMinor:employeePf,esiMinor:employeeEsi,professionalTaxMinor:professionalTax,incomeTaxTdsMinor:tds,totalDeductionsMinor:employeeDeductionsMinor},
+    employer:{providentFundMinor:employerPf,epsMinor:eps,epfMinor:epf,esiMinor:employerEsi,totalContributionsMinor:employerContributionsMinor},
+    liabilities:[
+      ...(employeePf+employerPf? [{authorityCode:'EPFO',liabilityType:'provident_fund',amountMinor:employeePf+employerPf}]:[]),
+      ...(employeeEsi+employerEsi? [{authorityCode:'ESIC',liabilityType:'esi',amountMinor:employeeEsi+employerEsi}]:[]),
+      ...(professionalTax? [{authorityCode:'KARNATAKA_COMMERCIAL_TAXES',liabilityType:'professional_tax',amountMinor:professionalTax}]:[]),
+      ...(tds? [{authorityCode:'INCOME_TAX',liabilityType:'income_tax',amountMinor:tds}]:[])
+    ]
+  };
+}
