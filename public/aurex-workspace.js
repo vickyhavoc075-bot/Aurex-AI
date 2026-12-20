@@ -216,7 +216,21 @@
               const title=document.createElement('b');title.textContent=String(record.record_type||'record').replace(/_/g,' ')+' · '+record.title;
               const detail=document.createElement('p');detail.className='sub';
               detail.textContent=[record.status,record.owner_reference||'',record.due_date?'Due '+String(record.due_date).slice(0,10):'',record.amount_minor!==null&&record.amount_minor!==undefined?String(record.amount_minor)+' minor units '+(record.currency||''):'' ].filter(Boolean).join(' · ');
-              card.append(title,detail);recordList.append(card);
+              const controls=document.createElement('div');controls.style.display='grid';controls.style.gap='6px';
+              const statusSelect=document.createElement('select');['open','in_progress','blocked','at_risk','completed','cancelled'].forEach(status=>statusSelect.add(new Option(status.replace(/_/g,' '),status)));statusSelect.value=record.status;
+              const rationale=document.createElement('input');rationale.maxLength=1200;rationale.placeholder='Reason for the proposed status change';rationale.required=true;
+              const propose=document.createElement('button');propose.type='button';propose.className='btn ghost';propose.textContent='Propose status change';
+              const statusNote=document.createElement('span');statusNote.className='sub';
+              propose.addEventListener('click',async()=>{
+                if(statusSelect.value===record.status){statusNote.textContent='Choose a different status.';return}
+                if(!rationale.value.trim()){statusNote.textContent='Add a reason before submitting.';return}
+                propose.disabled=true;
+                try{
+                  await departmentApi('/api/ai/actions',{method:'POST',body:JSON.stringify({actionType:'department.update_record',payload:{department:apiDepartment,recordId:record.id,status:statusSelect.value},rationale:rationale.value.trim(),evidenceIds:['department_records']})});
+                  statusNote.textContent='Status change submitted for approval. No record changed yet.';
+                }catch(error){statusNote.textContent=error.message;propose.disabled=false;}
+              });
+              controls.append(statusSelect,rationale,propose,statusNote);card.append(title,detail,controls);recordList.append(card);
             });
           }catch(error){recordList.textContent='Operational records unavailable: '+error.message;}
         }
