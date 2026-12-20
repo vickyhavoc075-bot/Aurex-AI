@@ -1851,12 +1851,30 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_created',sourceId:workItemId,payload:{workItemId,title:payload.title,priority:payload.priority,dueDate:payload.dueDate,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else if(row.action_type==='department.update_work_item'){
-        const updated=await client.query('UPDATE department_work_items SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 RETURNING id,title,status',[payload.status,req.user.id,payload.workItemId,req.user.company_id,payload.department]);
+        const linkedStep=(await client.query(`SELECT s.id,s.workflow_id FROM business_workflow_steps s
+          JOIN department_work_items w ON w.id=s.work_item_id AND w.company_id=s.company_id
+          WHERE w.id=$1 AND w.company_id=$2 AND w.department=$3 FOR UPDATE OF s`,[payload.workItemId,req.user.company_id,payload.department])).rows[0]||null;
+        if(linkedStep&&payload.status==='completed'&&payload.completionNote.length<10)throw new Error('Add a completion note of at least 10 characters so the workflow outcome can be verified.');
+        const updated=await client.query('UPDATE department_work_items SET status=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 AND department=$5 RETURNING id,title,status,updated_at',[payload.status,req.user.id,payload.workItemId,req.user.company_id,payload.department]);
         if(!updated.rowCount)throw new Error('Department work item not found in this company.');
-        const verified=(await client.query('SELECT id,title,status FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,req.user.company_id,payload.department])).rows[0];
+        const verified=(await client.query('SELECT id,title,status,updated_at FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,req.user.company_id,payload.department])).rows[0];
         outcome={...outcome,verified:Boolean(verified&&verified.status===payload.status),entityId:payload.workItemId,value:verified||null};
         if(!outcome.verified)throw new Error('Department work item update could not be verified.');
-        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status,payload:{workItemId:payload.workItemId,status:payload.status,origin:'approved_ai_action'}});
+        if(linkedStep){
+          if(payload.status==='completed'){
+            const proof={method:'persisted_work_item_plus_owner_attestation',completionNote:payload.completionNote,completedBy:req.user.id,completedAt:verified.updated_at,workItemId:verified.id,workItemTitle:verified.title,workItemStatus:verified.status};
+            await client.query("UPDATE business_workflow_steps SET status='verified',completed_by=$1,completed_at=$2,verified_at=now(),verification_json=$3::jsonb,updated_at=now() WHERE id=$4 AND company_id=$5",[req.user.id,verified.updated_at,JSON.stringify(proof),linkedStep.id,req.user.company_id]);
+          }else{
+            const stepStatus=payload.status==='cancelled'?'cancelled':payload.status;
+            await client.query('UPDATE business_workflow_steps SET status=$1,completed_by=NULL,completed_at=NULL,verified_at=NULL,verification_json=NULL,updated_at=now() WHERE id=$2 AND company_id=$3',[stepStatus,linkedStep.id,req.user.company_id]);
+          }
+          const progress=(await client.query("SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status='verified')::int AS verified FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2",[linkedStep.workflow_id,req.user.company_id])).rows[0]||{};
+          const workflowComplete=Number(progress.total)>0&&Number(progress.total)===Number(progress.verified);
+          await client.query('UPDATE business_workflows SET status=$1,completed_at=CASE WHEN $1=\'completed\' THEN COALESCE(completed_at,now()) ELSE NULL END,updated_at=now() WHERE id=$2 AND company_id=$3',[workflowComplete?'completed':'in_progress',linkedStep.workflow_id,req.user.company_id]);
+          await auditDepartment(client,req.user,payload.status==='completed'?'business_workflow_step_verified':'business_workflow_step_updated',linkedStep.id,{workflowId:linkedStep.workflow_id,workItemId:verified.id,status:payload.status,completionNote:payload.status==='completed'?payload.completionNote:null,workflowComplete});
+          outcome.workflow={id:linkedStep.workflow_id,status:workflowComplete?'completed':'in_progress',stepVerified:payload.status==='completed'};
+        }
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status,payload:{workItemId:payload.workItemId,status:payload.status,workflowId:linkedStep?.workflow_id||null,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else if(row.action_type==='department.create_record'){
         const recordId=crypto.randomUUID();
