@@ -731,6 +731,9 @@
     panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),payrollCard,payrollLifecycleCard,financeControlsCard,financeSchedulesCard,ledger);
     refreshAccountingPeriods();
     refreshPayrollLifecycle();
+    refreshRecurringSchedules();
+    refreshLoanSchedules();
+    refreshNotes();
     panelMap.banking.append(historyCard);
 
     const bankAaCard=document.createElement('section');bankAaCard.className='company-stat';bankAaCard.style.padding='14px';
