@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 const DEPARTMENTS=['finance','sales','workforce'];
 
 const canSee=(access,department)=>access?.[department]===true;
@@ -73,4 +74,37 @@ export function buildThreeDepartmentIntegration({access={},finance=null,sales=nu
     permissionControlledBusinessMemory:{status:'active',evidence:allowedEvidence,departments:visible,rule:'Only authorised department facts and their evidence identifiers are included.'}
   };
   return {version:1,asOf,departments:visible,layers,dependencySignals:dependencies,workflowCandidates,eventHealth,anomalies};
+}
+
+
+/**
+ * Scheduled deterministic cross-department monitor for the live Finance/Sales/HR
+ * launch scope. Persists only evidence-backed findings; it never executes work.
+ */
+export async function runThreeDepartmentAnomalyScan(db,{asOf=new Date()}={}){
+  const companies=(await db.query('SELECT id FROM companies')).rows;
+  const created=[];
+  const today=asOf.toISOString().slice(0,10);
+  for(const company of companies){
+    const metrics=(await db.query(`SELECT
+      (SELECT COUNT(*)::int FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at<=$2::timestamptz) AS overdue_sales_activities,
+      (SELECT COUNT(*)::int FROM sales_quotes WHERE company_id=$1 AND status='pending_approval') AS pending_quotes,
+      (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked') AS blocked_onboarding_tasks,
+      (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status IN ('open','in_progress','blocked') AND due_date<$3::date) AS overdue_onboarding_tasks`,[company.id,asOf.toISOString(),today])).rows[0]||{};
+    const overdueSales=n(metrics.overdue_sales_activities),blocked=n(metrics.blocked_onboarding_tasks),overdueOnboarding=n(metrics.overdue_onboarding_tasks);
+    const key=company.id+':cross-dept:sales-workforce-capacity:'+today;
+    const active=overdueSales>0&&(blocked+overdueOnboarding)>0;
+    if(active){
+      const detail='Sales has '+overdueSales+' overdue open follow-ups, while Workforce has '+blocked+' blocked and '+overdueOnboarding+' overdue onboarding tasks. Review the two work queues together. This is a coordination warning, not proof of causation or a quantified revenue impact.';
+      await db.query(`INSERT INTO autonomy_insights(id,company_id,dedupe_key,severity,category,title,detail,status,first_seen,last_seen)
+        VALUES($1,$2,$3,'warning','Cross-department coordination','Sales and Workforce delivery pressure needs review',$4,'open',$5,$5)
+        ON CONFLICT(dedupe_key) DO UPDATE SET detail=excluded.detail,status='open',last_seen=excluded.last_seen,resolved_at=NULL`,
+        [crypto.randomUUID(),company.id,key,detail,asOf.toISOString()]);
+      created.push({companyId:company.id,key,overdueSalesActivities:overdueSales,blockedOnboardingTasks:blocked,overdueOnboardingTasks:overdueOnboarding});
+    }else{
+      await db.query(`UPDATE autonomy_insights SET status='resolved',resolved_at=$1
+        WHERE company_id=$2 AND dedupe_key=$3 AND status='open'`,[asOf.toISOString(),company.id,key]);
+    }
+  }
+  return created;
 }
