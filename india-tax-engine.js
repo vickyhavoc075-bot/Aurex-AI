@@ -37,18 +37,20 @@ export function prepareGstr1(documents=[],period) {
   const valid=documents.filter(d=>['sales_invoice','sales_credit_note'].includes(d.document_type||d.documentType));
   const issues=[];
   for(const d of valid){if(!d.document_number)issues.push('A sales document is missing its invoice/credit-note number.');if(!d.document_date)issues.push('A sales document is missing its date.');if(!Number.isFinite(Number(d.taxable_minor??d.taxableMinor)))issues.push('A sales document has an invalid taxable amount.');}
-  const rows=valid.map(d=>({documentNumber:d.document_number||d.documentNumber,date:d.document_date||d.documentDate,recipientGstin:d.counterparty_gstin||d.counterpartyGstin||null,placeOfSupply:d.place_of_supply_state||d.placeOfSupplyState||null,supplyType:d.supply_type||d.supplyType,taxableMinor:Number(d.taxable_minor??d.taxableMinor??0),cgstMinor:Number(d.cgst_minor??d.cgstMinor??0),sgstMinor:Number(d.sgst_minor??d.sgstMinor??0),igstMinor:Number(d.igst_minor??d.igstMinor??0),cessMinor:Number(d.cess_minor??d.cessMinor??0),documentType:d.document_type||d.documentType}));
-  return {returnType:'GSTR1',period,documentCount:rows.length,summary:{taxableMinor:sum(rows,'taxableMinor'),cgstMinor:sum(rows,'cgstMinor'),sgstMinor:sum(rows,'sgstMinor'),igstMinor:sum(rows,'igstMinor'),cessMinor:sum(rows,'cessMinor')},outwardSupplies:rows,validation:{valid:issues.length===0,issues},filingStatus:'draft_only'};
+  const map=d=>({documentNumber:d.document_number||d.documentNumber,date:d.document_date||d.documentDate,recipientGstin:d.counterparty_gstin||d.counterpartyGstin||null,placeOfSupply:d.place_of_supply_state||d.placeOfSupplyState||null,supplyType:d.supply_type||d.supplyType,taxableMinor:Number(d.taxable_minor??d.taxableMinor??0),cgstMinor:Number(d.cgst_minor??d.cgstMinor??0),sgstMinor:Number(d.sgst_minor??d.sgstMinor??0),igstMinor:Number(d.igst_minor??d.igstMinor??0),cessMinor:Number(d.cess_minor??d.cessMinor??0)});
+  const invoices=valid.filter(d=>(d.document_type||d.documentType)==='sales_invoice').map(map);
+  const creditNotes=valid.filter(d=>(d.document_type||d.documentType)==='sales_credit_note').map(map);
+  const total=(key)=>sum(invoices,key)-sum(creditNotes,key);
+  return {returnType:'GSTR1',period,documentCount:valid.length,summary:{taxableMinor:total('taxableMinor'),cgstMinor:total('cgstMinor'),sgstMinor:total('sgstMinor'),igstMinor:total('igstMinor'),cessMinor:total('cessMinor')},outwardSupplies:invoices,creditNotes,validation:{valid:issues.length===0,issues},filingStatus:'draft_only'};
 }
 export function prepareGstr3b(documents=[],period) {
   const sales=documents.filter(d=>['sales_invoice','sales_credit_note'].includes(d.document_type||d.documentType));
   const purchases=documents.filter(d=>['purchase_invoice','purchase_debit_note'].includes(d.document_type||d.documentType));
-  const tax=(rows,sign=1)=>({taxableMinor:sign*sum(rows,'taxable_minor'),cgstMinor:sign*sum(rows,'cgst_minor'),sgstMinor:sign*sum(rows,'sgst_minor'),igstMinor:sign*sum(rows,'igst_minor'),cessMinor:sign*sum(rows,'cess_minor')});
-  const outward=tax(sales.map(d=>({taxable_minor:d.taxable_minor,cgst_minor:d.cgst_minor,sgst_minor:d.sgst_minor,igst_minor:d.igst_minor,cess_minor:d.cess_minor})));
-  const itc=tax(purchases.map(d=>({taxable_minor:d.taxable_minor,cgst_minor:d.cgst_minor,sgst_minor:d.sgst_minor,igst_minor:d.igst_minor,cess_minor:d.cess_minor})));
+  const netTax=(rows,key)=>rows.reduce((n,d)=>{const sign=['sales_credit_note','purchase_debit_note'].includes(d.document_type||d.documentType)?-1:1;return n+sign*Number(d[key]||0)},0);
+  const outward={taxableMinor:netTax(sales,'taxable_minor'),cgstMinor:netTax(sales,'cgst_minor'),sgstMinor:netTax(sales,'sgst_minor'),igstMinor:netTax(sales,'igst_minor'),cessMinor:netTax(sales,'cess_minor')};
+  const itc={taxableMinor:netTax(purchases,'taxable_minor'),cgstMinor:netTax(purchases,'cgst_minor'),sgstMinor:netTax(purchases,'sgst_minor'),igstMinor:netTax(purchases,'igst_minor'),cessMinor:netTax(purchases,'cess_minor')};
   return {returnType:'GSTR3B',period,outwardSupplies:outward,eligibleItcCandidate:itc,netTaxCandidate:{cgstMinor:outward.cgstMinor-itc.cgstMinor,sgstMinor:outward.sgstMinor-itc.sgstMinor,igstMinor:outward.igstMinor-itc.igstMinor,cessMinor:outward.cessMinor-itc.cessMinor},validation:{valid:true,issues:['ITC eligibility, reverse charge, place of supply, exempt supplies, credit-note timing, utilisation order and GSTN auto-populated data require reconciliation and review.']},filingStatus:'draft_only'};
 }
-
 export function prepareTdsReturn(documents=[],period) {
   const deductions=documents.filter(d=>(d.document_type||d.documentType)==='tds_deduction');
   const deposits=documents.filter(d=>(d.document_type||d.documentType)==='tds_deposit');
