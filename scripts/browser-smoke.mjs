@@ -93,8 +93,8 @@ async function auditVisibleButtonHitTargets(page, label) {
       const activeOverlay = document.querySelector('.department-overlay.open,.command-overlay.open,.department-workspace-preview,#settings-panel:not([hidden]),#account-users-panel:not([hidden]),#account-password-panel:not([hidden]),#reports-panel:not([hidden]),#support-panel:not([hidden])');
       if (activeOverlay && !activeOverlay.contains(button)) return null;
       const inViewport = rect.width > 0 && rect.height > 0 &&
-        rect.right > 0 && rect.bottom > 0 &&
-        rect.left < window.innerWidth && rect.top < window.innerHeight;
+        rect.left >= 0 && rect.top >= 0 &&
+        rect.right <= window.innerWidth && rect.bottom <= window.innerHeight;
       if (!inViewport) return null;
       const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
       const y = Math.max(0, Math.min(window.innerHeight - 1, rect.top + rect.height / 2));
@@ -319,7 +319,16 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('.account-dropdown:not([hidden])').waitFor({ state: 'visible' });
       await page.locator('#settings-open').click();
       await page.locator('#settings-panel').waitFor({ state: 'visible' });
+      const chartsToggle = page.locator('#aurex-user-access .aurex-permission-toggle[data-feature="finance.charts"]');
+      await chartsToggle.scrollIntoViewIfNeeded();
       await auditVisibleButtonHitTargets(page, label + ' Settings');
+      assert.equal(await chartsToggle.getAttribute('aria-pressed'), 'false');
+      await chartsToggle.click();
+      await page.waitForTimeout(300);
+      assert.equal(await chartsToggle.getAttribute('aria-pressed'), 'true');
+      await chartsToggle.click();
+      await page.waitForTimeout(300);
+      assert.equal(await chartsToggle.getAttribute('aria-pressed'), 'false');
       await page.locator('#settings-back').click();
     }
 
@@ -329,6 +338,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
       await page.locator('[data-department="sales"]').click();
       await page.locator('#sales-opportunity-form').waitFor({ state: 'visible' });
+      await auditVisibleButtonHitTargets(page, label + ' Sales workspace');
       await page.locator('#sales-opportunity-form input[name="name"]').fill('Browser smoke opportunity');
       await page.locator('#sales-opportunity-form input[name="customerName"]').fill('Browser smoke customer');
       await page.locator('#sales-opportunity-form input[name="amount"]').fill('125000');
@@ -340,11 +350,16 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#sales-opportunity-form input[name="nextAction"]').fill('Follow up with CFO');
       await page.locator('#sales-opportunity-form button[type="submit"]').click();
       await page.locator('#sales-form-status').getByText('Opportunity updated.').waitFor({ state: 'visible' });
+      await page.locator('#sales-opportunity-list button', { hasText: 'Edit opportunity' }).click();
+      await page.locator('#sales-opportunity-cancel').click();
+      assert.equal((await page.locator('#sales-opportunity-form h2').textContent()).trim(), 'Create opportunity');
+      await auditVisibleButtonHitTargets(page, label + ' Sales actions');
 
       await page.locator('.department-preview-back').click();
       await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
       await page.locator('[data-department="workforce"]').click();
       await page.locator('#hr-employee-form').waitFor({ state: 'visible' });
+      await auditVisibleButtonHitTargets(page, label + ' Workforce workspace');
       await page.locator('#hr-employee-form input[name="fullName"]').fill('Browser Smoke Employee');
       await page.locator('#hr-employee-form input[name="workEmail"]').fill('browser.smoke.employee@example.test');
       await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Analyst');
@@ -361,6 +376,10 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-employee-form button[type="submit"]').click();
       await page.locator('#hr-employee-list').getByText('Senior Analyst').waitFor({ state: 'visible' });
       await page.locator('#hr-employee-list').getByText('on_leave').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
+      await page.locator('#hr-employee-cancel').click();
+      assert.equal((await page.locator('#hr-employee-form h2').textContent()).trim(), 'Add employee');
+      await auditVisibleButtonHitTargets(page, label + ' Workforce actions');
 
       await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: 'Browser Smoke Employee · browser.smoke.employee@example.test' });
       await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
@@ -370,6 +389,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-list').getByText('pending').waitFor({ state: 'visible' });
       await page.locator('#hr-leave-list button', { hasText: 'Approve' }).click();
       await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
+      await auditVisibleButtonHitTargets(page, label + ' Leave actions');
 
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1

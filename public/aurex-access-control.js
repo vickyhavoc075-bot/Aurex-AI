@@ -24,7 +24,7 @@ function styles(){if(document.getElementById('aurex-access-style'))return;const 
 '#aurex-user-access .access-intro,#aurex-user-access .aurex-access-note{color:var(--mute);font-size:12px;line-height:1.5}'+
 '.aurex-access-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 0;border-bottom:1px solid var(--line)}'+
 '.aurex-access-row>span{font-size:13px}'+
-'.aurex-permission-toggle{border:0;border-radius:999px;width:76px;height:34px;padding:3px;display:flex;align-items:center;justify-content:flex-start;gap:5px;cursor:pointer;color:#fff;font-size:10px;font-weight:800;flex:0 0 auto;transition:background .18s ease}'+
+'.aurex-permission-toggle{position:relative;z-index:2;pointer-events:auto;touch-action:manipulation;border:0;border-radius:999px;width:76px;height:34px;padding:3px;display:flex;align-items:center;justify-content:flex-start;gap:5px;cursor:pointer;color:#fff;font-size:10px;font-weight:800;flex:0 0 auto;transition:background .18s ease}'+
 '.aurex-permission-toggle[aria-pressed=false]{background:#d64545}'+
 '.aurex-permission-toggle[aria-pressed=true]{background:#159765;justify-content:flex-end}'+
 '.aurex-permission-toggle .knob{width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002}'+
@@ -49,7 +49,7 @@ function renderPermissionRows(section,status){
    try{
     const payload={...next,'finance.invoices':true};
     const results=await Promise.all(departmentUsers.map(user=>api('/account/users/'+encodeURIComponent(user.id)+'/feature-permissions',{method:'PUT',body:JSON.stringify({permissions:payload})})));
-    permissionState=next;renderToggle(button,next[feature]);status.textContent='Saved for '+results.length+' Finance User account(s). Existing sessions were revoked; users must sign in again.';
+    permissionState=next;renderToggle(button,next[feature]);button.disabled=false;status.textContent='Saved for '+results.length+' Finance User account(s). Existing sessions were revoked; users must sign in again.';
    }catch(error){status.textContent='Could not save permissions: '+error.message;button.disabled=false;}
   });
   row.append(text,button);list.append(row);
