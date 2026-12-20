@@ -73,6 +73,8 @@ test('document intelligence accepts supported office formats', () => {
 
 test('Finance document APIs handle rate limits and non-JSON responses safely', () => {
   assert.match(html, /async function readFinanceApiResponse/);
+  assert.match(html, /window\\.readFinanceApiResponse=readFinanceApiResponse/);
+  assert.match(html, /window\\.readFinanceApiResponse\\(response,'Document extraction failed'/);
   assert.match(html, /response\.status===429/);
   assert.match(html, /readFinanceApiResponse\(response,'Document extraction failed\.'/);
   assert.match(html, /readFinanceApiResponse\(response,'Document upload failed\.'/);
