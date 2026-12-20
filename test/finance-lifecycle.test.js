@@ -75,3 +75,12 @@ test('India ESI contribution continues through an active contribution period and
  const boundary=calculateIndiaPayrollStatutory({esiWagesMinor:2000000,grossMonthlyWagesMinor:2000000,month:12,esiCovered:true,dailyWageMinor:17600});
  assert.equal(boundary.employee.esiMinor,15000,'the statutory exemption is for wages below ₹176 per day');
 });
+
+test('India EPF ceiling is effective-dated across the 17 September 2026 change',()=>{
+ const before=calculateIndiaPayrollStatutory({pfWagesMinor:2000000,grossMonthlyWagesMinor:3000000,month:8,pfCovered:true,payrollPeriodStart:'2026-08-01',payrollPeriodEnd:'2026-08-31'});
+ assert.equal(before.employee.providentFundMinor,180000,'August remains capped at ₹15,000');
+ const transition=calculateIndiaPayrollStatutory({pfWagesMinor:2000000,grossMonthlyWagesMinor:3000000,month:9,pfCovered:true,payrollPeriodStart:'2026-09-01',payrollPeriodEnd:'2026-09-30'});
+ assert.equal(transition.employee.providentFundMinor,208000,'September prorates the ₹15,000 and ₹25,000 ceilings over the 16/14-day periods');
+ const after=calculateIndiaPayrollStatutory({pfWagesMinor:2000000,grossMonthlyWagesMinor:3000000,month:10,pfCovered:true,payrollPeriodStart:'2026-10-01',payrollPeriodEnd:'2026-10-31'});
+ assert.equal(after.employee.providentFundMinor,240000,'October uses the revised ₹25,000 ceiling');
+});
