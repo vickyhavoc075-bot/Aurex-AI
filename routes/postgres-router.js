@@ -1751,7 +1751,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }
   };
   const resourceStatus={
-    leads:['new','contacted','qualified','disqualified','converted'],
+    leads:['new','contacted','qualified','disqualified'],
     accounts:['prospect','customer','inactive'],
     activities:['open','completed','cancelled'],
     quotes:['draft','pending_approval','approved','sent','accepted','rejected','expired','cancelled'],
@@ -1821,7 +1821,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!resourceStatus[resource].includes(status))return res.status(400).json({error:'Choose a valid status.'});
       try{
         const result=await db.transaction(async client=>{
-          const updated=await client.query('UPDATE '+config.table+' SET status=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id',[status,req.params.id,req.user.company_id]);
+          const statusColumn=resource==='candidates'?'stage':'status';
+          const current=resource==='quotes'?(await client.query('SELECT status FROM sales_quotes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0]:null;
+          if(resource==='quotes'&&(!current||(status==='sent'&&current.status!=='approved')||(status==='accepted'&&current.status!=='sent')||(['approved','rejected'].includes(status)&&current.status!=='pending_approval'&&current.status!=='draft')))return false;
+          const updated=await client.query('UPDATE '+config.table+' SET '+statusColumn+'=$1,updated_at=now() WHERE id=$2 AND company_id=$3 RETURNING id',[status,req.params.id,req.user.company_id]);
           if(!updated.rowCount)return false;
           await auditDepartment(client,req.user,config.event+'_status_changed',req.params.id,{status});
           return true;
