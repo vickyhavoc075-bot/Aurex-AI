@@ -598,6 +598,8 @@ test('coordinated workflows are tenant scoped, approval gated, multi-step and cl
   assert.match(migration,/workflow_id text/);
   assert.match(router,/workflowAccess\(req,template\)/);
   assert.match(router,/Only a proposed workflow can be approved/);
+  assert.match(router,/The source dependency is no longer active/);
+  assert.match(router,/finance_sales_quote_approvals/);
   assert.match(router,/INSERT INTO department_work_items/);
   assert.match(router,/approved_coordinated_workflow/);
   assert.match(router,/completion note of at least 10 characters/);
