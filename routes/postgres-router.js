@@ -1391,10 +1391,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/finance/fx/revalue',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const body=req.body||{},foreignCurrency=validateCurrencyCode(body.foreignCurrency),priorDate=String(body.priorDate||''),valuationDate=String(body.valuationDate||'');
-      const accountCode=String(body.accountCode||'').trim(),foreignBalanceMinor=Number(body.foreignBalanceMinor),balanceSource=String(body.balanceSource||'');
+      const accountCode=String(body.accountCode||'').trim(),foreignBalanceMinor=Number(body.foreignBalanceMinor),balanceSource=String(body.balanceSource||''),evidenceReference=String(body.evidenceReference||'').trim().slice(0,240);
       if(!validFinanceDate(priorDate)||!validFinanceDate(valuationDate)||priorDate>=valuationDate)return res.status(400).json({error:'Provide a valid prior valuation date before the closing valuation date.'});
       if(!Number.isSafeInteger(foreignBalanceMinor)||foreignBalanceMinor<=0)return res.status(400).json({error:'Foreign-currency balance must be a positive safe integer in minor units.'});
-      if(!['bank_statement','customer_subledger','supplier_subledger','loan_register','manual_reconciled','user_attested'].includes(balanceSource))return res.status(400).json({error:'Select the source used to reconcile the foreign-currency balance.'});
+      if(!['bank_statement','customer_subledger','supplier_subledger','loan_register','manual_reconciled'].includes(balanceSource)||!evidenceReference)return res.status(400).json({error:'Select a reconciled balance source and provide its statement, subledger or reconciliation reference. Unattested balances cannot be revalued.'});
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
       if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
       const baseCurrency=validateCurrencyCode(company.base_currency);
@@ -1427,13 +1427,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           [journalId,req.user.company_id,valuationDate,baseCurrency,sourceId,'FX revaluation · '+accountCode+' · '+foreignCurrency,difference]);
         for(const [index,line] of [first,second].entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
           [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'FX revaluation using Frankfurter / ECB reference rate']);
-        await client.query(`INSERT INTO finance_fx_revaluations(id,company_id,account_code,foreign_currency,base_currency,valuation_date,foreign_balance_minor,prior_rate,closing_rate,prior_base_minor,closing_base_minor,difference_base_minor,balance_source,journal_entry_id)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-          [crypto.randomUUID(),req.user.company_id,accountCode,foreignCurrency,baseCurrency,valuationDate,foreignBalanceMinor,priorQuote.rate,closingQuote.rate,calculated.priorBaseMinor,calculated.closingBaseMinor,calculated.differenceBaseMinor,balanceSource,journalId]);
+        await client.query(`INSERT INTO finance_fx_revaluations(id,company_id,account_code,foreign_currency,base_currency,valuation_date,foreign_balance_minor,prior_rate,closing_rate,prior_base_minor,closing_base_minor,difference_base_minor,balance_source,evidence_reference,journal_entry_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [crypto.randomUUID(),req.user.company_id,accountCode,foreignCurrency,baseCurrency,valuationDate,foreignBalanceMinor,priorQuote.rate,closingQuote.rate,calculated.priorBaseMinor,calculated.closingBaseMinor,calculated.differenceBaseMinor,balanceSource,evidenceReference,journalId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
-          [req.user.company_id,req.user.id,'fx_revaluation_posted',journalId,JSON.stringify({accountCode,foreignCurrency,baseCurrency,foreignBalanceMinor,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source,balanceSource,calculated})]);
+          [req.user.company_id,req.user.id,'fx_revaluation_posted',journalId,JSON.stringify({accountCode,foreignCurrency,baseCurrency,foreignBalanceMinor,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source,balanceSource,evidenceReference,calculated})]);
       });
-      res.status(201).json({posted:true,journalId,accountCode,foreignCurrency,baseCurrency,balanceSource,...calculated,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source});
+      res.status(201).json({posted:true,journalId,accountCode,foreignCurrency,baseCurrency,balanceSource,evidenceReference,...calculated,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source});
     }catch(error){res.status(error.status||503).json({error:error.message||'FX revaluation could not be completed.'});}
   });
   router.get('/fx/rate',async(req,res)=>{
