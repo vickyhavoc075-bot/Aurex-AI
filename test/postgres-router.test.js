@@ -454,6 +454,33 @@ test('new Finance Users inherit the current department feature policy',async t=>
   assert.equal(allowed['finance.invoices'],1);
 });
 
+
+test('bank statement matching cannot select an opening-balance journal',async t=>{
+  const express=(await import('express')).default;
+  const queries=[];
+  const db={async query(sql,values=[]){
+    queries.push(sql);
+    if(sql.includes('FROM bank_statement_import_lines WHERE id=$1'))return {rows:[{id:'line-1',company_id:'tenant-a',amount_minor:'1000',direction:'credit',line_date:'2026-12-02',status:'pending_review'}],rowCount:1};
+    if(sql.includes('FROM journal_entries e JOIN journal_lines l')){
+      if(sql.includes("e.source_type<>'opening_balance'"))return {rows:[],rowCount:0};
+      return {rows:[{id:'opening-journal',entry_date:'2026-12-02',currency:'INR',net_minor:'1000'}],rowCount:1};
+    }
+    if(sql.includes('FROM companies'))return {rows:[{base_currency:'INR'}],rowCount:1};
+    return {rows:[],rowCount:0};
+  }};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'user-1',company_id:'tenant-a',role:'admin',departments:['finance']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true,documentStorage:{}}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/bank-statement-lines/line-1/match',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({accountCode:'1010',journalEntryId:'opening-journal'})
+  });
+  assert.equal(response.status,404,await response.clone().text());
+  assert.ok(queries.some(sql=>sql.includes("e.source_type<>'opening_balance'")));
+});
+
 test('direct document extraction API accepts CSV Office input',async t=>{
   const express=(await import('express')).default;
   let receivedText='';
