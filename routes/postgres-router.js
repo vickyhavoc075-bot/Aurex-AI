@@ -12,6 +12,8 @@ import { extractDocument } from '../document-worker.js';
 import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed-asset-engine.js';
 import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres, postBankStatementLinePostgres } from '../ledger-operations-postgres.js';
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
+import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
+import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
@@ -700,6 +702,161 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         [req.user.company_id,serialized]);
       res.json({saved:true,updatedAt:new Date().toISOString()});
     } catch(error) { res.status(400).json({error:error.message||'Finance workspace state could not be saved.'}); }
+  });
+
+
+  // India bank connectivity: consent-first Account Aggregator flow. Imported transactions
+  // remain unmatched until a human maps them to the accounting ledger.
+  router.get('/banking/status',async(_req,res)=>{
+    const config=setuAaConfig();
+    const rows=(await db.query("SELECT status,COUNT(*)::int AS count FROM bank_aa_consents WHERE company_id=$1 GROUP BY status",[req.user.company_id])).rows;
+    res.json({provider:'Setu Account Aggregator',configured:config.configured,environment:config.environment,consents:rows,
+      productionReady:config.configured&&config.environment==='production',note:'Requires BUSINEST FIU onboarding, licensed AA partner, customer consent and production credentials.'});
+  });
+  router.post('/banking/consents',requireAdmin,async(req,res)=>{
+    try {
+      const body=buildBankConsent({mobile:req.body?.mobile,from:req.body?.from,to:req.body?.to});
+      const created=await setuAaRequest('/v2/consents',{method:'POST',body});
+      if(!created?.id||!created?.url)throw new Error('Setu did not return a consent identifier and approval URL.');
+      const id=crypto.randomUUID();
+      await db.query(`INSERT INTO bank_aa_consents(id,company_id,provider,provider_consent_id,consent_url,status,data_from,data_to,created_by,last_status_json)
+        VALUES($1,$2,'setu',$3,$4,$5,$6,$7,$8,$9::jsonb)`,
+        [id,req.user.company_id,created.id,created.url,created.status||'PENDING',body.dataRange.from,body.dataRange.to,req.user.id,JSON.stringify(created)]);
+      await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [req.user.company_id,req.user.id,'bank_aa_consent_created',id,JSON.stringify({provider:'setu',status:created.status||'PENDING',dataRange:body.dataRange})]);
+      res.status(201).json({id,providerConsentId:created.id,approvalUrl:created.url,status:created.status||'PENDING',message:'The account holder must review and approve this consent with their Account Aggregator.'});
+    } catch(error) { res.status(error.status||400).json({error:error.message||'Bank consent could not be created.'}); }
+  });
+  router.get('/banking/consents/:id',async(req,res)=>{
+    try {
+      const row=(await db.query('SELECT * FROM bank_aa_consents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(404).json({error:'Bank consent not found.'});
+      const status=await setuAaRequest('/v2/consents/'+encodeURIComponent(row.provider_consent_id)+'?expanded=true');
+      const nextStatus=String(status.status||row.status).toUpperCase();
+      await db.query('UPDATE bank_aa_consents SET status=$1,last_status_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4',
+        [nextStatus,JSON.stringify(status),row.id,req.user.company_id]);
+      res.json({id:row.id,status:nextStatus,approvalUrl:row.consent_url,detail:status.detail||null});
+    } catch(error) { res.status(error.status||400).json({error:error.message||'Bank consent status could not be refreshed.'}); }
+  });
+  router.post('/banking/consents/:id/sessions',requireAdmin,async(req,res)=>{
+    try {
+      const row=(await db.query('SELECT * FROM bank_aa_consents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(404).json({error:'Bank consent not found.'});
+      if(!['ACTIVE','APPROVED'].includes(String(row.status).toUpperCase()))return res.status(409).json({error:'Only an approved, active consent can be used to request bank data.'});
+      const from=req.body?.from?new Date(req.body.from):new Date(row.data_from),to=req.body?.to?new Date(req.body.to):new Date(row.data_to);
+      if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from<new Date(row.data_from)||to>new Date(row.data_to)||from>=to)return res.status(400).json({error:'Requested data range must be inside the customer-approved consent range.'});
+      const created=await setuAaRequest('/v2/sessions',{method:'POST',body:{consentId:row.provider_consent_id,dataRange:{from:from.toISOString(),to:to.toISOString()},format:'json'}});
+      if(!created?.id)throw new Error('Setu did not return a data-session identifier.');
+      const id=crypto.randomUUID();
+      await db.query("INSERT INTO bank_aa_data_sessions(id,company_id,consent_id,provider_session_id,status) VALUES($1,$2,$3,$4,$5)",
+        [id,req.user.company_id,row.id,created.id,created.status||'PENDING']);
+      res.status(201).json({id,providerSessionId:created.id,status:created.status||'PENDING',message:'Bank data is being prepared by the Account Aggregator.'});
+    } catch(error) { res.status(error.status||400).json({error:error.message||'Bank data session could not be created.'}); }
+  });
+  router.get('/banking/sessions/:id/fetch',async(req,res)=>{
+    try {
+      const row=(await db.query('SELECT s.*,c.provider_consent_id FROM bank_aa_data_sessions s JOIN bank_aa_consents c ON c.id=s.consent_id AND c.company_id=s.company_id WHERE s.id=$1 AND s.company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return res.status(404).json({error:'Bank data session not found.'});
+      const data=await setuAaRequest('/v2/sessions/'+encodeURIComponent(row.provider_session_id));
+      const status=String(data.status||'PENDING').toUpperCase();
+      await db.query('UPDATE bank_aa_data_sessions SET status=$1 WHERE id=$2 AND company_id=$3',[status,row.id,req.user.company_id]);
+      let inserted=0;
+      if(['PARTIAL','COMPLETED'].includes(status)){
+        for(const fip of data.fips||[])for(const account of fip.accounts||[]){
+          const acc=account.data?.account||account.data?.decryptedFI?.account||{};
+          const masked=String(account.maskedAccNumber||acc.maskedAccNumber||'').slice(0,32);
+          const txns=acc.transactions?.transaction||[];
+          for(const tx of txns){
+            const txnDate=String(tx.valueDate||tx.transactionTimestamp||'').slice(0,10);
+            const amount=Number(tx.amount),direction=String(tx.type||'').toUpperCase()==='CREDIT'?'credit':'debit';
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(txnDate)||!Number.isFinite(amount)||amount<=0)continue;
+            const amountMinor=Math.round(amount*100),reference=String(tx.reference||'').slice(0,120);
+            const providerId=String(tx.txnId||crypto.createHash('sha256').update([masked,txnDate,amount,direction,reference,tx.narration].join('|')).digest('hex'));
+            const hash=crypto.createHash('sha256').update(JSON.stringify(tx)).digest('hex');
+            const result=await db.query(`INSERT INTO bank_feed_transactions(id,company_id,provider,provider_transaction_id,account_mask,transaction_date,description,amount_minor,direction,currency,reference,raw_hash)
+              VALUES($1,$2,'setu',$3,$4,$5,$6,$7,$8,'INR',$9,$10) ON CONFLICT(company_id,provider,provider_transaction_id) DO NOTHING`,
+              [crypto.randomUUID(),req.user.company_id,providerId,masked,txnDate,String(tx.narration||'Bank transaction').slice(0,240),amountMinor,direction,reference,hash]);
+            inserted+=result.rowCount||0;
+          }
+        }
+      }
+      const rows=(await db.query("SELECT id,account_mask,transaction_date,description,amount_minor,direction,currency,reference,status FROM bank_feed_transactions WHERE company_id=$1 AND provider='setu' ORDER BY transaction_date DESC LIMIT 200",[req.user.company_id])).rows;
+      res.json({status,inserted,transactions:rows.map(x=>({...x,amount_minor:Number(x.amount_minor)})),postingPolicy:'Imported transactions are not posted to the ledger automatically. Match and approve them first.'});
+    } catch(error) { res.status(error.status||400).json({error:error.message||'Bank transactions could not be fetched.'}); }
+  });
+  router.get('/banking/transactions',async(req,res)=>{
+    const rows=(await db.query('SELECT id,account_mask,transaction_date,description,amount_minor,direction,currency,reference,status FROM bank_feed_transactions WHERE company_id=$1 ORDER BY transaction_date DESC LIMIT 500',[req.user.company_id])).rows;
+    res.json({transactions:rows.map(x=>({...x,amount_minor:Number(x.amount_minor)}))});
+  });
+
+  // India GST/TDS preparation. Return drafts are not filed automatically; GSP onboarding,
+  // taxpayer API consent, final tax review and EVC/DSC authorization remain mandatory.
+  router.get('/tax/india/profile',async(req,res)=>{
+    const row=(await db.query('SELECT * FROM india_tax_profiles WHERE company_id=$1',[req.user.company_id])).rows[0]||{};
+    res.json({profile:row});
+  });
+  router.put('/tax/india/profile',requireAdmin,async(req,res)=>{
+    const gstin=String(req.body?.gstin||'').trim().toUpperCase(),validation=validateIndianGstin(gstin);
+    if(gstin&&!validation.valid)return res.status(400).json({error:validation.reason});
+    const filingFrequency=String(req.body?.filingFrequency||'monthly');
+    if(!['monthly','quarterly'].includes(filingFrequency))return res.status(400).json({error:'Filing frequency must be monthly or quarterly.'});
+    const row=(await db.query(`INSERT INTO india_tax_profiles(company_id,gstin,legal_name,state_code,gst_registration_type,filing_frequency,tds_tan,gsp_provider,gsp_configured,updated_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,false,now())
+      ON CONFLICT(company_id) DO UPDATE SET gstin=EXCLUDED.gstin,legal_name=EXCLUDED.legal_name,state_code=EXCLUDED.state_code,gst_registration_type=EXCLUDED.gst_registration_type,
+      filing_frequency=EXCLUDED.filing_frequency,tds_tan=EXCLUDED.tds_tan,gsp_provider=EXCLUDED.gsp_provider,updated_at=now() RETURNING *`,
+      [req.user.company_id,gstin||null,String(req.body?.legalName||'').slice(0,180)||null,validation.stateCode||String(req.body?.stateCode||'').slice(0,2)||null,
+       String(req.body?.registrationType||'regular'),filingFrequency,String(req.body?.tan||'').trim().toUpperCase()||null,String(req.body?.gspProvider||'').slice(0,80)||null])).rows[0];
+    res.json({saved:true,profile:row});
+  });
+  router.post('/tax/india/gst/calculate',(req,res)=>{
+    try { res.json(calculateGst(req.body||{})); } catch(error) { res.status(400).json({error:error.message}); }
+  });
+  router.post('/tax/india/tds/calculate',(req,res)=>{
+    try { res.json(calculateTds(req.body||{})); } catch(error) { res.status(400).json({error:error.message}); }
+  });
+  router.post('/tax/india/documents',async(req,res)=>{
+    try {
+      const types=['sales_invoice','sales_credit_note','purchase_invoice','purchase_debit_note','tds_deduction','tds_deposit'];
+      const type=String(req.body?.documentType||'');
+      if(!types.includes(type))return res.status(400).json({error:'Unsupported India tax document type.'});
+      const date=String(req.body?.date||'');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date)))return res.status(400).json({error:'Enter a valid document date.'});
+      const number=String(req.body?.documentNumber||'').trim().slice(0,80),party=String(req.body?.counterpartyName||'').trim().slice(0,180);
+      if(!number||!party)return res.status(400).json({error:'Document number and counterparty name are required.'});
+      const taxPeriod=String(req.body?.taxPeriod||date.slice(0,7));
+      if(!/^\d{4}-\d{2}$/.test(taxPeriod))return res.status(400).json({error:'Tax period must use YYYY-MM format.'});
+      const id=crypto.randomUUID();
+      const row=(await db.query(`INSERT INTO india_tax_documents(id,company_id,document_type,document_date,counterparty_name,counterparty_gstin,document_number,place_of_supply_state,supply_type,taxable_minor,cgst_minor,sgst_minor,igst_minor,cess_minor,tds_section,tds_rate,tds_base_minor,tds_minor,tax_period,metadata_json,created_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21) RETURNING *`,
+        [id,req.user.company_id,type,date,party,String(req.body?.counterpartyGstin||'').trim().toUpperCase()||null,number,String(req.body?.placeOfSupplyState||'').slice(0,2)||null,
+         String(req.body?.supplyType||'intra_state'),Math.round(Number(req.body?.taxableAmount||0)*100),Math.round(Number(req.body?.cgstAmount||0)*100),
+         Math.round(Number(req.body?.sgstAmount||0)*100),Math.round(Number(req.body?.igstAmount||0)*100),Math.round(Number(req.body?.cessAmount||0)*100),
+         String(req.body?.tdsSection||'').trim()||null,req.body?.tdsRate==null?null:Number(req.body.tdsRate),req.body?.tdsBaseAmount==null?null:Math.round(Number(req.body.tdsBaseAmount)*100),
+         req.body?.tdsAmount==null?null:Math.round(Number(req.body.tdsAmount)*100),taxPeriod,JSON.stringify(req.body?.metadata||{}),req.user.id]);
+      res.status(201).json({saved:true,document:{...row, taxable_minor:Number(row.taxable_minor),cgst_minor:Number(row.cgst_minor),sgst_minor:Number(row.sgst_minor),igst_minor:Number(row.igst_minor),cess_minor:Number(row.cess_minor)}});
+    } catch(error) { res.status(error.code==='23505'?409:400).json({error:error.code==='23505'?'A document with this type and number already exists.':error.message||'Tax document could not be saved.'}); }
+  });
+  router.post('/tax/india/returns/prepare',async(req,res)=>{
+    try {
+      const type=String(req.body?.returnType||'').toUpperCase(),period=String(req.body?.taxPeriod||'');
+      if(!['GSTR1','GSTR3B'].includes(type)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return res.status(400).json({error:'Choose GSTR1 or GSTR3B and a valid YYYY-MM tax period.'});
+      const docs=(await db.query('SELECT * FROM india_tax_documents WHERE company_id=$1 AND tax_period=$2 AND review_status IN (\'reviewed\',\'included_in_return\')',[req.user.company_id,period])).rows;
+      const prepared=type==='GSTR1'?prepareGstr1(docs,period):prepareGstr3b(docs,period);
+      const id=crypto.randomUUID();
+      const row=(await db.query(`INSERT INTO india_tax_return_drafts(id,company_id,return_type,tax_period,payload_json,validation_json,status,created_by)
+        VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8)
+        ON CONFLICT(company_id,return_type,tax_period) DO UPDATE SET payload_json=EXCLUDED.payload_json,validation_json=EXCLUDED.validation_json,status='draft',updated_at=now()
+        RETURNING *`,
+        [id,req.user.company_id,type,period,JSON.stringify(prepared),JSON.stringify(prepared.validation),prepared.validation.valid?'validated':'draft',req.user.id])).rows[0];
+      res.status(201).json({saved:true,returnId:row.id,returnType:type,taxPeriod:period,status:row.status,payload:prepared});
+    } catch(error) { res.status(400).json({error:error.message||'Tax return draft could not be prepared.'}); }
+  });
+  router.get('/tax/india/returns',async(req,res)=>{
+    const rows=(await db.query('SELECT id,return_type,tax_period,validation_json,status,provider_reference,created_at,updated_at FROM india_tax_return_drafts WHERE company_id=$1 ORDER BY tax_period DESC,return_type LIMIT 100',[req.user.company_id])).rows;
+    res.json({returns:rows});
+  });
+  router.post('/tax/india/returns/:id/submit',requireAdmin,(_req,res)=>{
+    res.status(501).json({error:'Electronic GST/TDS filing is not enabled. BUSINEST must first be onboarded with a GSTN-authorised GSP and taxpayer API consent; no return has been submitted.'});
   });
 
   router.get('/finance/reports',async(req,res)=>{
