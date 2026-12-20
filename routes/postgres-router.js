@@ -14,7 +14,7 @@ import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgre
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
-import { calculatePayroll, calculateIndiaPayrollStatutory } from '../finance-lifecycle.js';
+import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization } from '../finance-lifecycle.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
@@ -1568,6 +1568,67 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }
     return [...grouped.values()];
   };
+
+  router.get('/finance/loans',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const loans=(await db.query(`SELECT l.*,COALESCE(SUM(i.principal_due_minor-i.principal_paid_minor),0) AS scheduled_principal_remaining_minor,
+        COUNT(i.id)::int AS installment_count FROM finance_loans l LEFT JOIN finance_loan_installments i ON i.loan_id=l.id AND i.company_id=l.company_id
+        WHERE l.company_id=$1 GROUP BY l.id ORDER BY l.maturity_date`,[req.user.company_id])).rows;
+      res.json({loans:loans.map(loan=>({...loan,principal_minor:Number(loan.principal_minor),outstanding_principal_minor:Number(loan.outstanding_principal_minor),scheduled_principal_remaining_minor:Number(loan.scheduled_principal_remaining_minor)}))});
+    }catch{res.status(500).json({error:'Loan register could not be loaded.'});}
+  });
+  router.post('/finance/loans',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},lender=String(body.lenderName||'').trim().slice(0,160),reference=String(body.reference||'').trim().slice(0,120);
+      const start=String(body.startDate||''),principal=Number(body.principalMinor),bps=Number(body.annualInterestBps),term=Number(body.termMonths);
+      if(!lender||!reference||!validFinanceDate(start)||!Number.isSafeInteger(principal)||principal<=0||!Number.isSafeInteger(bps)||bps<0||bps>100000||!Number.isSafeInteger(term)||term<1||term>1200)return res.status(400).json({error:'Provide a lender, unique reference, valid start date, principal in minor units, annual rate in basis points and term in months.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company||company.base_currency!==String(body.currency||company.base_currency))return res.status(409).json({error:'Loan currency must match the company base currency until foreign-currency loan settlement is enabled.'});
+      const disbursement=(await db.query(`SELECT m.journal_entry_id,m.amount_minor,e.currency FROM ledger_movements m
+        JOIN journal_entries e ON e.id=m.journal_entry_id AND e.company_id=m.company_id
+        WHERE m.company_id=$1 AND m.source_type='loan_received' AND m.party_key=$2 AND m.external_reference=$3`,
+        [req.user.company_id,lender.toLowerCase(),reference.toLowerCase()])).rows;
+      if(disbursement.length!==1||Number(disbursement[0].amount_minor)!==principal||disbursement[0].currency!==company.base_currency)return res.status(409).json({error:'Loan principal must exactly match one verified, posted loan-receipt journal for this lender and reference.'});
+      const schedule=buildLoanAmortization({principalMinor:principal,annualInterestBps:bps,termMonths:term,startDate:start});
+      if(!schedule.length)return res.status(400).json({error:'A valid repayment schedule could not be calculated.'});
+      const id=crypto.randomUUID(),maturity=schedule.at(-1).dueDate;
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const duplicate=await client.query('SELECT id FROM finance_loans WHERE company_id=$1 AND reference=$2 FOR UPDATE',[req.user.company_id,reference]);
+        if(duplicate.rowCount)throw Object.assign(new Error('A loan with this reference already exists.'),{status:409});
+        await client.query(`INSERT INTO finance_loans(id,company_id,lender_name,reference,currency,principal_minor,outstanding_principal_minor,annual_interest_bps,compounding,start_date,maturity_date,disbursement_journal_id)
+          VALUES($1,$2,$3,$4,$5,$6,$6,$7,'monthly',$8,$9,$10)`,
+          [id,req.user.company_id,lender,reference,company.base_currency,principal,bps,start,maturity,disbursement[0].journal_entry_id]);
+        for(const installment of schedule)await client.query(`INSERT INTO finance_loan_installments(id,company_id,loan_id,installment_number,due_date,opening_principal_minor,principal_due_minor,interest_due_minor)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [crypto.randomUUID(),req.user.company_id,id,installment.installmentNumber,installment.dueDate,installment.openingPrincipalMinor,installment.principalDueMinor,installment.interestDueMinor]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'loan_schedule_created',id,JSON.stringify({lender,reference,principalMinor:principal,annualInterestBps:bps,termMonths:term,installmentCount:schedule.length,disbursementJournalId:disbursement[0].journal_entry_id})]);
+      });
+      res.status(201).json({created:true,loanId:id,installmentCount:schedule.length,maturityDate:maturity,schedule});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Loan schedule could not be created.'});}
+  });
+  router.post('/finance/loans/:id/installments/:number/settle',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const loan=(await db.query('SELECT id,lender_name,reference,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!loan)return res.status(404).json({error:'Loan was not found.'});
+      const installmentNumber=Number(req.params.number);
+      if(!Number.isSafeInteger(installmentNumber)||installmentNumber<1)return res.status(400).json({error:'Installment number is invalid.'});
+      const installment=(await db.query('SELECT principal_due_minor,interest_due_minor,principal_paid_minor,interest_paid_minor,status,due_date FROM finance_loan_installments WHERE company_id=$1 AND loan_id=$2 AND installment_number=$3',[req.user.company_id,loan.id,installmentNumber])).rows[0];
+      if(!installment)return res.status(404).json({error:'Loan installment was not found.'});
+      if(!['scheduled','part_paid'].includes(installment.status))return res.status(409).json({error:'This installment has already been settled.'});
+      const principalMinor=Number(installment.principal_due_minor)-Number(installment.principal_paid_minor),interestMinor=Number(installment.interest_due_minor)-Number(installment.interest_paid_minor);
+      if(principalMinor<=0||interestMinor<0)return res.status(409).json({error:'Installment balances are inconsistent; settlement is blocked.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(company?.base_currency!==loan.currency)return res.status(409).json({error:'Loan settlement currency no longer matches the company base currency.'});
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:loan.currency}).resolvedOptions().maximumFractionDigits;
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,idempotencyKey:req.get('Idempotency-Key')||null,
+        transaction:{id:'loan-installment-'+loan.id+'-'+installmentNumber,type:'loan-out',status:'completed',date:String(req.body?.paymentDate||new Date().toISOString().slice(0,10)),
+          party:loan.lender_name,reference:loan.reference,amount:(principalMinor+interestMinor)/scale,interestAmount:interestMinor/scale,
+          currency:loan.currency,cashAccountCode:req.body?.cashAccountCode||'1000',loanInstallment:{loanId:loan.id,installmentNumber}}});
+      res.status(201).json({...result,installmentNumber,principalPaidMinor:principalMinor,interestPaidMinor:interestMinor});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Loan installment could not be settled.'});}
+  });
   router.get('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query('SELECT id,period_start,period_end,payment_date,currency,status,gross_pay_minor,employee_deductions_minor,employer_contributions_minor,net_pay_minor,journal_entry_id,created_at,approved_by,posted_at FROM payroll_runs WHERE company_id=$1 ORDER BY period_start DESC LIMIT 100',[req.user.company_id]);
