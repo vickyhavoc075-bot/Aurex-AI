@@ -239,6 +239,15 @@ CREATE TABLE IF NOT EXISTS payroll_statutory_payments (
  FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
  UNIQUE(company_id,idempotency_key), UNIQUE(company_id,payment_reference)
 );
+CREATE TABLE IF NOT EXISTS payroll_net_payments (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, payroll_run_id TEXT NOT NULL,
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>0), payment_date TEXT NOT NULL, payment_reference TEXT NOT NULL,
+ journal_entry_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(payroll_run_id,company_id) REFERENCES payroll_runs(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,idempotency_key), UNIQUE(company_id,payment_reference)
+);
 CREATE TABLE IF NOT EXISTS fixed_asset_depreciation_runs (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, asset_id TEXT NOT NULL,
  period_start TEXT NOT NULL, period_end TEXT NOT NULL, depreciation_minor INTEGER NOT NULL CHECK(depreciation_minor>0),
@@ -364,6 +373,12 @@ CREATE TABLE IF NOT EXISTS bank_reconciliation_lines (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_reconciliation_entry_once ON bank_reconciliation_lines(company_id,journal_entry_id);
 
 `);
+const payrollPaymentColumns=new Set(db.prepare("PRAGMA table_info(payroll_statutory_payments)").all().map(column=>column.name));
+if(!payrollPaymentColumns.has('employee_amount_minor'))db.exec('ALTER TABLE payroll_statutory_payments ADD COLUMN employee_amount_minor INTEGER NOT NULL DEFAULT 0 CHECK(employee_amount_minor>=0)');
+if(!payrollPaymentColumns.has('employer_amount_minor'))db.exec('ALTER TABLE payroll_statutory_payments ADD COLUMN employer_amount_minor INTEGER NOT NULL DEFAULT 0 CHECK(employer_amount_minor>=0)');
+if(!payrollPaymentColumns.has('request_hash'))db.exec('ALTER TABLE payroll_statutory_payments ADD COLUMN request_hash TEXT');
+const fxEvidenceColumns=new Set(db.prepare("PRAGMA table_info(finance_fx_revaluations)").all().map(column=>column.name));
+if(!fxEvidenceColumns.has('evidence_reference'))db.exec('ALTER TABLE finance_fx_revaluations ADD COLUMN evidence_reference TEXT');
 const fxRevaluationColumns=new Set(db.prepare("PRAGMA table_info(finance_fx_revaluations)").all().map(column=>column.name));
 if(!fxRevaluationColumns.has('balance_source'))db.exec("ALTER TABLE finance_fx_revaluations ADD COLUMN balance_source TEXT NOT NULL DEFAULT 'user_attested'");
 const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
