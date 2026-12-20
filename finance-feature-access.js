@@ -20,6 +20,7 @@ export function financeFeatureForRequest(pathname,body={}) {
   if(path==='/finance/dashboard-summary')return 'finance.intelligence';
   if(BANKING_PATHS.some(prefix=>path.startsWith(prefix)))return 'finance.banking';
   if(path.startsWith('/tax/india/'))return 'finance.working_capital';
+  if(path.startsWith('/tax/india/'))return 'finance.working_capital';
   if(path.startsWith('/budgets')||path==='/finance/open-items')return 'finance.working_capital';
   if(path.startsWith('/autonomy')||path.startsWith('/ai'))return 'finance.intelligence';
   if(path==='/ledger/post-transaction') {
