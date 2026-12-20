@@ -200,7 +200,7 @@ th,td{padding:10px 8px;border-color:var(--line)}
   .app-header{padding:12px;min-height:0}
   .app-header h1{font-size:17px}
   .header-actions{gap:4px}
-  .header-actions>.btn{display:none}
+  .header-actions>.btn{display:none}.header-actions>#clients-open{display:inline-flex;white-space:nowrap;font-size:11px;padding:7px 9px}
   .kpis{gap:8px}
   .kpi{padding:12px}
   .kpi b{font-size:18px}
