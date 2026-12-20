@@ -2055,6 +2055,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           pfWagesMinor:employee.pfWagesMinor||0,esiWagesMinor:employee.esiWagesMinor||0,
           grossMonthlyWagesMinor:gross,month,stateCode:employee.stateCode||'IN',
           pfCovered:employee.pfCovered===true,esiCovered:employee.esiCovered===true,
+          esiCoverageContinues:employee.esiCoverageContinues===true,dailyWageMinor:employee.dailyWageMinor==null?null:employee.dailyWageMinor,
           employeeWithDisability:employee.employeeWithDisability===true,
           incomeTaxTdsMinor:employee.incomeTaxTdsMinor||0
         });
