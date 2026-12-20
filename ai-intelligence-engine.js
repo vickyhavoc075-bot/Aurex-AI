@@ -97,8 +97,8 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
         [crypto.randomUUID(),company.id,key,rule.title,detail,asOf.toISOString()]);
       created.push({companyId:company.id,key,title:rule.title});
     }
-    const previous=(await db.query(\"SELECT dedupe_key FROM autonomy_insights WHERE company_id=$1 AND status='open' AND dedupe_key LIKE $2\",[company.id,company.id+':predictive:%'])).rows;
-    for(const item of previous)if(!activeKeys.has(item.dedupe_key))await db.query(\"UPDATE autonomy_insights SET status='resolved',resolved_at=$1 WHERE company_id=$2 AND dedupe_key=$3 AND status='open'\",[asOf.toISOString(),company.id,item.dedupe_key]);
+    const previous=(await db.query("SELECT dedupe_key FROM autonomy_insights WHERE company_id=$1 AND status='open' AND dedupe_key LIKE $2",[company.id,company.id+':predictive:%'])).rows;
+    for(const item of previous)if(!activeKeys.has(item.dedupe_key))await db.query("UPDATE autonomy_insights SET status='resolved',resolved_at=$1 WHERE company_id=$2 AND dedupe_key=$3 AND status='open'",[asOf.toISOString(),company.id,item.dedupe_key]);
   }
   return created;
 }
