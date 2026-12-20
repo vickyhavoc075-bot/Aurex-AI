@@ -10,12 +10,10 @@ test('HR and Sales migration creates tenant-scoped operational records', () => {
   for (const table of [
     'sales_leads','sales_accounts','sales_contacts','sales_activities','sales_quotes','sales_targets',
     'hr_attendance','hr_leave_balances','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews'
-  ]) {
-    assert.match(migration, new RegExp('CREATE TABLE IF NOT EXISTS '+table+'\\\\s*\\\\('));
-  }
-  assert.match(migration, /company_id text NOT NULL REFERENCES companies\\(id\\)/);
-  assert.match(migration, /FOREIGN KEY\\(employee_id,company_id\\) REFERENCES hr_employees\\(id,company_id\\)/);
-  assert.match(migration, /UNIQUE\\(company_id,employee_id,attendance_date\\)/);
+  ]) assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS '+table+' ('), 'missing table '+table);
+  assert.ok(migration.includes('company_id text NOT NULL REFERENCES companies(id)'));
+  assert.ok(migration.includes('FOREIGN KEY(employee_id,company_id) REFERENCES hr_employees(id,company_id)'));
+  assert.ok(migration.includes('UNIQUE(company_id,employee_id,attendance_date)'));
 });
 
 test('Sales API supports lead conversion, CRM records, quotes and targets', () => {
@@ -24,24 +22,24 @@ test('Sales API supports lead conversion, CRM records, quotes and targets', () =
     '/departments/sales/accounts', '/departments/sales/activities',
     '/departments/sales/quotes', '/departments/sales/targets'
   ]) assert.ok(router.includes(route), 'missing route '+route);
-  assert.match(router, /converted_opportunity_id IS NULL FOR UPDATE/);
-  assert.match(router, /sales_lead_converted/);
-  assert.match(router, /Quote total must equal subtotal plus tax/);
+  assert.ok(router.includes('converted_opportunity_id IS NULL FOR UPDATE'));
+  assert.ok(router.includes('sales_lead_converted'));
+  assert.ok(router.includes('Quote total must equal subtotal plus tax'));
 });
 
 test('HR API supports attendance, leave balances, hiring, onboarding and reviews', () => {
   for (const resource of ['attendance','leaveBalances','requisitions','candidates','onboarding','reviews']) {
     assert.ok(router.includes("resource:'"+resource+"'"), 'missing HR resource '+resource);
   }
-  assert.match(router, /UNIQUE\\(company_id,employee_id,leave_year,leave_type\\)/);
-  assert.match(router, /hr_leave_balances/);
+  assert.ok(router.includes('UNIQUE(company_id,employee_id,leave_year,leave_type)'));
+  assert.ok(router.includes('hr_leave_balances'));
 });
 
 test('generic department resources remain allowlisted and tenant-scoped', () => {
-  assert.match(router, /resourceConfigs\\[department\\]\\?\\.\\[resource\\]/);
-  assert.match(router, /WHERE company_id=\\$1/);
-  assert.match(router, /company_id=\\$3/);
-  assert.match(router, /String\\.fromCharCode\\(36\\)\\+values\\.length/);
+  assert.ok(router.includes('resourceConfigs[department]?.[resource]'));
+  assert.ok(router.includes('WHERE company_id=$1'));
+  assert.ok(router.includes('company_id=$3'));
+  assert.ok(router.includes('String.fromCharCode(36)+values.length'));
 });
 
 test('Sales and HR workspaces expose the operational modules', () => {
@@ -49,5 +47,5 @@ test('Sales and HR workspaces expose the operational modules', () => {
     'data-sales-lead','data-sales-account','data-sales-activity','data-sales-quote','data-sales-target',
     'data-hr-attendance','data-hr-requisition','data-hr-candidate','data-hr-onboarding','data-hr-review','data-hr-leave-balance'
   ]) assert.ok(workspace.includes(selector), 'missing UI module '+selector);
-  assert.match(workspace, /Convert to opportunity/);
+  assert.ok(workspace.includes('Convert to opportunity'));
 });
