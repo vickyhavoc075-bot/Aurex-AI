@@ -1172,7 +1172,7 @@ async function readFinanceApiResponse(response,fallback){
  const raw=await response.text();let data={};
  try{data=raw?JSON.parse(raw):{}}
  catch(error){
-  if(response.status===429||/^\\s*Too many requests/i.test(raw))throw new Error('Too many requests. Please wait a moment and try again.');
+  if(response.status===429||/^\s*Too many requests/i.test(raw))throw new Error('Too many requests. Please wait a moment and try again.');
   throw new Error('The server returned an unreadable response ('+response.status+').');
  }
  if(!response.ok)throw new Error(data.error||data.message||fallback||'The Finance request failed.');
