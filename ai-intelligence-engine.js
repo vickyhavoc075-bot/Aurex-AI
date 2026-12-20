@@ -9,13 +9,14 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const company = (await db.query('SELECT id,name,base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
   if (!company) throw new Error('Company was not found.');
   const end = asOf.toISOString().slice(0,10);
-  const canSeeSales=['admin','developer'].includes(role)||departments.includes('sales');
-  const canSeeWorkforce=['admin','developer'].includes(role)||departments.includes('workforce');
+  const canSeeFinance=hasDepartmentAccess(role,departments,'finance');
+  const canSeeSales=hasDepartmentAccess(role,departments,'sales');
+  const canSeeWorkforce=hasDepartmentAccess(role,departments,'workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
   const [finance,cashForecast,sales,workforce,events,workItems,departmentRecords,insights] = await Promise.all([
-    buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}),
-    buildLedgerCashForecast(db,companyId,{days:60,asOf:end}),
+    canSeeFinance?buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}):Promise.resolve(null),
+    canSeeFinance?buildLedgerCashForecast(db,companyId,{days:60,asOf:end}):Promise.resolve(null),
     canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
       COUNT(*) FILTER(WHERE stage='won')::int AS won_count,
       COALESCE(SUM(CASE WHEN stage NOT IN ('won','lost') AND currency=$2 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS weighted_pipeline_minor,
@@ -40,20 +41,18 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   ]);
   const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
   const evidence = [
-    {id:'ledger',source:'Posted general ledger',verified:true,asOf:end},
-    {id:'cash_forecast',source:'60-day ledger cash forecast with recorded assumptions; forecast values are estimates',verified:true,asOf:end},
+    ...(canSeeFinance?[{id:'ledger',source:'Posted general ledger',verified:true,asOf:end},{id:'cash_forecast',source:'60-day ledger cash forecast with recorded assumptions; forecast values are estimates',verified:true,asOf:end}]:[]),
     ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end}]:[]),
     ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end}]:[]),
-    {id:'events',source:'Cross-department event delivery register',verified:true,asOf:end},
-    {id:'department_work_items',source:'Approved department work-item register across nine departments',verified:true,asOf:end},
-    {id:'department_records',source:'Structured operational records for Inventory, Procurement, Customer Success, Operations, Risk and Strategy',verified:true,asOf:end},
-    {id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}
+    ...(departments.length||['admin','developer'].includes(role)?[{id:'events',source:'Cross-department event delivery register',verified:true,asOf:end},{id:'department_work_items',source:'Approved department work-item register for authorised departments',verified:true,asOf:end}]:[]),
+    ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
+    ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
   ];
   return {
     company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
-    finance:{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
-      workingCapital:finance.workingCapital,taxSummary:finance.taxSummary,trialBalance:finance.trialBalance,cashForecast},
-    access:{sales:canSeeSales,workforce:canSeeWorkforce},
+    finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
+      workingCapital:finance.workingCapital,taxSummary:finance.taxSummary,trialBalance:finance.trialBalance,cashForecast}:null,
+    access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
     sales:canSeeSales?{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
       weightedPipelineMinor:safeNumber(s.weighted_pipeline_minor),staleOpportunities:safeNumber(s.stale_count),
       overdueCloseDates:safeNumber(s.overdue_close_count)}:null,
@@ -70,8 +69,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           eventDeliveries:events.rows.filter(item=>item.target_department===department),
           domainRecords:departmentRecords.rows.filter(item=>item.department===department)
         })),
-      pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'),
-      openMonitorFindings:insights.rows
+      pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence
   };
@@ -259,7 +258,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     };
   };
   if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
-  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
       input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\\n'+JSON.stringify(context)+'\\nQUESTION:\\n'+question}],store:false});
