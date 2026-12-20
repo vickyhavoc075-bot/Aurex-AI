@@ -245,16 +245,16 @@ export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>
 export async function runReliableAiAnalysis(openai,context,question,{model=process.env.OPENAI_MODEL||'gpt-6.2-astra'}={}){
   const fallback=()=>{
     const findings=(context.crossDepartment?.openMonitorFindings||[]).slice(0,8)
-      .map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\\n');
+      .map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\n');
     return {
-      answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\\n\\n'+
-        'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\\n'+
-        'Finance access: '+(context.access?.finance?'available':'restricted')+'.'+(context.finance?' Posted-ledger context is available [ledger].':'')+'\\n'+
+      answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\n\n'+
+        'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\n'+
+        'Finance access: '+(context.access?.finance?'available':'restricted')+'.'+(context.finance?' Posted-ledger context is available [ledger].':'')+'\n'+
         'Open sales opportunities: '+(context.sales?context.sales.openOpportunities:'restricted')+
-        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+' [sales].\\n'+
+        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+' [sales].\n'+
         'Active employees: '+(context.workforce?context.workforce.activeEmployees:'restricted')+
-        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+' [workforce].\\n'+
-        (findings?'Monitor findings:\\n'+findings:'No open monitor findings [monitor].')+'\\nNo action was taken.',
+        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+' [workforce].\n'+
+        (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\nNo action was taken.',
       provider:'rules_fallback',model:null
     };
   };
@@ -262,7 +262,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
   const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
-      input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\\n'+JSON.stringify(context)+'\\nQUESTION:\\n'+question}],store:false},{timeout:30000,maxRetries:2});
+      input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\n'+JSON.stringify(context)+'\nQUESTION:\n'+question}],store:false},{timeout:30000,maxRetries:2});
     const answer=String(response.output_text||'').trim();
     if(!answer)throw new Error('The AI provider returned an empty response.');
     const allowed=new Set((context.evidence||[]).map(item=>String(item.id)));
