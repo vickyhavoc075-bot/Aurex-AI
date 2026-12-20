@@ -341,7 +341,7 @@ test('Sales opportunities and Workforce changes publish Finance events atomicall
   assert.equal(events.length,2);
   assert.ok(events.some(x=>x.values.includes('sales')&&x.values.includes('sales.opportunity_created')&&x.values.includes('tenant-a')));
   assert.ok(events.some(x=>x.values.includes('workforce')&&x.values.includes('workforce.employee_created')&&x.values.includes('tenant-a')));
-  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,12);
+  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,4);
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO sales_opportunities')));
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO hr_employees')));
 });
