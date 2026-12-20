@@ -85,7 +85,6 @@ export function hashIdempotencyPayload(payload){
   const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.keys(value).sort().reduce((o,k)=>(o[k]=stable(value[k]),o),{}):value;
   return createHash(JSON.stringify(stable(payload)));
 }
-import {createHash} from 'node:crypto';
 function createHash(value){
   // Pure deterministic SHA-256 is provided by the Node runtime at the call site via Web Crypto.
   // Kept asynchronous so callers can persist the digest before executing the side effect.
