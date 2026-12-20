@@ -159,7 +159,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
         }
         return pairs;
       })(),
-      pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      pendingBusinessEvents:events.rows.filter(item=>['finance','sales','workforce'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence,
