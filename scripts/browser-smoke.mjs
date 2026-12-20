@@ -24,8 +24,8 @@ const server = spawn(process.execPath, ['server.js'], {
   },
   stdio: ['ignore','pipe','pipe']
 });
-server.stdout.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
-server.stderr.on('data',chunk=>serverLogs.push(String(chunk).slice(0,1000)));
+server.stdout.on('data',chunk=>{serverLogs.push(String(chunk).slice(0,1000));process.stdout.write(chunk);});
+server.stderr.on('data',chunk=>{serverLogs.push(String(chunk).slice(0,1000));process.stderr.write(chunk);});
 server.on('error',error=>{serverLogs.push('SERVER SPAWN ERROR: '+error.message);});
 server.on('exit',(code,signal)=>{process.stdout.write('SERVER EXIT '+JSON.stringify({code,signal})+'\\n');});
 
