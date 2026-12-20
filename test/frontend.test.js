@@ -30,6 +30,9 @@ test('Finance payroll lifecycle UI exposes employee drafts, approvals and paymen
   assert.match(financeLayout,/finance\/recurring/);
   assert.match(financeLayout,/finance\/loans/);
   assert.match(financeLayout,/finance\/notes/);
+  assert.match(financeLayout,/esiCoverageContinues/);
+  assert.match(financeLayout,/dailyWageMinor/);
+  assert.match(financeLayout,/ESI daily wages/);
   assert.match(financeLayout,/Record confirmed installment payment/);
 });
 
