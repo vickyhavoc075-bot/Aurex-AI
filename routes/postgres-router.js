@@ -734,8 +734,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const status=await setuAaRequest('/v2/consents/'+encodeURIComponent(row.provider_consent_id)+'?expanded=true');
       const nextStatus=String(status.status||row.status).toUpperCase();
       await db.query('UPDATE bank_aa_consents SET status=$1,last_status_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4',
-        [nextStatus,JSON.stringify(status),row.id,req.user.company_id]);
-      res.json({id:row.id,status:nextStatus,approvalUrl:row.consent_url,detail:status.detail||null});
+        [nextStatus,JSON.stringify({status:nextStatus,consentExpiry:status.detail?.consentExpiry||null,fiTypes:status.detail?.fiTypes||[],dataRange:status.detail?.dataRange||null}),row.id,req.user.company_id]);
+      res.json({id:row.id,status:nextStatus,approvalUrl:row.consent_url,detail:{consentExpiry:status.detail?.consentExpiry||null,fiTypes:status.detail?.fiTypes||[],dataRange:status.detail?.dataRange||null}});
     } catch(error) { res.status(error.status||400).json({error:error.message||'Bank consent status could not be refreshed.'}); }
   });
   router.post('/banking/consents/:id/sessions',requireAdmin,async(req,res)=>{
