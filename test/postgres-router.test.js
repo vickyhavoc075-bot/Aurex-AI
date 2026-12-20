@@ -416,6 +416,28 @@ test('new Finance Users inherit the current department feature policy',async t=>
   assert.equal(allowed['finance.invoices'],1);
 });
 
+test('direct document extraction API accepts CSV Office input',async t=>{
+  const express=(await import('express')).default;
+  let receivedText='';
+  const openai={responses:{create:async request=>{
+    receivedText=request.input.flatMap(item=>item.content||[]).filter(item=>item.type==='input_text').map(item=>item.text).join(' ');
+    return {output_text:JSON.stringify({document_type:'sales_invoice',party_name:'Example Buyer',needs_review:[],confidence:'high'})};
+  }}};
+  const db={async query(){return {rows:[],rowCount:0}},async transaction(work){return work({query:async()=>({rows:[],rowCount:0})})}};
+  const app=express();app.use(express.json());app.use('/api',createPostgresRouter({db,openai,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const dataBase64=Buffer.from('Date,Amount\\n2026-12-01,125.50','utf8').toString('base64');
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/documents/extract',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({fileName:'invoice.csv',mimeType:'text/csv',dataBase64})
+  });
+  assert.equal(response.status,200,await response.clone().text());
+  const body=await response.json();
+  assert.equal(body.extracted.document_type,'sales_invoice');
+  assert.match(receivedText,/Date,Amount/);
+});
+
 test('API rate limits return JSON errors instead of plain-text responses',async t=>{
   const express=(await import('express')).default;
   const db={async query(){throw new Error('invalid account requests should not reach the database')},async transaction(){throw new Error('invalid account requests should not reach the database')}};
