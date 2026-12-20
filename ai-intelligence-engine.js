@@ -307,8 +307,9 @@ export function normalizeActionPayload(type,payload={}){
   }
   if(type==='department.update_work_item'){
     const department=String(payload.department||'').trim(),workItemId=String(payload.workItemId||'').trim(),status=String(payload.status||'');
+    const completionNote=String(payload.completionNote||'').trim().slice(0,1200);
     if(!ACTION_DEPARTMENTS.has(department)||!workItemId||!['open','in_progress','blocked','completed','cancelled'].includes(status))throw new Error('A supported department, work item and valid status are required.');
-    return {department,workItemId,status};
+    return {department,workItemId,status,completionNote};
   }
   if(type==='department.create_record'){
     const department=String(payload.department||'').trim(),recordType=String(payload.recordType||'').trim();
