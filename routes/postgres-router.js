@@ -1787,7 +1787,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const opportunityId=crypto.randomUUID();
     try{
       await db.transaction(async client=>{
-        const lead=(await client.query('SELECT * FROM sales_leads WHERE id=$1 AND company_id=$2 AND status='qualified' AND converted_opportunity_id IS NULL FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        const lead=(await client.query("SELECT * FROM sales_leads WHERE id=$1 AND company_id=$2 AND status='qualified' AND converted_opportunity_id IS NULL FOR UPDATE",[req.params.id,req.user.company_id])).rows[0];
         if(!lead)throw Object.assign(new Error('Lead not found or already converted.'),{status:404});
         const expected=req.body?.expectedCloseDate||null;if(expected&&!validDate(expected))throw Object.assign(new Error('Expected close date must use YYYY-MM-DD.'),{status:400});
         await client.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',[opportunityId,req.user.company_id,boundedText(req.body?.name,180)||lead.company_name,lead.company_name,'qualified',amount,currency,probability,expected,lead.owner_email,'Contact converted lead',lead.notes,req.user.id]);
