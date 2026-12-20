@@ -39,7 +39,7 @@ test('PostgreSQL backup restores into an isolated database and rejects a corrupt
   if(migrate.code!==0)throw new Error('Disposable source migrations failed: '+migrate.stderr);
   sourcePool=new Pool({connectionString:sourceUrl,ssl,max:1});
   await sourcePool.query('INSERT INTO companies(id,name,base_currency) VALUES($1,$2,$3)',[companyId,'Backup restore drill','INR']);
-  await sourcePool.query("INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance,is_active) VALUES($1,'1000','Cash control','asset','debit',true),($1,'3000','Owner capital','equity','credit',true)",[companyId]);
+  await sourcePool.query("INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance,is_active) VALUES($1,'1000','Cash control','asset','debit',1),($1,'3000','Owner capital','equity','credit',1)",[companyId]);
   await sourcePool.query("INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor) VALUES($1,$2,'2026-12-20','INR','backup_drill',$1,'Backup restore sentinel',10000,10000)",[journalId,companyId]);
   await sourcePool.query("INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,'1000',10000,0,'Sentinel debit'),($1,$2,2,'3000',0,10000,'Sentinel credit')",[journalId,companyId]);
   const dump=await run('pg_dump',['--format=custom','--no-owner','--no-acl','--file',archive,'--dbname',sourceUrl]);
