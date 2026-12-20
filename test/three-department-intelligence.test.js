@@ -23,7 +23,7 @@ test('the nine integration layers are present for Finance Sales and HR',()=>{
   assert.equal(result.layers.eventMonitoring.health.pendingDeliveries,2);
   assert.equal(result.layers.eventMonitoring.health.oldestPendingAgeHours,48);
   assert.equal(result.layers.eventMonitoring.health.stalePendingDeliveries,true);
-  assert.equal(result.layers.closedLoopVerification.status,'acknowledgement_only');
+  assert.equal(result.layers.closedLoopVerification.status,'persisted_record_and_owner_attestation');
   assert.ok(result.layers.crossDepartmentAnomalyDetection.findings.length>=3);
   assert.ok(result.layers.permissionControlledBusinessMemory.evidence.every(item=>item.id!=='department_records'));
 });
@@ -70,4 +70,15 @@ test('scheduled cross-department anomaly scan persists and resolves a tenant-sco
   const resolved=await runThreeDepartmentAnomalyScan(clearDb,{asOf});
   assert.equal(resolved.length,0);
   assert.ok(calls.some(item=>item.sql.includes("SET status='resolved'")&&item.values.includes('tenant-a')));
+});
+
+
+test('live coordinated workflows are visible only as authorised progress and verification evidence',()=>{
+  const activeWorkflows=[{id:'wf-1',title:'Sales and Workforce delivery alignment',status:'in_progress',verified_steps:1,total_steps:3}];
+  const result=buildThreeDepartmentIntegration({...facts,activeWorkflows});
+  assert.equal(result.version,2);
+  assert.equal(result.layers.coordinatedWorkflowProposals.status,'approval_gated_execution_available');
+  assert.equal(result.layers.coordinatedWorkflowProposals.active[0].id,'wf-1');
+  assert.equal(result.layers.closedLoopVerification.activeWorkflows[0].verifiedSteps,1);
+  assert.match(result.layers.closedLoopVerification.rule,/completion note/);
 });
