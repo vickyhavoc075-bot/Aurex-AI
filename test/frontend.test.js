@@ -44,6 +44,7 @@ test('document intelligence accepts supported office formats', () => {
   assert.ok(html.includes("xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"));
   assert.ok(html.includes("docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'"));
   assert.ok(html.includes("csv:'text/csv'"));
+  assert.ok(html.includes("file.type!=='application/octet-stream'"));
   assert.ok(html.includes('Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV'));
 });
 
