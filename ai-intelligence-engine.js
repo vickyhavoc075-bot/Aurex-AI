@@ -64,6 +64,7 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
   const previousEnd=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,comparableDay)).toISOString().slice(0,10);
   const previousStart=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,1)).toISOString().slice(0,10);
   for(const company of companies){
+    const activeKeys=new Set();
     const periods=(await db.query(`SELECT
       COALESCE(SUM(l.debit_minor-l.credit_minor) FILTER(WHERE a.account_type='expense'),0) AS expenses,
       COALESCE(SUM(l.credit_minor-l.debit_minor) FILTER(WHERE a.account_type='income'),0) AS revenue
@@ -88,13 +89,16 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
       if(!breached)continue;
       const pct=Math.round((rule.actual-rule.base)/rule.base*100);
       const key=company.id+':predictive:'+rule.key+':'+currentStart;
-      const detail=rule.kind+' posted-ledger total is '+pct+'% '+(pct>=0?'higher':'lower')+' than the previous full month. Current comparison period: '+currentStart+' to '+end+'. Previous comparable period: '+previousStart+' to '+previousEnd+'. This is a screening alert, not a causal diagnosis.';
+      activeKeys.add(key);
+      const detail=rule.kind+' posted-ledger total is '+pct+'% '+(pct>=0?'higher':'lower')+' than the previous comparable month-to-date period. Current comparison period: '+currentStart+' to '+end+'. Previous comparable period: '+previousStart+' to '+previousEnd+'. This is a screening alert, not a causal diagnosis.';
       await db.query(`INSERT INTO autonomy_insights(id,company_id,dedupe_key,severity,category,title,detail,status,first_seen,last_seen)
         VALUES($1,$2,$3,'warning','Predictive anomaly', $4,$5,'open',$6,$6)
         ON CONFLICT(dedupe_key) DO UPDATE SET detail=excluded.detail,status='open',last_seen=excluded.last_seen,resolved_at=NULL`,
         [crypto.randomUUID(),company.id,key,rule.title,detail,asOf.toISOString()]);
       created.push({companyId:company.id,key,title:rule.title});
     }
+    const previous=(await db.query(\"SELECT dedupe_key FROM autonomy_insights WHERE company_id=$1 AND status='open' AND dedupe_key LIKE $2\",[company.id,company.id+':predictive:%'])).rows;
+    for(const item of previous)if(!activeKeys.has(item.dedupe_key))await db.query(\"UPDATE autonomy_insights SET status='resolved',resolved_at=$1 WHERE company_id=$2 AND dedupe_key=$3 AND status='open'\",[asOf.toISOString(),company.id,item.dedupe_key]);
   }
   return created;
 }
