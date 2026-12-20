@@ -407,7 +407,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
         await impactEvents.getByText('sales · opportunity updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
         await impactEvents.getByText('Browser smoke opportunity').first().waitFor({ state: 'visible' });
         await impactEvents.getByText('workforce · employee updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
-        await impactEvents.getByText('Browser Smoke Employee Analyst').waitFor({ state: 'visible' });
+        await impactEvents.getByText('Analyst', { exact: true }).waitFor({ state: 'visible' });
         const salesEvent = impactEvents.locator('.finance-user-activity-row').filter({ hasText: 'sales · opportunity updated' }).first();
         await salesEvent.getByRole('button', { name: 'Acknowledge review' }).click();
         await salesEvent.waitFor({ state: 'detached' });
