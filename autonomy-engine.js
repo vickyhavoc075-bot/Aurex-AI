@@ -175,7 +175,7 @@ export function runAutonomyCheck(db,{asOf=new Date()}={}) {
       }
       const open=db.prepare("SELECT dedupe_key FROM autonomy_insights WHERE company_id=? AND status='open'").all(companyId);
       const resolve=db.prepare("UPDATE autonomy_insights SET status='resolved',resolved_at=? WHERE company_id=? AND dedupe_key=? AND status='open'");
-      for(const row of open) if(!active.has(row.dedupe_key)) resolve.run(now,companyId,row.dedupe_key);
+      for(const row of open) if(!active.has(row.dedupe_key)&&!row.dedupe_key.startsWith(companyId+':predictive:')) resolve.run(now,companyId,row.dedupe_key);
       db.prepare(`INSERT INTO autonomy_runtime(company_id,status,last_check_at,last_error,checks_completed)
         VALUES(?,'healthy',?,NULL,1) ON CONFLICT(company_id) DO UPDATE SET status='healthy',
         last_check_at=excluded.last_check_at,last_error=NULL,checks_completed=autonomy_runtime.checks_completed+1`).run(companyId,now);
@@ -308,7 +308,7 @@ async function runAutonomyCheckPostgres(db,{asOf=new Date()}={}) {
           detail:doc.client_name+' · '+doc.file_name+' has been waiting for more than 10 minutes. Check the background worker.'},now);
       }
       const open=await pgRows(db,"SELECT dedupe_key FROM autonomy_insights WHERE company_id=$1 AND status='open'",[companyId]);
-      for(const row of open) if(!active.has(row.dedupe_key)) {
+      for(const row of open) if(!active.has(row.dedupe_key)&&!row.dedupe_key.startsWith(companyId+':predictive:')) {
         await db.query("UPDATE autonomy_insights SET status='resolved',resolved_at=$1 WHERE company_id=$2 AND dedupe_key=$3 AND status='open'",[now,companyId,row.dedupe_key]);
       }
       await db.query(`INSERT INTO autonomy_runtime(company_id,status,last_check_at,last_error,checks_completed)
