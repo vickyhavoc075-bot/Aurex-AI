@@ -1546,6 +1546,19 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { console.error('AUREX support ticket error:',error?.message||error);res.status(500).json({error:'Support request could not be completed. Please retry.'}); }
   });
 
+  router.get('/finance/open-payables',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query(`SELECT r.journal_entry_id,r.party_key,r.external_reference,e.entry_date,
+        COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
+        COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
+        COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor,
+        COALESCE((SELECT SUM(p.amount_minor) FROM finance_payment_intents p WHERE p.company_id=e.company_id AND p.bill_journal_entry_id=e.id AND p.status IN ('awaiting_bank_execution','payment_sent')),0) AS reserved_minor
+        FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+        WHERE r.company_id=$1 AND r.source_type='supplier_bill' ORDER BY e.entry_date DESC LIMIT 500`,[req.user.company_id]);
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      res.json({currency:company?.base_currency||'INR',bills:rows.rows.map(row=>({...row,outstanding_minor:Math.max(0,Number(row.original_minor)-Number(row.settled_minor)-Number(row.advance_minor)-Number(row.reserved_minor))})).filter(row=>row.outstanding_minor>0)});
+    }catch(error){res.status(500).json({error:'Open supplier bills could not be loaded.'});}
+  });
   router.get('/departments/:department/operational-records',userLimiter,async(req,res)=>{
     const department=String(req.params.department||'');
     if(!['inventory','procurement','customer_success','operations','risk','strategy'].includes(department))return res.status(404).json({error:'Operational records are not configured for this department.'});
@@ -1570,6 +1583,18 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!rationale)return res.status(400).json({error:'Provide the recommendation rationale.'});
       const companyId=req.user.company_id;
       if(actionType==='sales.set_next_action'&&!(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,companyId])).rowCount)return res.status(404).json({error:'Sales opportunity not found in this company.'});
+      if(actionType==='finance.prepare_supplier_payment'){
+        const bill=(await db.query(`SELECT r.journal_entry_id,r.party_key,r.external_reference,
+          COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
+          COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
+          COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
+          FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+          WHERE r.company_id=$1 AND r.source_type='supplier_bill' AND r.journal_entry_id=$2`,[companyId,payload.billJournalEntryId])).rows[0];
+        if(!bill)return res.status(404).json({error:'Supplier bill was not found in this company.'});
+        const reserved=Number((await db.query("SELECT COALESCE(SUM(amount_minor),0) AS amount FROM finance_payment_intents WHERE company_id=$1 AND bill_journal_entry_id=$2 AND status IN ('awaiting_bank_execution','payment_sent')",[companyId,payload.billJournalEntryId])).rows[0]?.amount||0);
+        const outstanding=Number(bill.original_minor)-Number(bill.settled_minor)-Number(bill.advance_minor)-reserved;
+        if(payload.amountMinor>outstanding)return res.status(409).json({error:'Payment amount exceeds the bill balance remaining after settlements, advances and other approved payment instructions.'});
+      }
       if(actionType==='workforce.review_leave_request'&&!(await db.query("SELECT id FROM hr_leave_requests WHERE id=$1 AND company_id=$2 AND status='pending'",[payload.leaveRequestId,companyId])).rowCount)return res.status(404).json({error:'Pending leave request not found in this company.'});
       if(actionType==='department.update_work_item'&&!(await db.query('SELECT id FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department work item not found in this company.'});
       if(actionType==='department.update_record'&&!(await db.query('SELECT id FROM department_operational_records WHERE id=$1 AND company_id=$2 AND department=$3',[payload.recordId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department operational record not found in this company.'});
@@ -1623,6 +1648,27 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         outcome={...outcome,verified:Boolean(verified&&Number(verified.target_minor)===Number(amountMinor)),entityId:verified?.id||null,value:verified||null};
         if(!outcome.verified)throw new Error('Finance budget target could not be verified after saving.');
         const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'finance',eventType:'budget_target_updated',sourceId:verified.id,payload:{metric:payload.metric,label:payload.label,periodStart:payload.periodStart,periodEnd:payload.periodEnd,origin:'approved_ai_action'}});
+        outcome.departmentEventId=event?.eventId||null;
+      } else if(row.action_type==='finance.prepare_supplier_payment'){
+        const bill=(await client.query(`SELECT r.journal_entry_id,r.party_key,r.external_reference,
+          COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
+          COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
+          COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
+          FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
+          WHERE r.company_id=$1 AND r.source_type='supplier_bill' AND r.journal_entry_id=$2 FOR UPDATE OF e`,[req.user.company_id,payload.billJournalEntryId])).rows[0];
+        if(!bill)throw new Error('Supplier bill was not found in this company.');
+        const reserved=Number((await client.query("SELECT COALESCE(SUM(amount_minor),0) AS amount FROM finance_payment_intents WHERE company_id=$1 AND bill_journal_entry_id=$2 AND status IN ('awaiting_bank_execution','payment_sent')",[req.user.company_id,payload.billJournalEntryId])).rows[0]?.amount||0);
+        const outstanding=Number(bill.original_minor)-Number(bill.settled_minor)-Number(bill.advance_minor)-reserved;
+        if(payload.amountMinor>outstanding)throw new Error('Payment amount exceeds the remaining bill balance.');
+        const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+        const intentId=crypto.randomUUID(),outcomeDetails={verified:true,status:'awaiting_bank_execution',externalTransferSent:false,amountMinor:payload.amountMinor,currency:company?.base_currency||'INR',billJournalEntryId:payload.billJournalEntryId,supplier:bill.party_key,reference:bill.external_reference,executionDate:payload.executionDate};
+        await client.query(`INSERT INTO finance_payment_intents(id,company_id,bill_journal_entry_id,supplier_party_key,supplier_reference,amount_minor,currency,execution_date,status,created_by,approved_by,outcome_json)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,'awaiting_bank_execution',$9,$9,$10::jsonb)`,
+          [intentId,req.user.company_id,payload.billJournalEntryId,bill.party_key,bill.external_reference,payload.amountMinor,company?.base_currency||'INR',payload.executionDate,req.user.id,JSON.stringify(outcomeDetails)]);
+        const verified=(await client.query("SELECT id,status,amount_minor,currency FROM finance_payment_intents WHERE id=$1 AND company_id=$2",[intentId,req.user.company_id])).rows[0];
+        outcome={...outcome,verified:Boolean(verified&&verified.status==='awaiting_bank_execution'&&Number(verified.amount_minor)===payload.amountMinor),entityId:intentId,value:outcomeDetails};
+        if(!outcome.verified)throw new Error('Payment instruction could not be verified after saving.');
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'finance',eventType:'supplier_payment_instruction_approved',sourceId:intentId,payload:{paymentIntentId:intentId,billJournalEntryId:payload.billJournalEntryId,amountMinor:payload.amountMinor,currency:company?.base_currency||'INR',status:'awaiting_bank_execution',externalTransferSent:false}});
         outcome.departmentEventId=event?.eventId||null;
       } else if(row.action_type==='workforce.review_leave_request'){
         const updated=await client.query("UPDATE hr_leave_requests SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 AND company_id=$4 AND status='pending' RETURNING employee_id,leave_type,start_date,end_date,status",[payload.decision,req.user.id,payload.leaveRequestId,req.user.company_id]);
