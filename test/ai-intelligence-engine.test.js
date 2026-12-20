@@ -49,3 +49,12 @@ test('AI provider success returns only the provider answer',async()=>{
   assert.equal(result.provider,'openai');
   assert.equal(result.answer,'Evidence-backed answer [ledger].');
 });
+
+test('AI output with unsupported evidence identifiers is replaced by safe fallback',async()=>{
+  const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,
+    crossDepartment:{openMonitorFindings:[]},evidence:[{id:'ledger'}]};
+  const result=await runReliableAiAnalysis({responses:{create:async()=>({output_text:'The company has a problem [made_up_source].'})}},context,'Question?');
+  assert.equal(result.provider,'rules_fallback');
+  assert.equal(result.failureReason,'provider_request_failed');
+  assert.match(result.answer,/deterministic system summary/);
+});
