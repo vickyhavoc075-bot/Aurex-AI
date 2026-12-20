@@ -151,11 +151,13 @@ const ACTION_DEPARTMENTS = new Set(['finance','sales','inventory','workforce','p
 const BUDGET_METRICS = new Set(['revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit','gross_profit_target','inventory_limit','debt_limit','tax_liability_limit']);
 const validDate = value => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||'')) && !Number.isNaN(Date.parse(String(value)+'T00:00:00Z'));
 
+export function hasDepartmentAccess(role,departments=[],department=''){return ['admin','developer'].includes(role)||(Array.isArray(departments)&&departments.includes(department));}
+
 export function actionDepartment(type,payload={}){
   if(type==='sales.set_next_action')return 'sales';
   if(type==='finance.set_budget_target')return 'finance';
   if(type==='workforce.review_leave_request')return 'workforce';
-  if(type==='department.create_work_item'||type==='department.update_work_item')return String(payload.department||'');
+  if(type==='department.create_work_item'||type==='department.update_work_item'||type==='department.create_record'||type==='department.update_record')return String(payload.department||'');
   return '';
 }
 
@@ -193,6 +195,30 @@ export function normalizeActionPayload(type,payload={}){
     const department=String(payload.department||'').trim(),workItemId=String(payload.workItemId||'').trim(),status=String(payload.status||'');
     if(!ACTION_DEPARTMENTS.has(department)||!workItemId||!['open','in_progress','blocked','completed','cancelled'].includes(status))throw new Error('A supported department, work item and valid status are required.');
     return {department,workItemId,status};
+  }
+  if(type==='department.create_record'){
+    const department=String(payload.department||'').trim(),recordType=String(payload.recordType||'').trim();
+    const allowed={
+      inventory:['stock_item','stock_movement','replenishment'],
+      procurement:['purchase_request','supplier_order','supplier'],
+      customer_success:['customer_account','service_case','renewal'],
+      operations:['process','operational_task','incident'],
+      risk:['risk_register','control','exception'],
+      strategy:['strategic_goal','initiative','milestone']
+    };
+    const title=String(payload.title||'').trim().slice(0,180),status=String(payload.status||'open');
+    const dueDate=payload.dueDate?String(payload.dueDate):null;
+    const amountMinor=payload.amountMinor===null||payload.amountMinor===undefined||payload.amountMinor===''?null:Number(payload.amountMinor);
+    const currency=payload.currency?String(payload.currency).toUpperCase():null;
+    if(!allowed[department]?.includes(recordType)||!title||!['open','in_progress','blocked','completed','cancelled','at_risk'].includes(status)||(dueDate&&!validDate(dueDate))||(amountMinor!==null&&(!Number.isSafeInteger(amountMinor)||amountMinor<0))||(currency&&!/^[A-Z]{3}$/.test(currency)))throw new Error('A valid department record type, title, status and optional date/amount/currency are required.');
+    const details=payload.details&&typeof payload.details==='object'&&!Array.isArray(payload.details)?payload.details:{};
+    if(JSON.stringify(details).length>5000)throw new Error('Department record details are too large.');
+    return {department,recordType,title,status,dueDate,amountMinor,currency,details,ownerReference:String(payload.ownerReference||'').trim().slice(0,180)||null};
+  }
+  if(type==='department.update_record'){
+    const department=String(payload.department||'').trim(),recordId=String(payload.recordId||'').trim(),status=String(payload.status||'');
+    if(!['inventory','procurement','customer_success','operations','risk','strategy'].includes(department)||!recordId||!['open','in_progress','blocked','completed','cancelled','at_risk'].includes(status))throw new Error('A supported department, record and valid status are required.');
+    return {department,recordId,status};
   }
   throw new Error('This action type is not supported for approval execution.');
 }
