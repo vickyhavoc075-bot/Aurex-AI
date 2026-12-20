@@ -58,6 +58,7 @@ export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCod
   const company=await one(db,'SELECT base_currency FROM companies WHERE id=$1',[companyId]);
   if(!company)reject('Company ledger was not found.',404);
   if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd)reject('Enter a valid statement date range.');
+  if(statementClosingBalance===null||statementClosingBalance===undefined||statementClosingBalance==='')reject('Enter a verified bank statement closing balance. A genuine zero balance is valid.');
   let statementClosing;try{statementClosing=toSignedMinorUnits(statementClosingBalance,company.base_currency)}catch(error){reject(error.message)}
   if(!Array.isArray(matchedEntries)||matchedEntries.length>500)reject('Provide the bank statement transactions matched to ledger entries (maximum 500).');
   const seen=new Set(),matched=[];
