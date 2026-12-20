@@ -46,7 +46,7 @@ CREATE INDEX IF NOT EXISTS idx_payroll_lines_run ON payroll_run_lines(company_id
 CREATE TABLE IF NOT EXISTS payroll_statutory_liabilities (
   id text PRIMARY KEY,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
-  payroll_run_id text NOT NULL REFERENCES payroll_runs(id) ON DELETE RESTRICT,
+  payroll_run_id text NOT NULL,
   authority_code text NOT NULL,
   liability_type text NOT NULL CHECK(liability_type IN ('income_tax','provident_fund','esi','professional_tax','other')),
   due_date date NOT NULL,
@@ -78,10 +78,12 @@ CREATE TABLE IF NOT EXISTS payroll_statutory_payments (
   UNIQUE(company_id,payment_reference)
 );
 
+ALTER TABLE fixed_assets ADD CONSTRAINT fixed_assets_id_company_uq UNIQUE(id,company_id);
+
 CREATE TABLE IF NOT EXISTS fixed_asset_depreciation_runs (
   id text PRIMARY KEY,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
-  asset_id text NOT NULL REFERENCES fixed_assets(id) ON DELETE RESTRICT,
+  asset_id text NOT NULL,
   period_start date NOT NULL,
   period_end date NOT NULL,
   depreciation_minor bigint NOT NULL CHECK(depreciation_minor>0),
@@ -92,10 +94,10 @@ CREATE TABLE IF NOT EXISTS fixed_asset_depreciation_runs (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK(period_end>=period_start),
   CHECK(closing_accumulated_minor=opening_accumulated_minor+depreciation_minor),
+  FOREIGN KEY(asset_id,company_id) REFERENCES fixed_assets(id,company_id) ON DELETE RESTRICT,
   FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
   UNIQUE(company_id,asset_id,period_start,period_end)
 );
-ALTER TABLE fixed_assets ADD CONSTRAINT fixed_assets_id_company_uq UNIQUE(id,company_id);
 CREATE INDEX IF NOT EXISTS idx_asset_depreciation_period ON fixed_asset_depreciation_runs(company_id,period_end);
 
 CREATE TABLE IF NOT EXISTS finance_loans (
