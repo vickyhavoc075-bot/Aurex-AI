@@ -1953,6 +1953,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(201).json({created:true,loanId:id,installmentCount:schedule.length,maturityDate:maturity,schedule});
     }catch(error){res.status(error.status||400).json({error:error.message||'Loan schedule could not be created.'});}
   });
+  router.get('/finance/loans/:id/installments',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const loan=(await db.query('SELECT id,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!loan)return res.status(404).json({error:'Loan was not found.'});
+      const rows=await db.query('SELECT id,installment_number,due_date,opening_principal_minor,principal_due_minor,interest_due_minor,principal_paid_minor,interest_paid_minor,status,payment_journal_id FROM finance_loan_installments WHERE company_id=$1 AND loan_id=$2 ORDER BY installment_number',[req.user.company_id,loan.id]);
+      res.json({currency:loan.currency,installments:rows.rows});
+    }catch{res.status(500).json({error:'Loan repayment schedule could not be loaded.'});}
+  });
   router.post('/finance/loans/:id/installments/:number/settle',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const loan=(await db.query('SELECT id,lender_name,reference,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
