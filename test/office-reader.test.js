@@ -12,6 +12,12 @@ test('XLSX reader extracts all non-empty workbook rows',async()=>{
  assert.match(text,/SHEET: Bank/);assert.match(text,/Supplier payment/);assert.match(text,/-500/);assert.match(text,/Formula cells are not recalculated/);
 });
 
+test('DOCX reader extracts paragraph text from Word documents',async()=>{
+ const buffer=Buffer.from('UEsDBBQAAAAIAMszlF0XmADX6wAAALIBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH1QyU4DMQy98xWRr2gmAweEUKc9sByBQ/kAK/HMRM2mOC3t3+NpoQdUONpvs99itQ9e7aiwS7GHm7YDRdEk6+LYw8f6pbkHxRWjRZ8i9XAghtXyarE+ZGIl4sg9TLXmB63ZTBSQ25QpCjKkErDKWEad0WxwJH3bdXfapFgp1qbOHiBmTzTg1lf1vJf96ZJCnkE9nphzWA+Ys3cGq+B6F+2vmOY7ohXlkcOTy3wtBNCXI2bo74Qf4ZuUU5wl9Y6lvmIQmv5MxWqbzDaItP3f58KlaRicobN+dsslGWKW1oNvz0hAF88f6GPlyy9QSwMEFAAAAAgAyzOUXT+t/vqvAAAALAEAAAsAAABfcmVscy8ucmVsc43POw7CMAwA0J1TRN5pWgaEUEMXhNQVlQNEiZtWNB/F4dPbk4EBKgZG/57tunnaid0x0uidgKoogaFTXo/OCLh0p/UOGCXptJy8QwEzEjSHVX3GSaY8Q8MYiGXEkYAhpbDnnNSAVlLhA7pc6X20MuUwGh6kukqDfFOWWx4/DVigrNUCYqsrYN0c8B/c9/2o8OjVzaJLP3YsOrIso8Ek4OGj5vqdLjILPJ/Dv548vABQSwMEFAAAAAgAyzOUXQA+a+ezAAAA8AAAABEAAAB3b3JkL2RvY3VtZW50LnhtbDWOPW7DMAyF95xC0N7I7RAUhu1smVugOYAiMYkBixRIuq5vX0lAlo8/D++Rw/kvLeYXWGbC0b4fO2sAA8UZH6O9/lzePq0R9Rj9Qgij3UHseToMWx8prAlQTUlA6bfRPlVz75yEJyQvR8qARbsTJ69l5IfbiGNmCiBSDqTFfXTdySU/o22ZN4r7VGqu4AqdvlfPCrzs5rYWV7Eahkysg6tyJTc2k0DQL3Zt0dIOtXv9Ov0DUEsBAhQDFAAAAAgAyzOUXReYANfrAAAAsgEAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACADLM5RdP63++q8AAAAsAQAACwAAAAAAAAAAAAAAgAEcAQAAX3JlbHMvLnJlbHNQSwECFAMUAAAACADLM5RdAD5r57MAAADwAAAAEQAAAAAAAAAAAAAAgAH0AQAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAMAAwC5AAAA1gIAAAAA','base64');
+ const text=await extractOfficeText(buffer,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+ assert.match(text,/Quarterly business report/);
+});
+
 test('unsupported legacy office files fail explicitly',async()=>{
  await assert.rejects(()=>extractOfficeText(Buffer.from('old file'),'application/msword'),/Supported office formats/);
 });
