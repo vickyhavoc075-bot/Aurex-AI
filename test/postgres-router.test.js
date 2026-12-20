@@ -13,6 +13,9 @@ test('PostgreSQL router registers its async Finance and account routes', () => {
   const paths=router.stack.filter(layer=>layer.route).map(layer=>layer.route.path);
   assert.ok(paths.includes('/auth/login'));
   assert.ok(paths.includes('/ledger/post-transaction'));
+  assert.ok(paths.includes('/finance/payroll/runs'));
+  assert.ok(paths.includes('/finance/payroll/runs/:id/approve'));
+  assert.ok(paths.includes('/finance/payroll/runs/:id/post'));
   assert.ok(paths.includes('/finance/reports'));
   assert.ok(paths.includes('/company-documents'));
   assert.ok(paths.includes('/budgets'));
