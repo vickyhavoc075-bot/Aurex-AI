@@ -194,6 +194,156 @@ CREATE TABLE IF NOT EXISTS fixed_assets (
 );
 CREATE INDEX IF NOT EXISTS idx_fixed_assets_company_status ON fixed_assets(company_id,status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_fixed_assets_acquisition_once ON fixed_assets(company_id,acquisition_journal_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fixed_assets_id_company ON fixed_assets(id,company_id);
+CREATE TABLE IF NOT EXISTS payroll_runs (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+ period_start TEXT NOT NULL, period_end TEXT NOT NULL, payment_date TEXT,
+ currency TEXT NOT NULL CHECK(length(currency)=3), status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved','posted','paid','cancelled')),
+ gross_pay_minor INTEGER NOT NULL DEFAULT 0 CHECK(gross_pay_minor>=0),
+ employee_deductions_minor INTEGER NOT NULL DEFAULT 0 CHECK(employee_deductions_minor>=0),
+ employer_contributions_minor INTEGER NOT NULL DEFAULT 0 CHECK(employer_contributions_minor>=0),
+ net_pay_minor INTEGER NOT NULL DEFAULT 0 CHECK(net_pay_minor>=0), journal_entry_id TEXT,
+ created_by TEXT, approved_by TEXT, posted_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CHECK(period_end>=period_start), CHECK(net_pay_minor=gross_pay_minor-employee_deductions_minor),
+ UNIQUE(company_id,period_start,period_end), UNIQUE(id,company_id),
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_runs_company_period ON payroll_runs(company_id,period_start,period_end,status);
+CREATE TABLE IF NOT EXISTS payroll_run_lines (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+ payroll_run_id TEXT NOT NULL, employee_reference TEXT NOT NULL, component_code TEXT NOT NULL,
+ component_type TEXT NOT NULL CHECK(component_type IN ('earning','employee_deduction','employer_contribution')),
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>=0), tax_code TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(payroll_run_id,company_id) REFERENCES payroll_runs(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,payroll_run_id,employee_reference,component_code)
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_lines_run ON payroll_run_lines(company_id,payroll_run_id);
+CREATE TABLE IF NOT EXISTS payroll_statutory_liabilities (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, payroll_run_id TEXT NOT NULL,
+ authority_code TEXT NOT NULL, liability_type TEXT NOT NULL CHECK(liability_type IN ('income_tax','provident_fund','esi','professional_tax','other')),
+ due_date TEXT NOT NULL, currency TEXT NOT NULL CHECK(length(currency)=3), assessed_minor INTEGER NOT NULL CHECK(assessed_minor>=0),
+ paid_minor INTEGER NOT NULL DEFAULT 0 CHECK(paid_minor>=0 AND paid_minor<=assessed_minor), liability_journal_id TEXT,
+ status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','part_paid','paid','disputed')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(liability_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,payroll_run_id,authority_code,liability_type), UNIQUE(id,company_id),
+ FOREIGN KEY(payroll_run_id,company_id) REFERENCES payroll_runs(id,company_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_statutory_due ON payroll_statutory_liabilities(company_id,status,due_date);
+CREATE TABLE IF NOT EXISTS payroll_statutory_payments (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, liability_id TEXT NOT NULL,
+ amount_minor INTEGER NOT NULL CHECK(amount_minor>0), payment_date TEXT NOT NULL, payment_reference TEXT NOT NULL,
+ journal_entry_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(liability_id,company_id) REFERENCES payroll_statutory_liabilities(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,idempotency_key), UNIQUE(company_id,payment_reference)
+);
+CREATE TABLE IF NOT EXISTS fixed_asset_depreciation_runs (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, asset_id TEXT NOT NULL,
+ period_start TEXT NOT NULL, period_end TEXT NOT NULL, depreciation_minor INTEGER NOT NULL CHECK(depreciation_minor>0),
+ opening_accumulated_minor INTEGER NOT NULL CHECK(opening_accumulated_minor>=0),
+ closing_accumulated_minor INTEGER NOT NULL CHECK(closing_accumulated_minor>=opening_accumulated_minor),
+ journal_entry_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('posted','reversed')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CHECK(period_end>=period_start),
+ CHECK(closing_accumulated_minor=opening_accumulated_minor+depreciation_minor),
+ FOREIGN KEY(asset_id,company_id) REFERENCES fixed_assets(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,asset_id,period_start,period_end)
+);
+CREATE INDEX IF NOT EXISTS idx_asset_depreciation_period ON fixed_asset_depreciation_runs(company_id,period_end);
+CREATE TABLE IF NOT EXISTS finance_loans (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, lender_name TEXT NOT NULL, reference TEXT NOT NULL,
+ currency TEXT NOT NULL CHECK(length(currency)=3), principal_minor INTEGER NOT NULL CHECK(principal_minor>0),
+ outstanding_principal_minor INTEGER NOT NULL CHECK(outstanding_principal_minor>=0 AND outstanding_principal_minor<=principal_minor),
+ annual_interest_bps INTEGER NOT NULL CHECK(annual_interest_bps BETWEEN 0 AND 100000),
+ compounding TEXT NOT NULL DEFAULT 'monthly' CHECK(compounding IN ('simple','monthly')),
+ start_date TEXT NOT NULL, maturity_date TEXT NOT NULL, disbursement_journal_id TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','repaid','defaulted','cancelled')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CHECK(maturity_date>=start_date), FOREIGN KEY(disbursement_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,reference), UNIQUE(id,company_id)
+);
+CREATE INDEX IF NOT EXISTS idx_finance_loans_status ON finance_loans(company_id,status,maturity_date);
+CREATE TABLE IF NOT EXISTS finance_loan_installments (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, loan_id TEXT NOT NULL,
+ installment_number INTEGER NOT NULL CHECK(installment_number>0), due_date TEXT NOT NULL,
+ opening_principal_minor INTEGER NOT NULL CHECK(opening_principal_minor>=0), principal_due_minor INTEGER NOT NULL CHECK(principal_due_minor>=0),
+ interest_due_minor INTEGER NOT NULL CHECK(interest_due_minor>=0), principal_paid_minor INTEGER NOT NULL DEFAULT 0 CHECK(principal_paid_minor>=0 AND principal_paid_minor<=principal_due_minor),
+ interest_paid_minor INTEGER NOT NULL DEFAULT 0 CHECK(interest_paid_minor>=0 AND interest_paid_minor<=interest_due_minor), payment_journal_id TEXT,
+ status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','part_paid','paid','overdue')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(loan_id,company_id) REFERENCES finance_loans(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(payment_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,loan_id,installment_number)
+);
+CREATE INDEX IF NOT EXISTS idx_loan_installments_due ON finance_loan_installments(company_id,status,due_date);
+CREATE TABLE IF NOT EXISTS finance_fx_revaluations (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, account_code TEXT NOT NULL,
+ foreign_currency TEXT NOT NULL CHECK(length(foreign_currency)=3), base_currency TEXT NOT NULL CHECK(length(base_currency)=3),
+ valuation_date TEXT NOT NULL, foreign_balance_minor INTEGER NOT NULL, prior_rate REAL NOT NULL CHECK(prior_rate>0),
+ closing_rate REAL NOT NULL CHECK(closing_rate>0), prior_base_minor INTEGER NOT NULL, closing_base_minor INTEGER NOT NULL,
+ difference_base_minor INTEGER NOT NULL, journal_entry_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(company_id,account_code) REFERENCES ledger_accounts(company_id,code) ON DELETE RESTRICT,
+ FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,account_code,foreign_currency,valuation_date)
+);
+CREATE TABLE IF NOT EXISTS finance_credit_debit_notes (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+ note_type TEXT NOT NULL CHECK(note_type IN ('credit','debit')), direction TEXT NOT NULL CHECK(direction IN ('customer','supplier')),
+ party_key TEXT NOT NULL, note_number TEXT NOT NULL, original_journal_id TEXT NOT NULL, note_journal_id TEXT NOT NULL,
+ currency TEXT NOT NULL CHECK(length(currency)=3), amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+ tax_minor INTEGER NOT NULL DEFAULT 0 CHECK(tax_minor>=0 AND tax_minor<=amount_minor), reason TEXT NOT NULL, refund_journal_id TEXT,
+ status TEXT NOT NULL DEFAULT 'posted' CHECK(status IN ('draft','posted','refunded','cancelled')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(original_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(note_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(refund_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,note_number)
+);
+CREATE TABLE IF NOT EXISTS recurring_finance_documents (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+ document_type TEXT NOT NULL CHECK(document_type IN ('customer_invoice','supplier_bill')), party_key TEXT NOT NULL,
+ template_json TEXT NOT NULL, currency TEXT NOT NULL CHECK(length(currency)=3),
+ frequency TEXT NOT NULL CHECK(frequency IN ('weekly','monthly','quarterly','yearly')),
+ interval_count INTEGER NOT NULL DEFAULT 1 CHECK(interval_count BETWEEN 1 AND 120), next_run_date TEXT NOT NULL, end_date TEXT,
+ last_generated_date TEXT, status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','completed')),
+ created_by TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CHECK(end_date IS NULL OR end_date>=next_run_date), UNIQUE(id,company_id)
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_finance_due ON recurring_finance_documents(company_id,status,next_run_date);
+CREATE TABLE IF NOT EXISTS recurring_finance_document_runs (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, schedule_id TEXT NOT NULL,
+ scheduled_date TEXT NOT NULL, generated_journal_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(schedule_id,company_id) REFERENCES recurring_finance_documents(id,company_id) ON DELETE RESTRICT,
+ FOREIGN KEY(generated_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,schedule_id,scheduled_date)
+);
+CREATE TABLE IF NOT EXISTS accounting_periods (
+ id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, period_name TEXT NOT NULL,
+ start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closing','closed','reopened')),
+ closed_by TEXT, closed_at TEXT, reopened_by TEXT, reopened_at TEXT, closing_journal_id TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CHECK(end_date>=start_date),
+ FOREIGN KEY(closing_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(company_id,period_name), UNIQUE(company_id,start_date,end_date)
+);
+CREATE INDEX IF NOT EXISTS idx_accounting_periods_range ON accounting_periods(company_id,start_date,end_date,status);
+CREATE TABLE IF NOT EXISTS finance_idempotency_keys (
+ company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT, operation TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64), response_json TEXT, resource_id TEXT,
+ status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing','completed','failed')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT, PRIMARY KEY(company_id,operation,idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS finance_recovery_operations (
+ id TEXT PRIMARY KEY, company_id TEXT REFERENCES companies(id) ON DELETE RESTRICT,
+ operation_type TEXT NOT NULL CHECK(operation_type IN ('upload','posting','bank_import','bank_payment','backup','restore')),
+ resource_id TEXT, idempotency_key TEXT, status TEXT NOT NULL CHECK(status IN ('started','succeeded','failed','rolled_back','verified')),
+ attempt INTEGER NOT NULL DEFAULT 1 CHECK(attempt>0), error_code TEXT, error_summary TEXT,
+ verification_json TEXT NOT NULL DEFAULT '{}', started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_finance_recovery_status ON finance_recovery_operations(status,started_at);
+CREATE TABLE IF NOT EXISTS finance_backup_restore_drills (
+ id TEXT PRIMARY KEY, provider TEXT NOT NULL, backup_reference TEXT NOT NULL, restore_reference TEXT,
+ status TEXT NOT NULL CHECK(status IN ('planned','running','passed','failed')), started_at TEXT NOT NULL,
+ finished_at TEXT, verification_json TEXT NOT NULL DEFAULT '{}', error_summary TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS bank_reconciliations (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, account_code TEXT NOT NULL,
  statement_start TEXT NOT NULL, statement_end TEXT NOT NULL, statement_closing_minor INTEGER NOT NULL,
