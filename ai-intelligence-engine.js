@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
+import { buildLedgerCashForecast } from './finance-cash-forecast.js';
 
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
@@ -12,8 +13,9 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const canSeeWorkforce=['admin','developer'].includes(role)||departments.includes('workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
-  const [finance,sales,workforce,events,insights] = await Promise.all([
+  const [finance,cashForecast,sales,workforce,events,insights] = await Promise.all([
     buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}),
+    buildLedgerCashForecast(db,companyId,{days:60,asOf:end}),
     canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
       COUNT(*) FILTER(WHERE stage='won')::int AS won_count,
       COALESCE(SUM(CASE WHEN stage NOT IN ('won','lost') AND currency=$2 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS weighted_pipeline_minor,
@@ -34,6 +36,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
   const evidence = [
     {id:'ledger',source:'Posted general ledger',verified:true,asOf:end},
+    {id:'cash_forecast',source:'60-day ledger cash forecast with recorded assumptions; forecast values are estimates',verified:true,asOf:end},
     ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end}]:[]),
     ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end}]:[]),
     {id:'events',source:'Department event outbox',verified:true,asOf:end},
@@ -42,7 +45,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   return {
     company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
     finance:{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
-      workingCapital:finance.workingCapital,taxSummary:finance.taxSummary,trialBalance:finance.trialBalance},
+      workingCapital:finance.workingCapital,taxSummary:finance.taxSummary,trialBalance:finance.trialBalance,cashForecast},
     access:{sales:canSeeSales,workforce:canSeeWorkforce},
     sales:canSeeSales?{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
       weightedPipelineMinor:safeNumber(s.weighted_pipeline_minor),staleOpportunities:safeNumber(s.stale_count),
