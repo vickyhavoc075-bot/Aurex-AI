@@ -1227,7 +1227,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       await db.transaction(async client=>{
         const locked=(await client.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2 FOR UPDATE',[row.id,companyId])).rows[0];
         if(!locked||locked.status!=='active')throw new Error('The asset status changed before depreciation was posted.');
+        const closedPeriod=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[companyId,throughDate]);
+        if(closedPeriod.rowCount)throw Object.assign(new Error('Depreciation posting is blocked because its accounting period is closing or closed.'),{status:409});
         const currentAccumulated=amount(locked.accumulated_depreciation_minor);
+        const openingAccumulatedMinor=Number(locked.accumulated_depreciation_minor||0);
         const recalculated=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:currentAccumulated});
         if(recalculated.depreciationMinor<=0)throw new Error('No additional depreciation is due for this date.');
         await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
@@ -1238,6 +1241,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',
           [journalId,companyId,'1590',recalculated.depreciationMinor,'Accumulated depreciation']);
         postedCalc=recalculated;
+        await client.query(`INSERT INTO fixed_asset_depreciation_runs(id,company_id,asset_id,period_start,period_end,depreciation_minor,opening_accumulated_minor,closing_accumulated_minor,journal_entry_id,status)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'posted')`,
+          [crypto.randomUUID(),companyId,row.id,lastDate||asset.inServiceDate,throughDate,recalculated.depreciationMinor,openingAccumulatedMinor,recalculated.accumulatedAfterMinor,journalId]);
         await client.query('UPDATE fixed_assets SET accumulated_depreciation_minor=$1,last_depreciation_date=$2 WHERE id=$3 AND company_id=$4',
           [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
