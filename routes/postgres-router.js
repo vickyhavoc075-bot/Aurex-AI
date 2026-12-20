@@ -1170,6 +1170,29 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
 
+
+  router.post('/finance/notes/:id/refund',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const note=(await db.query('SELECT * FROM finance_credit_debit_notes WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!note)return res.status(404).json({error:'Credit/debit note not found.'});
+      const eligible=note.direction==='customer'&&note.note_type==='credit'||note.direction==='supplier'&&note.note_type==='debit';
+      if(!eligible||note.status!=='posted'||note.refund_journal_id)return res.status(409).json({error:'Only an unrefunded customer credit note or supplier debit note can be refunded.'});
+      const original=(await db.query('SELECT external_reference FROM ledger_references WHERE company_id=$1 AND journal_entry_id=$2 AND party_key=$3',[req.user.company_id,note.original_journal_id,note.party_key])).rows[0];
+      if(!original)return res.status(409).json({error:'The original invoice/bill reference could not be verified.'});
+      const originalLines=(await db.query('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,note.original_journal_id])).rows;
+      const purchaseAccount=originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&Number(line.debit_minor)>0)?.account_code;
+      if(note.direction==='supplier'&&!purchaseAccount)return res.status(409).json({error:'The original supplier bill purchase account could not be verified.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:company.base_currency}).resolvedOptions().maximumFractionDigits;
+      const paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
+      if(!validFinanceDate(paymentDate))return res.status(400).json({error:'Enter a valid refund date.'});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,idempotencyKey:req.get('Idempotency-Key')||null,
+        transaction:{id:'note-refund-'+note.id,type:note.direction==='customer'?'refund-out':'refund-in',status:'completed',date:paymentDate,
+          party:note.party_key,reference:original.external_reference,amount:Number(note.amount_minor)/scale,taxAmount:Number(note.tax_minor)/scale,
+          currency:company.base_currency,cashAccountCode:req.body?.cashAccountCode||'1000',refundAccountCode:purchaseAccount,creditDebitNoteId:note.id}});
+      res.status(201).json({...result,noteId:note.id});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note refund could not be posted.'});}
+  });
   router.get('/finance/notes',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query(`SELECT n.*,o.entry_date AS original_date,j.entry_date AS note_date
