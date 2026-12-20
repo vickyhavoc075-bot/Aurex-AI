@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
 import { buildLedgerCashForecast } from './finance-cash-forecast.js';
-import { buildThreeDepartmentIntegration } from './three-department-intelligence.js';
+import { buildThreeDepartmentIntegration, runThreeDepartmentAnomalyScan } from './three-department-intelligence.js';
 
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
@@ -343,7 +343,7 @@ export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>
   const tick=async()=>{
     if(stopped||running)return;
     running=true;
-    try{await runPredictiveAnomalyScan(db);}catch(error){onError(error);}finally{running=false;}
+    try{await runPredictiveAnomalyScan(db);await runThreeDepartmentAnomalyScan(db);}catch(error){onError(error);}finally{running=false;}
   };
   void tick();
   const timer=setInterval(()=>void tick(),Math.max(60000,intervalMs));
