@@ -46,7 +46,7 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       runMigrationProcess(targetUrl.toString()),
       runMigrationProcess(targetUrl.toString())
     ]);
-    assert.ok(migrationRuns.every(run => /PostgreSQL migrations complete\\. Checked [1-9]\\d* migrations\\./.test(run.stdout)), 'both migration runners must apply or verify a non-empty migration set');
+    assert.ok(migrationRuns.every(run => /PostgreSQL migrations complete\. Checked [1-9]\d* migrations\./.test(run.stdout)), 'both migration runners must apply or verify a non-empty migration set');
     pool=new pg.Pool({connectionString:targetUrl.toString(),ssl,max:1});
     client=await pool.connect();
     const advisoryLocks=await client.query("SELECT count(*)::int AS count FROM pg_locks WHERE locktype='advisory' AND objid=724190339");
