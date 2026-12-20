@@ -103,7 +103,9 @@ CREATE TABLE IF NOT EXISTS ledger_accounts (
 );
 CREATE TABLE IF NOT EXISTS journal_entries (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, entry_date TEXT NOT NULL,
- currency TEXT NOT NULL CHECK(length(currency)=3), source_type TEXT NOT NULL, source_id TEXT NOT NULL,
+ currency TEXT NOT NULL CHECK(length(currency)=3), transaction_currency TEXT CHECK(transaction_currency IS NULL OR length(transaction_currency)=3),
+ foreign_total_minor INTEGER CHECK(foreign_total_minor IS NULL OR foreign_total_minor>0), exchange_rate REAL CHECK(exchange_rate IS NULL OR exchange_rate>0),
+ fx_rate_source TEXT, fx_rate_date TEXT, fx_rate_fetched_at TEXT, source_type TEXT NOT NULL, source_id TEXT NOT NULL,
  description TEXT NOT NULL, total_debit_minor INTEGER NOT NULL CHECK(total_debit_minor > 0),
  total_credit_minor INTEGER NOT NULL CHECK(total_credit_minor > 0 AND total_credit_minor=total_debit_minor),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(company_id,source_type,source_id), UNIQUE(id,company_id),
@@ -121,7 +123,9 @@ CREATE INDEX IF NOT EXISTS idx_journal_company_date ON journal_entries(company_i
 CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(company_id,account_code);
 CREATE TABLE IF NOT EXISTS ledger_references (
  company_id TEXT NOT NULL, source_type TEXT NOT NULL, party_key TEXT NOT NULL,
- external_reference TEXT NOT NULL, journal_entry_id TEXT NOT NULL,
+ external_reference TEXT NOT NULL, journal_entry_id TEXT NOT NULL, transaction_currency TEXT,
+ foreign_amount_minor INTEGER CHECK(foreign_amount_minor IS NULL OR foreign_amount_minor>0),
+ exchange_rate REAL CHECK(exchange_rate IS NULL OR exchange_rate>0), fx_rate_source TEXT, fx_rate_date TEXT,
  PRIMARY KEY(company_id,source_type,party_key,external_reference),
  FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
@@ -129,7 +133,10 @@ CREATE TABLE IF NOT EXISTS ledger_settlements (
  company_id TEXT NOT NULL, source_journal_entry_id TEXT NOT NULL,
  settlement_journal_entry_id TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
  settlement_type TEXT NOT NULL CHECK(settlement_type IN ('customer_receipt','supplier_payment','tax_payment')),
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ transaction_currency TEXT, foreign_amount_minor INTEGER CHECK(foreign_amount_minor IS NULL OR foreign_amount_minor>0),
+ carrying_amount_minor INTEGER CHECK(carrying_amount_minor IS NULL OR carrying_amount_minor>0),
+ settlement_exchange_rate REAL CHECK(settlement_exchange_rate IS NULL OR settlement_exchange_rate>0),
+ fx_rate_source TEXT, fx_rate_date TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(source_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
  FOREIGN KEY(settlement_journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
