@@ -1824,7 +1824,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(key==='leaveType'&&!leaveTypes.has(String(value)))return res.status(400).json({error:'Choose a valid leave type.'});
         if(['goals','lineItems'].includes(key)){if(!Array.isArray(value))return res.status(400).json({error:key+' must be a list.'});value=JSON.stringify(value.slice(0,100));}
         if(['subtotalMinor','taxMinor','totalMinor','targetMinor','salaryMinMinor','salaryMaxMinor'].includes(key)){value=Number(value);if(!Number.isSafeInteger(value)||value<0)return res.status(400).json({error:'Amounts must be non-negative safe integers in minor units.'});}
-        if(['headcount','rating'].includes(key)){value=Number(value);if(!Number.isInteger(value))return res.status(400).json({error:'A whole number is required.'});}
+        if(['headcount','rating','leaveYear'].includes(key)){value=Number(value);if(!Number.isInteger(value))return res.status(400).json({error:'A whole number is required.'});}
+        if(['entitledDays','carriedDays','adjustmentDays'].includes(key)){value=Number(value);if(!Number.isFinite(value)||Math.abs(value)>366)return res.status(400).json({error:'Leave day values must be within 366 days.'});if(key!=='adjustmentDays'&&value<0)return res.status(400).json({error:'Entitled and carried leave days cannot be negative.'});}
         if(key==='currency'){value=String(value).toUpperCase();if(!/^[A-Z]{3}$/.test(value))return res.status(400).json({error:'Currency must be a three-letter code.'});}
         if(['periodStart','periodEnd','attendanceDate','validUntil','dueDate','targetStartDate'].includes(key)&&value&&!validDate(value))return res.status(400).json({error:'Dates must use YYYY-MM-DD.'});
         if(key==='status'&&resourceStatus[resource]&&!resourceStatus[resource].includes(String(value)))return res.status(400).json({error:'Invalid record status.'});
@@ -1846,8 +1847,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           let sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
           if(config.table==='hr_leave_balances')sql+=' ON CONFLICT(company_id,employee_id,leave_year,leave_type) DO UPDATE SET entitled_days=EXCLUDED.entitled_days,carried_days=EXCLUDED.carried_days,adjustment_days=EXCLUDED.adjustment_days,updated_by=EXCLUDED.updated_by,updated_at=now()';
           if(config.table==='hr_attendance')sql+=' ON CONFLICT(company_id,employee_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,check_in=EXCLUDED.check_in,check_out=EXCLUDED.check_out,hours=EXCLUDED.hours,notes=EXCLUDED.notes,updated_by=EXCLUDED.updated_by,updated_at=now()';
-          await client.query(sql,values);
-          await auditDepartment(client,req.user,config.event,id,{resource,department});
+          const saved=await client.query(sql+' RETURNING id',values);
+          await auditDepartment(client,req.user,config.event,saved.rows[0]?.id||id,{resource,department});
         });
         res.status(201).json({id,created:true});
       }catch(error){res.status(error.code==='23505'?409: error.code==='23503'?404:500).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.'});}
