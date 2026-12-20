@@ -1686,6 +1686,20 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const template=WORKFLOW_TEMPLATES[workflow.workflow_type];
         if(!template||!workflowAccess(req,template))return {status:403,error:'Access to every workflow department is required.'};
         if(workflow.status!=='proposed')return {status:409,error:'Only a proposed workflow can be approved.'};
+        let signalStillActive=false;
+        if(workflow.source_signal==='sales_workforce_capacity'){
+          const check=(await client.query(`SELECT
+            EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at<now()) OR
+            EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open') AS active`,[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.active);
+        }else if(workflow.source_signal==='finance_sales_quote_approvals'){
+          const check=(await client.query("SELECT EXISTS(SELECT 1 FROM sales_quotes WHERE company_id=$1 AND status='pending_approval') AS active",[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.active);
+        }else if(workflow.source_signal==='finance_workforce_hiring'){
+          const check=(await client.query("SELECT EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) AS active",[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.active);
+        }
+        if(!signalStillActive)return {status:409,error:'The source dependency is no longer active. Refresh intelligence and propose a new workflow.'};
         const steps=(await client.query('SELECT * FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2 ORDER BY sequence_no FOR UPDATE',[workflow.id,req.user.company_id])).rows;
         if(steps.length!==template.steps.length||steps.some((step,index)=>step.department!==template.steps[index].department))throw new Error('Workflow step integrity check failed.');
         const created=[];
