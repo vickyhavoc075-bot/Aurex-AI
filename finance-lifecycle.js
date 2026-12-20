@@ -104,7 +104,7 @@ export function calculateIndiaPayrollStatutory({
   pfWagesMinor=0, esiWagesMinor=0, grossMonthlyWagesMinor=0, month,
   stateCode='KA', pfCovered=false, esiCovered=false, esiCoverageContinues=false, dailyWageMinor=null, employeeWithDisability=false,
   incomeTaxTdsMinor=0, pfWageCeilingMinor=2500000,
-  esiWageCeilingMinor=2100000
+  esiWageCeilingMinor=2100000, payrollPeriodStart=null, payrollPeriodEnd=null
 }){
   const pfWages=integer(pfWagesMinor,'PF wages'),esiWages=integer(esiWagesMinor,'ESI wages'),
     gross=integer(grossMonthlyWagesMinor,'Gross monthly wages'),tds=integer(incomeTaxTdsMinor,'Income-tax TDS'),
@@ -114,7 +114,20 @@ export function calculateIndiaPayrollStatutory({
   const roundUpRupee=value=>Math.ceil(value/100)*100;
   let employeePf=0,employerPf=0,eps=0,epf=0;
   if(pfCovered){
-    const basis=Math.min(pfWages,integer(pfWageCeilingMinor,'PF wage ceiling',{min:1}));
+    let basis=Math.min(pfWages,integer(pfWageCeilingMinor,'PF wage ceiling',{min:1}));
+    if(payrollPeriodStart!=null||payrollPeriodEnd!=null){
+      const start=date(payrollPeriodStart,'Payroll period start'),end=date(payrollPeriodEnd,'Payroll period end');
+      if(end<start)throw new Error('Payroll period end must not precede its start.');
+      const oldCeiling=1500000,newCeiling=2500000,effective='2026-09-17';
+      if(end<effective)basis=Math.min(pfWages,oldCeiling);
+      else if(start>=effective)basis=Math.min(pfWages,newCeiling);
+      else{
+        const dayMs=86400000,totalDays=Math.round((Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/dayMs)+1;
+        const oldDays=Math.round((Date.parse(effective+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/dayMs);
+        const newDays=totalDays-oldDays;
+        basis=(Math.min(pfWages,oldCeiling)*oldDays+Math.min(pfWages,newCeiling)*newDays)/totalDays;
+      }
+    }
     employeePf=roundNearestRupee(basis*0.12);
     employerPf=roundNearestRupee(basis*0.12);
     eps=roundNearestRupee(Math.min(basis,2500000)*0.0833);
