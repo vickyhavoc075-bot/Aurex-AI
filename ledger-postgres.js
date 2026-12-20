@@ -178,6 +178,10 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
         reject('An operation with this Idempotency-Key is already in progress or requires recovery.',409);
       }
     }
+    if(needsSourceBalance){
+      const currentBalance=await one(client,'SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[companyId,sourceAccount]);
+      if(num(currentBalance?.balance_minor)<cashRequiredMinor)reject('The selected cash or bank account no longer has sufficient posted ledger balance. Another payment may have used the available funds; refresh the ledger and retry.',409);
+    }
     const lockedPeriods=await many(client,`SELECT id,status FROM accounting_periods
       WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE`,[companyId,journal.date]);
     if(lockedPeriods.length)reject('Posting is blocked because the transaction date belongs to an accounting period that is closing or closed.',409);
