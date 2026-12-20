@@ -1168,6 +1168,85 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch { res.status(500).json({error:'Outstanding invoices and supplier bills could not be loaded.'}); }
   });
 
+
+  router.get('/finance/notes',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query(`SELECT n.*,o.entry_date AS original_date,j.entry_date AS note_date
+        FROM finance_credit_debit_notes n
+        JOIN journal_entries o ON o.id=n.original_journal_id AND o.company_id=n.company_id
+        JOIN journal_entries j ON j.id=n.note_journal_id AND j.company_id=n.company_id
+        WHERE n.company_id=$1 ORDER BY n.created_at DESC LIMIT 300`,[req.user.company_id]);
+      res.json({notes:rows.rows});
+    }catch{res.status(500).json({error:'Credit and debit notes could not be loaded.'});}
+  });
+  router.post('/finance/notes',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},noteType=String(body.noteType||''),direction=String(body.direction||''),noteNumber=String(body.noteNumber||'').trim().slice(0,100);
+      const originalJournalId=String(body.originalJournalId||''),noteDate=String(body.noteDate||new Date().toISOString().slice(0,10));
+      const partyKey=String(body.partyKey||'').trim().slice(0,160),reason=String(body.reason||'').trim().slice(0,500);
+      const amountMinor=Number(body.amountMinor),taxMinor=Number(body.taxMinor||0);
+      if(!['credit','debit'].includes(noteType)||!['customer','supplier'].includes(direction)||!noteNumber||!originalJournalId||!partyKey||!reason||!validFinanceDate(noteDate)||!Number.isSafeInteger(amountMinor)||amountMinor<=0||!Number.isSafeInteger(taxMinor)||taxMinor<0||taxMinor>=amountMinor)return res.status(400).json({error:'Provide a valid note type, party direction, note number, original journal, date, reason and integer minor-unit amounts.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company ledger was not found.'});
+      const noteId=crypto.randomUUID(),sourceType=direction==='customer'?'customer_invoice':'supplier_bill';
+      const isReduction=(direction==='customer'&&noteType==='credit')||(direction==='supplier'&&noteType==='debit');
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const original=(await client.query('SELECT id,source_type,currency FROM journal_entries WHERE id=$1 AND company_id=$2 FOR UPDATE',[originalJournalId,req.user.company_id])).rows[0];
+        if(!original||original.source_type!==sourceType||original.currency!==company.base_currency)return {status:409,error:'The original journal is not a matching posted invoice or supplier bill in this company.'};
+        const reference=(await client.query('SELECT journal_entry_id FROM ledger_references WHERE company_id=$1 AND journal_entry_id=$2 AND party_key=$3',[req.user.company_id,originalJournalId,partyKey.toLowerCase()])).rows[0];
+        if(!reference)return {status:409,error:'The original invoice or bill does not match the supplied counterparty.'};
+        const originalLines=(await client.query('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,originalJournalId])).rows;
+        const receivable=direction==='customer',gross=originalLines.filter(line=>line.account_code===(receivable?'1100':'2000')).reduce((n,line)=>n+Number(receivable?line.debit_minor:line.credit_minor),0);
+        const taxCodes=receivable?['2110','2120','2130','2140']:['1410','1420','1430','1440'];
+        const originalTaxLines=originalLines.filter(line=>taxCodes.includes(line.account_code)&&(receivable?Number(line.credit_minor)>0:Number(line.debit_minor)>0));
+        const originalTax=originalTaxLines.reduce((n,line)=>n+Number(receivable?line.credit_minor:line.debit_minor),0);
+        const prior=(await client.query(`SELECT note_type,direction,amount_minor,tax_minor FROM finance_credit_debit_notes
+          WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')`,[req.user.company_id,originalJournalId])).rows;
+        const priorReduction=prior.filter(n=>(n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit')).reduce((n,x)=>n+Number(x.amount_minor),0);
+        const priorIncrease=prior.filter(n=>!((n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit'))).reduce((n,x)=>n+Number(x.amount_minor),0);
+        const remaining=gross-priorReduction+priorIncrease;
+        if(amountMinor>remaining)return {status:409,error:'The note exceeds the remaining original invoice or bill value after earlier notes.'};
+        const priorTax=prior.reduce((n,x)=>n+Number(x.tax_minor),0);
+        if(taxMinor>Math.max(0,originalTax-priorTax))return {status:409,error:'The note tax exceeds the original tax balance remaining after earlier notes.'};
+        const purchaseAccount=String(body.purchaseAccountCode||originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&Number(line.debit_minor)>0)?.account_code||'');
+        const revenueAccount=originalLines.find(line=>['4000','4100'].includes(line.account_code)&&Number(line.credit_minor)>0)?.account_code;
+        if(receivable&&!revenueAccount)return {status:409,error:'The original invoice has no supported revenue account for a credit/debit note.'};
+        if(!receivable&&!originalLines.some(line=>line.account_code===purchaseAccount&&Number(line.debit_minor)>0))return {status:409,error:'Select a purchase, inventory or asset account present on the original supplier bill.'};
+        let remainingTax=taxMinor;
+        const taxAllocations=originalTaxLines.map((line,index)=>{
+          const sourceAmount=Number(receivable?line.credit_minor:line.debit_minor);
+          const amount=index===originalTaxLines.length-1?remainingTax:Math.floor(taxMinor*sourceAmount/Math.max(1,originalTax));
+          remainingTax-=amount;return {code:line.account_code,amount};
+        }).filter(x=>x.amount>0);
+        if(taxMinor>0&&taxAllocations.reduce((n,x)=>n+x.amount,0)!==taxMinor)return {status:409,error:'Original GST lines cannot support the requested tax allocation.'};
+        const netMinor=amountMinor-taxMinor,journalId=crypto.randomUUID(),lines=[];
+        if(receivable){
+          if(isReduction){lines.push({code:'4050',debit:netMinor,credit:0});for(const t of taxAllocations)lines.push({code:t.code,debit:t.amount,credit:0});lines.push({code:'1100',debit:0,credit:amountMinor});}
+          else{lines.push({code:'1100',debit:amountMinor,credit:0},{code:revenueAccount,debit:0,credit:netMinor});for(const t of taxAllocations)lines.push({code:t.code,debit:0,credit:t.amount});}
+        }else{
+          if(isReduction){lines.push({code:'2000',debit:amountMinor,credit:0},{code:purchaseAccount,debit:0,credit:netMinor});for(const t of taxAllocations)lines.push({code:t.code,debit:0,credit:t.amount});}
+          else{lines.push({code:purchaseAccount,debit:netMinor,credit:0});for(const t of taxAllocations)lines.push({code:t.code,debit:t.amount,credit:0});lines.push({code:'2000',debit:0,credit:amountMinor});}
+        }
+        const journalAccounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,[...new Set(lines.map(x=>x.code))]]);
+        if(journalAccounts.rowCount!==new Set(lines.map(x=>x.code)).size)return {status:409,error:'One or more ledger accounts required by the original note are missing.'};
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,noteDate]);
+        if(blocked.rowCount)return {status:409,error:'Credit/debit note posting is blocked because its accounting period is closing or closed.'};
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+          [journalId,req.user.company_id,noteDate,company.base_currency,direction+'_'+noteType+'_note',noteId,noteType.toUpperCase()+' note '+noteNumber+' · '+partyKey,amountMinor]);
+        for(const [index,line] of lines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,reason]);
+        await client.query(`INSERT INTO finance_credit_debit_notes(id,company_id,note_type,direction,party_key,note_number,original_journal_id,note_journal_id,currency,amount_minor,tax_minor,reason,status)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'posted')`,
+          [noteId,req.user.company_id,noteType,direction,partyKey.toLowerCase(),noteNumber,originalJournalId,journalId,company.base_currency,amountMinor,taxMinor,reason]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'credit_debit_note_posted',noteId,JSON.stringify({noteType,direction,noteNumber,originalJournalId,journalId,amountMinor,taxMinor,reason})]);
+        return {status:201,posted:true,noteId,journalId,originalJournalId,amountMinor,taxMinor,currency:company.base_currency};
+      });
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note could not be posted.'});}
+  });
   router.get('/ledger/fixed-assets',async(req,res)=>{
     try {
       const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
