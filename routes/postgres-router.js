@@ -1574,8 +1574,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(actionType==='department.update_work_item'&&!(await db.query('SELECT id FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department work item not found in this company.'});
       if(actionType==='department.update_record'&&!(await db.query('SELECT id FROM department_operational_records WHERE id=$1 AND company_id=$2 AND department=$3',[payload.recordId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department operational record not found in this company.'});
       const context=await buildVerifiedCompanyContext(db,companyId,{departments:req.user.departments||[],role:req.user.role});
-      const defaults={sales:['sales'],finance:['ledger'],workforce:['workforce'],inventory:['events'],procurement:['events'],customer_success:['events'],operations:['events'],risk:['monitor'],strategy:['events']};
-      const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):(defaults[department]||['events']).filter(id=>context.evidence.some(item=>item.id===id));
+      const allowedEvidence={sales:['sales','events','department_work_items'],finance:['ledger','cash_forecast','monitor','events','department_work_items'],workforce:['workforce','events','department_work_items'],inventory:['department_records','events','department_work_items'],procurement:['department_records','events','department_work_items'],customer_success:['department_records','events','department_work_items'],operations:['department_records','events','department_work_items'],risk:['department_records','monitor','events','department_work_items'],strategy:['department_records','events','department_work_items']}[department]||[];
+      const requestedEvidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds:allowedEvidence;
+      const evidence=requestedEvidence.filter(id=>allowedEvidence.includes(id)&&context.evidence.some(item=>item.id===id));
       if(!evidence.length)return res.status(400).json({error:'At least one verified evidence source is required.'});
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
