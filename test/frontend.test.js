@@ -39,6 +39,14 @@ test('company uploads use the current category-based inputs', () => {
   assert.doesNotMatch(html, /company-file-input/);
 });
 
+test('document intelligence accepts supported office formats', () => {
+  assert.match(html, /id="ocr-file" type="file" accept="[^"]*\\.xlsx[^"]*\\.docx[^"]*\\.csv/);
+  assert.match(html, /xlsx:'application\\/vnd\\.openxmlformats-officedocument\\.spreadsheetml\\.sheet'/);
+  assert.match(html, /docx:'application\\/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document'/);
+  assert.match(html, /csv:'text\\/csv'/);
+  assert.match(html, /Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV/);
+});
+
 test('static dashboard element references resolve and IDs are unique', () => {
   const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
   const idSet = new Set(ids);
