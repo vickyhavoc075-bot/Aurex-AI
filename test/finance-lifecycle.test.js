@@ -63,3 +63,13 @@ test('India statutory payroll respects ESI coverage ceiling and Karnataka Februa
  assert.ok(disability.employee.esiMinor>0);
  assert.equal(disability.employee.professionalTaxMinor,0);
 });
+
+test('India ESI contribution continues through an active contribution period and exempts low daily wages only from employee share',()=>{
+ const continued=calculateIndiaPayrollStatutory({esiWagesMinor:2400000,grossMonthlyWagesMinor:2600000,month:12,esiCovered:true,esiCoverageContinues:true,dailyWageMinor:20000});
+ assert.equal(continued.employee.esiMinor,18000);
+ assert.equal(continued.employer.esiMinor,78000);
+ const lowDaily=calculateIndiaPayrollStatutory({esiWagesMinor:2000000,grossMonthlyWagesMinor:2000000,month:12,esiCovered:true,dailyWageMinor:17000});
+ assert.equal(lowDaily.employee.esiMinor,0);
+ assert.equal(lowDaily.employee.esiEmployeeContributionExempt,true);
+ assert.equal(lowDaily.employer.esiMinor,65000);
+});
