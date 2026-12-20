@@ -15,7 +15,7 @@ import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
-import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -1592,8 +1592,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           WHERE r.company_id=$1 AND r.source_type='supplier_bill' AND r.journal_entry_id=$2`,[companyId,payload.billJournalEntryId])).rows[0];
         if(!bill)return res.status(404).json({error:'Supplier bill was not found in this company.'});
         const reserved=Number((await db.query("SELECT COALESCE(SUM(amount_minor),0) AS amount FROM finance_payment_intents WHERE company_id=$1 AND bill_journal_entry_id=$2 AND status IN ('awaiting_bank_execution','payment_sent')",[companyId,payload.billJournalEntryId])).rows[0]?.amount||0);
-        const outstanding=Number(bill.original_minor)-Number(bill.settled_minor)-Number(bill.advance_minor)-reserved;
-        if(payload.amountMinor>outstanding)return res.status(409).json({error:'Payment amount exceeds the bill balance remaining after settlements, advances and other approved payment instructions.'});
+        const outstanding=remainingSupplierBillMinor({originalMinor:bill.original_minor,settledMinor:bill.settled_minor,advanceMinor:bill.advance_minor,reservedMinor:reserved});
+        try{validateSupplierPaymentAmount(payload.amountMinor,outstanding);}catch(error){return res.status(409).json({error:error.message});}
       }
       if(actionType==='workforce.review_leave_request'&&!(await db.query("SELECT id FROM hr_leave_requests WHERE id=$1 AND company_id=$2 AND status='pending'",[payload.leaveRequestId,companyId])).rowCount)return res.status(404).json({error:'Pending leave request not found in this company.'});
       if(actionType==='department.update_work_item'&&!(await db.query('SELECT id FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[payload.workItemId,companyId,payload.department])).rowCount)return res.status(404).json({error:'Department work item not found in this company.'});
@@ -1658,8 +1658,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           WHERE r.company_id=$1 AND r.source_type='supplier_bill' AND r.journal_entry_id=$2 FOR UPDATE OF e`,[req.user.company_id,payload.billJournalEntryId])).rows[0];
         if(!bill)throw new Error('Supplier bill was not found in this company.');
         const reserved=Number((await client.query("SELECT COALESCE(SUM(amount_minor),0) AS amount FROM finance_payment_intents WHERE company_id=$1 AND bill_journal_entry_id=$2 AND status IN ('awaiting_bank_execution','payment_sent')",[req.user.company_id,payload.billJournalEntryId])).rows[0]?.amount||0);
-        const outstanding=Number(bill.original_minor)-Number(bill.settled_minor)-Number(bill.advance_minor)-reserved;
-        if(payload.amountMinor>outstanding)throw new Error('Payment amount exceeds the remaining bill balance.');
+        const outstanding=remainingSupplierBillMinor({originalMinor:bill.original_minor,settledMinor:bill.settled_minor,advanceMinor:bill.advance_minor,reservedMinor:reserved});
+        validateSupplierPaymentAmount(payload.amountMinor,outstanding);
         const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
         const intentId=crypto.randomUUID(),outcomeDetails={verified:true,status:'awaiting_bank_execution',externalTransferSent:false,amountMinor:payload.amountMinor,currency:company?.base_currency||'INR',billJournalEntryId:payload.billJournalEntryId,supplier:bill.party_key,reference:bill.external_reference,executionDate:payload.executionDate};
         await client.query(`INSERT INTO finance_payment_intents(id,company_id,bill_journal_entry_id,supplier_party_key,supplier_reference,amount_minor,currency,execution_date,status,created_by,approved_by,outcome_json)
