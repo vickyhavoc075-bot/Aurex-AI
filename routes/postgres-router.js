@@ -1664,7 +1664,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const intentId=crypto.randomUUID(),outcomeDetails={verified:true,status:'awaiting_bank_execution',externalTransferSent:false,amountMinor:payload.amountMinor,currency:company?.base_currency||'INR',billJournalEntryId:payload.billJournalEntryId,supplier:bill.party_key,reference:bill.external_reference,executionDate:payload.executionDate};
         await client.query(`INSERT INTO finance_payment_intents(id,company_id,bill_journal_entry_id,supplier_party_key,supplier_reference,amount_minor,currency,execution_date,status,created_by,approved_by,outcome_json)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,'awaiting_bank_execution',$9,$9,$10::jsonb)`,
-          [intentId,req.user.company_id,payload.billJournalEntryId,bill.party_key,bill.external_reference,payload.amountMinor,company?.base_currency||'INR',payload.executionDate,req.user.id,JSON.stringify(outcomeDetails)]);
+          [intentId,req.user.company_id,payload.billJournalEntryId,bill.party_key,bill.external_reference,payload.amountMinor,company?.base_currency||'INR',payload.executionDate,row.created_by,JSON.stringify(outcomeDetails)]);
         const verified=(await client.query("SELECT id,status,amount_minor,currency FROM finance_payment_intents WHERE id=$1 AND company_id=$2",[intentId,req.user.company_id])).rows[0];
         outcome={...outcome,verified:Boolean(verified&&verified.status==='awaiting_bank_execution'&&Number(verified.amount_minor)===payload.amountMinor),entityId:intentId,value:outcomeDetails};
         if(!outcome.verified)throw new Error('Payment instruction could not be verified after saving.');
