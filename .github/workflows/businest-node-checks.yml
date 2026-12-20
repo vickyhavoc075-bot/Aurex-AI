@@ -48,6 +48,7 @@ jobs:
   browser-smoke:
     name: Browser smoke (${{ matrix.target }})
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
