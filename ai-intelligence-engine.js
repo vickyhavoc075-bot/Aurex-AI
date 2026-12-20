@@ -101,3 +101,16 @@ export function normalizeActionPayload(type,payload={}){
   if(!opportunityId||!nextAction)throw new Error('A sales opportunity and next action are required.');
   return {opportunityId,nextAction};
 }
+
+export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>{}}={}){
+  let stopped=false,running=false;
+  const tick=async()=>{
+    if(stopped||running)return;
+    running=true;
+    try{await runPredictiveAnomalyScan(db);}catch(error){onError(error);}finally{running=false;}
+  };
+  void tick();
+  const timer=setInterval(()=>void tick(),Math.max(60000,intervalMs));
+  timer.unref?.();
+  return {tick,stop(){stopped=true;clearInterval(timer);}};
+}
