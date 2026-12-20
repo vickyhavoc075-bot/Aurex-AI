@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { buildTransactionJournal } from './ledger-engine.js';
 import { publishBusinessEvent } from './business-event-engine.js';
-import { hashIdempotencyPayload } from './finance-lifecycle.js';
+import { hashIdempotencyPayload, nextRecurringDate } from './finance-lifecycle.js';
 
 const OUTPUT_GST_CODES=['2100','2110','2120','2130','2140'];
 const INPUT_GST_CODES=['1400','1410','1420','1430','1440'];
@@ -50,6 +50,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   if(hasForecastReference&&(!validIsoDate(dueDate)||!validIsoDate(expectedDate)||dueDate<String(transaction.date||'')||expectedDate<String(transaction.date||'')))reject('Enter valid due and expected payment dates on or after the transaction date.',400);
   const journal=buildTransactionJournal(transaction,company.base_currency);
   const loanInstallment=transaction?.loanInstallment&&typeof transaction.loanInstallment==='object'?transaction.loanInstallment:null;
+  const recurringSchedule=transaction?.recurringSchedule&&typeof transaction.recurringSchedule==='object'?transaction.recurringSchedule:null;
   const safeIdempotencyKey=idempotencyKey==null?'':String(idempotencyKey).trim();
   if(safeIdempotencyKey.length>160)reject('Idempotency-Key must be 160 characters or fewer.',400);
   const requestHash=hashIdempotencyPayload({transaction,documentId});
@@ -190,6 +191,21 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       if(principalPosted>num(loan.outstanding_principal_minor))reject('Loan installment principal exceeds the registered outstanding loan balance.',409);
       loanSettlementContext={loanId,installmentId:installment.id,installmentNumber,principalPosted,interestPosted,remainingPrincipal:num(loan.outstanding_principal_minor)-principalPosted};
     }
+    let recurringContext=null;
+    if(recurringSchedule){
+      const scheduleId=String(recurringSchedule.scheduleId||''),scheduledDate=String(recurringSchedule.scheduledDate||'');
+      if(!scheduleId||!/^\\d{4}-\\d{2}-\\d{2}$/.test(scheduledDate))reject('Recurring document schedule reference is invalid.',400);
+      const schedule=await one(client,'SELECT id,document_type,frequency,interval_count,next_run_date,end_date,status,template_json FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[scheduleId,companyId]);
+      if(!schedule||schedule.status!=='active')reject('Recurring document schedule is not active in this company.',409);
+      const nextRun=schedule.next_run_date instanceof Date?schedule.next_run_date.toISOString().slice(0,10):String(schedule.next_run_date).slice(0,10);
+      if(nextRun!==scheduledDate||scheduledDate>new Date().toISOString().slice(0,10))reject('Recurring schedule is no longer due for this date.',409);
+      const expectedType=schedule.document_type==='customer_invoice'?'customer_invoice':'supplier_bill';
+      if(journal.sourceType!==expectedType)reject('Recurring document type does not match the generated ledger transaction.',409);
+      const existingRun=await one(client,'SELECT id FROM recurring_finance_document_runs WHERE company_id=$1 AND schedule_id=$2 AND scheduled_date=$3',[companyId,scheduleId,scheduledDate]);
+      if(existingRun)reject('This recurring document has already been generated for the scheduled date.',409);
+      if(journal.sourceId!=='recurring:'+scheduleId+':'+scheduledDate)reject('Recurring generated document ID does not match its schedule.',409);
+      recurringContext={scheduleId,scheduledDate,frequency:schedule.frequency,intervalCount:Number(schedule.interval_count),endDate:schedule.end_date};
+    }
     let linkedDocument=null;
     if(documentId) {
       linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
@@ -307,6 +323,18 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     }
     if(settlementSource)await client.query('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES($1,$2,$3,$4,$5)',
       [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType]);
+
+    if(recurringContext){
+      await client.query('INSERT INTO recurring_finance_document_runs(id,company_id,schedule_id,scheduled_date,generated_journal_id) VALUES($1,$2,$3,$4,$5)',
+        [crypto.randomUUID(),companyId,recurringContext.scheduleId,recurringContext.scheduledDate,journalId]);
+      const nextDate=nextRecurringDate({date:recurringContext.scheduledDate,frequency:recurringContext.frequency,intervalCount:recurringContext.intervalCount});
+      const endDate=recurringContext.endDate instanceof Date?recurringContext.endDate.toISOString().slice(0,10):recurringContext.endDate?String(recurringContext.endDate).slice(0,10):null;
+      const status=endDate&&nextDate>endDate?'completed':'active';
+      await client.query('UPDATE recurring_finance_documents SET last_generated_date=$1,next_run_date=$2,status=$3,updated_at=now() WHERE id=$4 AND company_id=$5',
+        [recurringContext.scheduledDate,nextDate,status,recurringContext.scheduleId,companyId]);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [companyId,actorUserId,'recurring_finance_document_generated',recurringContext.scheduleId,JSON.stringify({scheduledDate:recurringContext.scheduledDate,journalId,nextRunDate:nextDate,status})]);
+    }
     if(loanSettlementContext){
       const installmentUpdate=await client.query(`UPDATE finance_loan_installments SET principal_paid_minor=principal_due_minor,interest_paid_minor=interest_due_minor,payment_journal_id=$1,status='paid'
         WHERE id=$2 AND company_id=$3 AND status IN ('scheduled','part_paid')`,[journalId,loanSettlementContext.installmentId,companyId]);
