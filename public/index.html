@@ -1915,6 +1915,12 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       const opportunityId=document.getElementById('ai-delivery-opportunity').value,title=document.getElementById('ai-delivery-title').value.trim(),start=document.getElementById('ai-delivery-start').value,end=document.getElementById('ai-delivery-end').value,requiredHeadcount=Number(document.getElementById('ai-delivery-headcount').value);
       const result=await intelligenceRequest('/api/departments/sales/delivery-commitments',{opportunityId,title,deliveryStart:new Date(start).toISOString(),deliveryEnd:new Date(end).toISOString(),requiredHeadcount});
       statusNode.textContent='Capacity result: '+result.status+'. Available '+result.capacity.availableHeadcount+' / required '+requiredHeadcount+'. This is not an external customer promise; explicit approval is still required.';
+      const oldButton=document.getElementById('ai-delivery-approve');if(oldButton)oldButton.remove();
+      if(admin&&result.status==='capacity_checked'){
+        const approve=document.createElement('button');approve.type='button';approve.id='ai-delivery-approve';approve.className='btn';approve.textContent='Recheck capacity and approve commitment';
+        approve.addEventListener('click',async()=>{try{const approved=await intelligenceRequest('/api/departments/sales/delivery-commitments/'+encodeURIComponent(result.id)+'/approve',{});statusNode.textContent='Commitment approved after a fresh capacity check. Available '+approved.capacity.availableHeadcount+' / required '+requiredHeadcount+'.';approve.remove();}catch(error){statusNode.textContent=error.message;}});
+        capacityPanel.append(approve);
+      }
     }catch(error){statusNode.textContent=error.message;}
   });
   if((admin||departments.includes('sales'))){
