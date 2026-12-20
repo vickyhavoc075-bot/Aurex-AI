@@ -4,25 +4,27 @@ import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
 
-export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Date() } = {}) {
+export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Date(), departments = [], role = 'user' } = {}) {
   const company = (await db.query('SELECT id,name,base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
   if (!company) throw new Error('Company was not found.');
   const end = asOf.toISOString().slice(0,10);
+  const canSeeSales=['admin','developer'].includes(role)||departments.includes('sales');
+  const canSeeWorkforce=['admin','developer'].includes(role)||departments.includes('workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
   const [finance,sales,workforce,events,insights] = await Promise.all([
     buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}),
-    db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
+    canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
       COUNT(*) FILTER(WHERE stage='won')::int AS won_count,
       COALESCE(SUM(CASE WHEN stage NOT IN ('won','lost') AND currency=$2 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS weighted_pipeline_minor,
       COUNT(*) FILTER(WHERE stage NOT IN ('won','lost') AND updated_at < now()-interval '30 days')::int AS stale_count,
       COUNT(*) FILTER(WHERE stage NOT IN ('won','lost') AND expected_close_date < $3::date)::int AS overdue_close_count
-      FROM sales_opportunities WHERE company_id=$1`,[companyId,company.base_currency,end]),
-    db.query(`SELECT COUNT(*) FILTER(WHERE status='active')::int AS active_count,
+      FROM sales_opportunities WHERE company_id=$1`,[companyId,company.base_currency,end]) : Promise.resolve({rows:[{}]}),
+    canSeeWorkforce ? db.query(`SELECT COUNT(*) FILTER(WHERE status='active')::int AS active_count,
       COUNT(*) FILTER(WHERE status='on_leave')::int AS on_leave_count,
       COUNT(*) FILTER(WHERE status='inactive')::int AS inactive_count,
       (SELECT COUNT(*)::int FROM hr_leave_requests WHERE company_id=$1 AND status='pending') AS pending_leave_count
-      FROM hr_employees WHERE company_id=$1`,[companyId]),
+      FROM hr_employees WHERE company_id=$1`,[companyId]) : Promise.resolve({rows:[{}]}),
     db.query(`SELECT source_department,event_type,COUNT(*)::int AS count
       FROM business_event_deliveries d JOIN business_event_outbox o ON o.id=d.event_id AND o.company_id=d.company_id
       WHERE d.company_id=$1 AND d.status='pending' GROUP BY source_department,event_type ORDER BY count DESC LIMIT 30`,[companyId]),
@@ -32,8 +34,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
   const evidence = [
     {id:'ledger',source:'Posted general ledger',verified:true,asOf:end},
-    {id:'sales',source:'Sales opportunities table',verified:true,asOf:end},
-    {id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end},
+    ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end}]:[]),
+    ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end}]:[]),
     {id:'events',source:'Department event outbox',verified:true,asOf:end},
     {id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}
   ];
@@ -41,11 +43,12 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
     finance:{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
       workingCapital:finance.workingCapital,taxSummary:finance.taxSummary,trialBalance:finance.trialBalance},
-    sales:{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
+    access:{sales:canSeeSales,workforce:canSeeWorkforce},
+    sales:canSeeSales?{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
       weightedPipelineMinor:safeNumber(s.weighted_pipeline_minor),staleOpportunities:safeNumber(s.stale_count),
-      overdueCloseDates:safeNumber(s.overdue_close_count)},
-    workforce:{activeEmployees:safeNumber(h.active_count),onLeave:safeNumber(h.on_leave_count),
-      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count)},
+      overdueCloseDates:safeNumber(s.overdue_close_count)}:null,
+    workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),onLeave:safeNumber(h.on_leave_count),
+      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count)}:null,
     crossDepartment:{pendingBusinessEvents:events.rows,openMonitorFindings:insights.rows},
     evidence
   };
