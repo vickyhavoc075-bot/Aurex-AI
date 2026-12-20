@@ -446,13 +446,13 @@ app.post('/api/auth/bootstrap-developer',sessionLimiter,async(req,res)=>{
   if(db.prepare('SELECT 1 FROM app_users WHERE email=?').get(email))return res.status(409).json({error:'That email address already has an AUREX account.'});
   if(password.length<12||password.length>128)return res.status(400).json({error:'Use a password between 12 and 128 characters.'});
   const {salt,hash}=await hashAccountPassword(password),id=crypto.randomUUID();
-  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
+  db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,'demo-company','developer',?)").run(id,email,hash,salt,JSON.stringify([]));
   res.status(201).json({created:true});
  }catch(error){res.status(500).json({error:'Platform developer account could not be created.'})}
 });
 app.get('/api/platform/companies',(req,res)=>{
  const rows=db.prepare(`SELECT c.id,c.name,c.base_currency,c.display_currency,c.created_at,
-  (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=TRUE) AS active_users
+  (SELECT COUNT(*) FROM app_users u WHERE u.company_id=c.id AND u.active=1) AS active_users
   FROM companies c WHERE c.id<>'demo-company' ORDER BY c.created_at DESC`).all();
  res.json({companies:rows});
 });
@@ -469,7 +469,7 @@ app.post('/api/platform/companies',userManagementLimiter,async(req,res)=>{
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,name,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(userId,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'company_workspace_created',companyId,JSON.stringify({name,adminEmail:email}));
   });
   create();res.status(201).json({companyId,name,adminEmail:email});
@@ -491,7 +491,7 @@ app.post('/api/auth/bootstrap-admin',sessionLimiter,accountManagementRequired,as
    db.prepare('INSERT INTO companies(id,name,base_currency) VALUES(?,?,?)').run(companyId,companyName,'INR');
    const insert=db.prepare('INSERT INTO ledger_accounts(company_id,code,name,account_type,normal_balance) VALUES(?,?,?,?,?)');
    for(const account of DEFAULT_CHART_OF_ACCOUNTS)insert.run(companyId,account.code,account.name,account.type,account.normalBalance);
-   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
+   db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,'admin',?)").run(id,email,hash,salt,companyId,JSON.stringify(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']));
    db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,id,'company_workspace_created',companyId,JSON.stringify({name:companyName,adminEmail:email,initialSetup:true}));
   });
   createCompany();
@@ -513,7 +513,7 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
     const id=crypto.randomUUID();
     db.prepare("INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,TRUE,'demo-company','admin',?)").run(id,demoEmail,hash,salt,departments);
    }else{
-    db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=TRUE,email_verified=TRUE,company_id='demo-company',role='admin',departments_json=? WHERE id=?").run(hash,salt,departments,demoUser.id);
+    db.prepare("UPDATE app_users SET password_hash=?,password_salt=?,active=1,email_verified=1,company_id='demo-company',role='admin',departments_json=? WHERE id=?").run(hash,salt,departments,demoUser.id);
    }
   }
   const user=db.prepare('SELECT id,email,password_hash,password_salt,active,company_id,role,departments_json FROM app_users WHERE email=?').get(email);
@@ -529,7 +529,7 @@ app.post('/api/auth/login',sessionLimiter,async(req,res)=>{
 });
 app.get('/api/auth/session',(req,res)=>{
  const token=readCookie(req,'aurex_session');if(!token)return res.status(401).json({authenticated:false});
- const row=db.prepare(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=TRUE`).get(crypto.createHash('sha256').update(token).digest('hex'));
+ const row=db.prepare(`SELECT s.expires_at,s.csrf_token,u.id,u.email,u.company_id,u.role,u.departments_json FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`).get(crypto.createHash('sha256').update(token).digest('hex'));
  if(!row||Date.parse(row.expires_at)<=Date.now())return res.status(401).json({authenticated:false});
  res.json({authenticated:true,user:{id:row.id,email:row.email,companyId:row.company_id,role:row.role,departments:JSON.parse(row.departments_json||'[]')},csrfToken:row.csrf_token,expiresAt:row.expires_at});
 });
@@ -561,22 +561,22 @@ app.post('/api/account/users', accountManagementRequired, userManagementLimiter,
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>180) return res.status(400).json({error:'Enter a valid company email address.'});
     if (password.length<12 || password.length>128) return res.status(400).json({error:'The account password must be between 12 and 128 characters.'});
     if (await db.prepare('SELECT 1 FROM app_users WHERE lower(email)=lower(?)').get(email)) return res.status(409).json({error:'An account already exists for this email address.'});
-    const countRow=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
+    const countRow=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id);
     if(Number(countRow?.count||0)>=3)return res.status(409).json({error:'This company already has 3 active employees. Disable an existing employee before adding another.'});
     const {salt,hash}=await hashAccountPassword(password);
     const id=crypto.randomUUID();
     if(isPostgresMode){
       await db.runTransaction(async()=>{
-        const current=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
+        const current=await db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id);
         if(Number(current?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
-        await db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+        await db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
         await db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));
       });
     }else{
       db.transaction(()=>{
-        const current=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=TRUE AND company_id=?').get(req.user.company_id);
+        const current=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE active=1 AND company_id=?').get(req.user.company_id);
         if(Number(current?.count||0)>=3)throw new Error('COMPANY_USER_LIMIT');
-        db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,TRUE,FALSE,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
+        db.prepare('INSERT INTO app_users(id,email,password_hash,password_salt,active,email_verified,company_id,role,departments_json) VALUES(?,?,?,?,1,0,?,?,?)').run(id,email,hash,salt,req.user.company_id,role,JSON.stringify(departments));
         db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_created',id,JSON.stringify({email,role,departments}));
       })();
     }
@@ -601,15 +601,15 @@ app.put('/api/account/users/:id/permissions',accountManagementRequired,userManag
 });
 app.post('/api/account/users/:id/disable', accountManagementRequired, userManagementLimiter, (req,res) => {
   if(String(req.params.id||'')===req.user.id)return res.status(400).json({error:'You cannot disable your own account.'});
-  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=TRUE').run(String(req.params.id||''),req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_disabled',String(req.params.id||''),JSON.stringify({sessionsRevoked:true}));}return result;});
+  const disable=db.transaction(()=>{const result=db.prepare('UPDATE app_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=1').run(String(req.params.id||''),req.user.company_id);if(result.changes){db.prepare('DELETE FROM app_sessions WHERE user_id=?').run(String(req.params.id||''));db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_disabled',String(req.params.id||''),JSON.stringify({sessionsRevoked:true}));}return result;});
   const result=disable();
   if (!result.changes) return res.status(404).json({error:'Active user account not found.'});
   res.json({disabled:true,message:'Employee access disabled. One company user seat is now available.'});
 });
 app.post('/api/account/users/:id/enable',accountManagementRequired,userManagementLimiter,(req,res)=>{
- const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=TRUE').get(req.user.company_id).count;
+ const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=1').get(req.user.company_id).count;
  if(activeCount>=3)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});
- const enable=db.transaction(()=>{const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=TRUE').get(req.user.company_id).count;if(activeCount>=3)return {changes:0,limit:true};const result=db.prepare('UPDATE app_users SET active=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=FALSE').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_enabled',String(req.params.id||''),JSON.stringify({seatLimit:3}));return result;});
+ const enable=db.transaction(()=>{const activeCount=db.prepare('SELECT COUNT(*) AS count FROM app_users WHERE company_id=? AND active=1').get(req.user.company_id).count;if(activeCount>=3)return {changes:0,limit:true};const result=db.prepare('UPDATE app_users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND active=0').run(String(req.params.id||''),req.user.company_id);if(result.changes)db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(req.user.company_id,req.user.id,'employee_enabled',String(req.params.id||''),JSON.stringify({seatLimit:3}));return result;});
  const result=enable();if(result.limit)return res.status(409).json({error:'This company already has 3 active employees. Disable another employee before reactivating this account.'});if(!result.changes)return res.status(404).json({error:'Disabled employee account not found.'});
  res.json({enabled:true});
 });
@@ -1028,7 +1028,7 @@ app.post('/api/ledger/opening-balances', openingBalanceLimiter, (req,res) => {
       const code=String(line?.accountCode||'').trim();
       if(seenAccounts.has(code)) throw new Error('Each account can appear only once in the opening balance entry. Combine its balance into one line.');
       seenAccounts.add(code);
-      const account=db.prepare('SELECT code,account_type FROM ledger_accounts WHERE company_id=? AND code=? AND is_active=TRUE').get(companyId,code);
+      const account=db.prepare('SELECT code,account_type FROM ledger_accounts WHERE company_id=? AND code=? AND is_active=1').get(companyId,code);
       if(!account) throw new Error('Opening balance line '+(index+1)+' uses an inactive or unknown account.');
       if(['income','expense'].includes(account.account_type)) throw new Error('Opening balances must use balance-sheet accounts, not income or expense accounts.');
       const debit=line?.debit==null||line.debit===''?0:toMinorUnits(line.debit,company.base_currency);
@@ -1216,7 +1216,7 @@ app.get('/api/ledger/trial-balance', (req,res) => {
       COALESCE(SUM(l.credit_minor),0) AS credit_minor
       FROM ledger_accounts a
       LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
-      WHERE a.company_id=? AND a.is_active=TRUE
+      WHERE a.company_id=? AND a.is_active=1
       GROUP BY a.code,a.name,a.account_type,a.normal_balance
       ORDER BY a.code`).all(req.user.company_id);
     const totalDebits = rows.reduce((sum,row)=>sum+row.debit_minor,0);
