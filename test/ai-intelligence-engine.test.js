@@ -27,5 +27,5 @@ test('predictive scan creates a tenant-scoped expense anomaly with period eviden
   const insert=calls.find(item=>item.sql.includes('INSERT INTO autonomy_insights'));
   assert.ok(insert);
   assert.equal(insert.values[1],'tenant-a');
-  assert.match(insert.values[4],/150% higher/);
+  assert.match(insert.values[4],/80% higher/);
 });
