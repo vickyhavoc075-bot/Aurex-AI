@@ -42,7 +42,7 @@ test('AI provider failure returns an explicit deterministic fallback',async()=>{
 });
 
 test('AI provider success returns only the provider answer',async()=>{
-  const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,crossDepartment:{openMonitorFindings:[]}};
+  const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,crossDepartment:{openMonitorFindings:[]},evidence:[{id:'ledger'}]};
   const result=await runReliableAiAnalysis({responses:{create:async()=>({output_text:'Evidence-backed answer [ledger].'})}},context,'Question?');
   assert.equal(result.provider,'openai');
   assert.equal(result.answer,'Evidence-backed answer [ledger].');
