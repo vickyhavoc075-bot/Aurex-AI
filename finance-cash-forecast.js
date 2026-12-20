@@ -37,7 +37,7 @@ export function calculateLedgerCashForecast({asOf,days=60,openingCashMinor=0,cas
   }
   for(const item of payables)add((item.expectedDate||item.dueDate||start)<start?start:(item.expectedDate||item.dueDate||start),'outflow',item.balanceMinor,'supplier_payment',item.party||'Supplier payable',item.reference||null);
   for(const item of taxes)add((item.expectedDate||item.dueDate||start)<start?start:(item.expectedDate||item.dueDate||start),'outflow',item.balanceMinor,'tax_payment',item.party||'Tax liability',item.reference||null);
-  for(const item of payrollDues)add((item.expectedDate||item.dueDate||start)<start?start:(item.expectedDate||item.dueDate||start),'outflow',item.balanceMinor,'payroll_statutory_payment',item.party||'Payroll statutory dues',item.reference||null);
+  for(const item of payrollDues)add((item.expectedDate||item.dueDate||start)<start?start:(item.expectedDate||item.dueDate||start),'outflow',item.balanceMinor,item.eventType||'payroll_statutory_payment',item.party||'Payroll statutory dues',item.reference||null);
   let recurringCount=0;
   for(const flow of recurringFlows.slice(0,100)){
     const amount=Math.max(0,Math.trunc(Number(flow.amountMinor)||0));if(!amount)continue;
@@ -132,7 +132,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
     else if(row.source_type==='payroll_run')payrollDues.push({...item,party:'Payroll statutory dues'});
     else taxes.push(item);
   }
-  for(const row of payrollNetRows.rows){const balance=Math.max(0,Number(row.net_pay_minor)-Number(row.paid_minor||0));if(balance<=0)continue;const expectedDate=row.payment_date?String(row.payment_date).slice(0,10):String(row.period_end).slice(0,10);payrollDues.push({party:'Net salaries payable',reference:String(row.period_start).slice(0,10)+'/'+String(row.period_end).slice(0,10),balanceMinor:balance,expectedDate,dueDate:expectedDate});}
+  for(const row of payrollNetRows.rows){const balance=Math.max(0,Number(row.net_pay_minor)-Number(row.paid_minor||0));if(balance<=0)continue;const expectedDate=row.payment_date?String(row.payment_date).slice(0,10):String(row.period_end).slice(0,10);payrollDues.push({party:'Net salaries payable',eventType:'payroll_net_payment',reference:String(row.period_start).slice(0,10)+'/'+String(row.period_end).slice(0,10),balanceMinor:balance,expectedDate,dueDate:expectedDate});}
   const result=calculateLedgerCashForecast({asOf:date,days,openingCashMinor:report.cashPosition.cashMinor,
     cashBufferMinor:preferencesRow.cash_buffer_minor,collectionSpeedDays:preferencesRow.collection_speed_days,
     receivables,payables,taxes,payrollDues,recurringFlows:flows,hasCashLedgerActivity:Number(cashActivity.rows[0]?.count||0)>0});
