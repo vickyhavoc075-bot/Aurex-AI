@@ -323,6 +323,49 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#settings-back').click();
     }
 
+    if (accessType === 'admin' || accessType === 'developer') {
+      await page.locator('.sidebar-nav [data-view="departments"]').click();
+      await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+      await page.locator('[data-department="sales"]').click();
+      await page.locator('#sales-opportunity-form').waitFor({ state: 'visible' });
+      await page.locator('#sales-opportunity-form input[name="name"]').fill('Browser smoke opportunity');
+      await page.locator('#sales-opportunity-form input[name="customerName"]').fill('Browser smoke customer');
+      await page.locator('#sales-opportunity-form input[name="amount"]').fill('125000');
+      await page.locator('#sales-opportunity-form input[name="probability"]').fill('70');
+      await page.locator('#sales-opportunity-form button[type="submit"]').click();
+      await page.locator('#sales-opportunity-list').getByText('Browser smoke opportunity').waitFor({ state: 'visible' });
+
+      await page.locator('.department-preview-back').click();
+      await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
+      await page.locator('[data-department="workforce"]').click();
+      await page.locator('#hr-employee-form').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-form input[name="fullName"]').fill('Browser Smoke Employee');
+      await page.locator('#hr-employee-form input[name="workEmail"]').fill('browser.smoke.employee@example.test');
+      await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Analyst');
+      await page.locator('#hr-employee-form input[name="department"]').fill('Finance');
+      await page.locator('#hr-employee-form select[name="employmentType"]').selectOption('full_time');
+      await page.locator('#hr-employee-form select[name="status"]').selectOption('active');
+      await page.locator('#hr-employee-form input[name="startDate"]').fill('2027-01-05');
+      await page.locator('#hr-employee-form button[type="submit"]').click();
+      await page.locator('#hr-employee-list').getByText('Browser Smoke Employee').waitFor({ state: 'visible' });
+
+      await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
+      await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Senior Analyst');
+      await page.locator('#hr-employee-form select[name="status"]').selectOption('on_leave');
+      await page.locator('#hr-employee-form button[type="submit"]').click();
+      await page.locator('#hr-employee-list').getByText('Senior Analyst').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-list').getByText('on_leave').waitFor({ state: 'visible' });
+
+      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: 'Browser Smoke Employee · browser.smoke.employee@example.test' });
+      await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
+      await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
+      await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
+      await page.locator('#hr-leave-form button[type="submit"]').click();
+      await page.locator('#hr-leave-list').getByText('pending').waitFor({ state: 'visible' });
+      await page.locator('#hr-leave-list button', { hasText: 'Approve' }).click();
+      await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
+    }
+
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1
     );
