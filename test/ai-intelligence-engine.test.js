@@ -49,7 +49,7 @@ test('predictive scan creates tenant-scoped robust seasonal expense anomaly',asy
   const findings=await runPredictiveAnomalyScan(db,{asOf:new Date('2026-12-20T12:00:00.000Z')});
   assert.ok(findings.some(item=>item.key==='tenant-a:predictive:expense-spike:2026-12-01'));
   const insert=calls.find(item=>item.sql.includes('INSERT INTO autonomy_insights'));
-  assert.ok(insert);assert.equal(insert.values[1],'tenant-a');assert.match(insert.values[4],/robust 12-month/);
+  assert.ok(insert);assert.equal(insert.values[1],'tenant-a');assert.match(insert.values[4],/robust rolling 12-month/);
 });
 
 test('AI provider failure returns an explicit deterministic fallback',async()=>{
