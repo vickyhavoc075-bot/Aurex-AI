@@ -431,7 +431,7 @@ test('API rate limits return JSON errors instead of plain-text responses',async 
   }
   const limited=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'invalid-email',password:'short',role:'user'})});
   assert.equal(limited.status,429);
-  assert.match(limited.headers.get('content-type')||'',/application\\/json/);
+  assert.ok((limited.headers.get('content-type')||'').includes('application/json'));
   const body=await limited.json();
   assert.match(body.error,/Too many requests/);
 });
