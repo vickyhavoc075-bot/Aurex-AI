@@ -66,6 +66,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/businest_browser_test
       DATABASE_SSL: disable
+      API_USER_RATE_LIMIT: 100
     strategy:
       fail-fast: false
       matrix:
