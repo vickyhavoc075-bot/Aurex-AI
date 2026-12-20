@@ -13,7 +13,7 @@ import { normalizeFixedAsset, calculateStraightLineDepreciation } from '../fixed
 import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgres, postBankStatementLinePostgres } from '../ledger-operations-postgres.js';
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
-import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, validateIndianGstin } from '../india-tax-engine.js';
+import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
@@ -836,12 +836,24 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(201).json({saved:true,document:{...row, taxable_minor:Number(row.taxable_minor),cgst_minor:Number(row.cgst_minor),sgst_minor:Number(row.sgst_minor),igst_minor:Number(row.igst_minor),cess_minor:Number(row.cess_minor)}});
     } catch(error) { res.status(error.code==='23505'?409:400).json({error:error.code==='23505'?'A document with this type and number already exists.':error.message||'Tax document could not be saved.'}); }
   });
+
+  router.post('/tax/india/documents/:id/review',requireAdmin,async(req,res)=>{
+    const status=String(req.body?.status||'');
+    if(!['reviewed','draft'].includes(status))return res.status(400).json({error:'Tax document review status must be reviewed or draft.'});
+    const result=await db.query('UPDATE india_tax_documents SET review_status=$1 WHERE id=$2 AND company_id=$3 AND review_status IN (\'draft\',\'reviewed\') RETURNING id,document_type,document_number,review_status',
+      [status,req.params.id,req.user.company_id]);
+    if(!result.rowCount)return res.status(404).json({error:'Editable tax document not found.'});
+    await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+      [req.user.company_id,req.user.id,'india_tax_document_reviewed',req.params.id,JSON.stringify({status})]);
+    res.json({reviewed:true,document:result.rows[0]});
+  });
+
   router.post('/tax/india/returns/prepare',async(req,res)=>{
     try {
       const type=String(req.body?.returnType||'').toUpperCase(),period=String(req.body?.taxPeriod||'');
       if(!['GSTR1','GSTR3B'].includes(type)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return res.status(400).json({error:'Choose GSTR1 or GSTR3B and a valid YYYY-MM tax period.'});
       const docs=(await db.query('SELECT * FROM india_tax_documents WHERE company_id=$1 AND tax_period=$2 AND review_status IN (\'reviewed\',\'included_in_return\')',[req.user.company_id,period])).rows;
-      const prepared=type==='GSTR1'?prepareGstr1(docs,period):prepareGstr3b(docs,period);
+      const prepared=type==='GSTR1'?prepareGstr1(docs,period):type==='GSTR3B'?prepareGstr3b(docs,period):prepareTdsReturn(docs,period);
       const id=crypto.randomUUID();
       const row=(await db.query(`INSERT INTO india_tax_return_drafts(id,company_id,return_type,tax_period,payload_json,validation_json,status,created_by)
         VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8)
