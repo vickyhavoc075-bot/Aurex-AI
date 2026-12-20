@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
   CHECK(period_end>=period_start),
   CHECK(net_pay_minor=gross_pay_minor-employee_deductions_minor),
   UNIQUE(company_id,period_start,period_end),
+  UNIQUE(id,company_id),
   FOREIGN KEY(journal_entry_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_payroll_runs_company_period ON payroll_runs(company_id,period_start,period_end,status);
@@ -37,7 +38,7 @@ CREATE TABLE IF NOT EXISTS payroll_run_lines (
   tax_code text,
   metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
-  FOREIGN KEY(payroll_run_id) REFERENCES payroll_runs(id) ON DELETE RESTRICT,
+  FOREIGN KEY(payroll_run_id,company_id) REFERENCES payroll_runs(id,company_id) ON DELETE RESTRICT,
   UNIQUE(company_id,payroll_run_id,employee_reference,component_code)
 );
 CREATE INDEX IF NOT EXISTS idx_payroll_lines_run ON payroll_run_lines(company_id,payroll_run_id);
@@ -111,14 +112,15 @@ CREATE TABLE IF NOT EXISTS finance_loans (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK(maturity_date>=start_date),
   FOREIGN KEY(disbursement_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
-  UNIQUE(company_id,reference)
+  UNIQUE(company_id,reference),
+  UNIQUE(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_finance_loans_status ON finance_loans(company_id,status,maturity_date);
 
 CREATE TABLE IF NOT EXISTS finance_loan_installments (
   id text PRIMARY KEY,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
-  loan_id text NOT NULL REFERENCES finance_loans(id) ON DELETE RESTRICT,
+  loan_id text NOT NULL,
   installment_number integer NOT NULL CHECK(installment_number>0),
   due_date date NOT NULL,
   opening_principal_minor bigint NOT NULL CHECK(opening_principal_minor>=0),
@@ -129,6 +131,7 @@ CREATE TABLE IF NOT EXISTS finance_loan_installments (
   payment_journal_id text,
   status text NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','part_paid','paid','overdue')),
   created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY(loan_id,company_id) REFERENCES finance_loans(id,company_id) ON DELETE RESTRICT,
   FOREIGN KEY(payment_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
   UNIQUE(company_id,loan_id,installment_number)
 );
@@ -192,17 +195,19 @@ CREATE TABLE IF NOT EXISTS recurring_finance_documents (
   created_by text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK(end_date IS NULL OR end_date>=next_run_date)
+  CHECK(end_date IS NULL OR end_date>=next_run_date),
+  UNIQUE(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_recurring_finance_due ON recurring_finance_documents(company_id,status,next_run_date);
 
 CREATE TABLE IF NOT EXISTS recurring_finance_document_runs (
   id text PRIMARY KEY,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
-  schedule_id text NOT NULL REFERENCES recurring_finance_documents(id) ON DELETE RESTRICT,
+  schedule_id text NOT NULL,
   scheduled_date date NOT NULL,
   generated_journal_id text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY(schedule_id,company_id) REFERENCES recurring_finance_documents(id,company_id) ON DELETE RESTRICT,
   FOREIGN KEY(generated_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
   UNIQUE(company_id,schedule_id,scheduled_date)
 );
