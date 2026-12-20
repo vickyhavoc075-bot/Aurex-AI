@@ -675,7 +675,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/post-transaction',async(req,res)=>{
     try {
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:req.body?.transaction,documentId:req.body?.documentId||null});
+      const tx=req.body?.transaction||{};
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.ledger.post',payload:{amountMinor:Math.round(Number(tx.amount||0)*100),type:String(tx.type||''),status:String(tx.status||'')},evidence:req.body?.documentId?['company_documents']:['ledger']});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:tx,documentId:req.body?.documentId||null});
       res.status(201).json(result);
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
@@ -1286,7 +1288,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({currency:company?.base_currency||'INR',targets:await listBudgetTargets(db,req.user.company_id)});
   });
   router.post('/budgets',async(req,res)=>{
-    try { const target=await saveBudgetTarget(db,req.body||{},req.user.company_id);res.status(201).json({target}); }
+    try { await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.budget.create',payload:{amountMinor:Number(req.body?.amountMinor||0),status:'proposed'},evidence:['finance_budget']}); const target=await saveBudgetTarget(db,req.body||{},req.user.company_id);res.status(201).json({target}); }
     catch(error) { res.status(400).json({error:error.message||'Budget target could not be saved.'}); }
   });
   router.get('/autonomy/insights',async(req,res)=>{
@@ -2137,6 +2139,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const row=(await client.query('SELECT * FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
       if(!row)return {status:404,error:'Action proposal not found.'}; if(row.status!=='pending')return {status:409,error:'Only a pending action can be approved.'};
       const payload=normalizeActionPayload(row.action_type,row.payload_json),department=actionDepartment(row.action_type,payload);
+      await enforceCompanyPolicy(client,req,{department,action:'ai_action.'+row.action_type,payload,evidence:parseJsonArray(row.evidence_json)});
       if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return {status:403,error:'Approval permission for this department is required.'};
       let outcome={verified:false,department,actionType:row.action_type,verifiedAt:new Date().toISOString()};
       if(row.action_type==='sales.set_next_action'){
@@ -2394,6 +2397,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const result=await db.transaction(async client=>{
           const statusColumn=resource==='candidates'?'stage':'status';
           const current=resource==='quotes'?(await client.query('SELECT status FROM sales_quotes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0]:null;
+          await enforceCompanyPolicy(client,req,{department,action:department+'.'+resource+'.status_change',payload:{status},evidence:[resource]});
           const quoteTransitions={draft:['pending_approval','approved','cancelled'],pending_approval:['approved','rejected','cancelled'],approved:['sent','cancelled'],sent:['accepted','expired','cancelled'],accepted:[],rejected:[],expired:[],cancelled:[]};
           if(resource==='quotes'&&(!current||!quoteTransitions[current.status]?.includes(status)))throw Object.assign(new Error('The requested quote status transition is not allowed.'),{status:409});
           const setParts=[statusColumn+'=$1','updated_at=now()'];
