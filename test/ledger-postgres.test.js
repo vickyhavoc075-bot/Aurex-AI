@@ -81,3 +81,26 @@ test('PostgreSQL ledger posting refuses a rejected source document before creati
   }}),error=>error instanceof LedgerPostingError&&error.status===403&&/explicitly approved/.test(error.message));
   assert.ok(!calls.some(sql=>sql.includes('INSERT INTO journal_entries')));
 });
+
+
+test('PostgreSQL ledger posting refuses journals dated inside closing or closed periods',async()=>{
+ const writes=[];
+ const db={
+  async query(sql){
+   if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+   if(sql.includes('FROM ledger_references'))return {rows:[]};
+   if(sql.includes('FROM journal_entries'))return {rows:[]};
+   throw new Error('Unexpected pool query: '+sql);
+  },
+  async transaction(work){return work({async query(sql){
+   writes.push(sql);
+   if(sql.includes('FROM accounting_periods'))return {rows:[{id:'fy-2026',status:'closed'}],rowCount:1};
+   return {rows:[],rowCount:1};
+  }});}
+ };
+ await assert.rejects(postTransactionPostgres(db,{companyId:'company-1',actorUserId:'user-1',transaction:{
+  id:'invoice-closed-period',type:'sales',status:'pending',date:'2026-12-10',dueDate:'2026-12-20',
+  expectedDate:'2026-12-20',party:'Client A',reference:'INV-CLOSED',amount:100,currency:'INR'
+ }}),error=>error instanceof LedgerPostingError&&error.status===409&&/closing or closed/.test(error.message));
+ assert.ok(!writes.some(sql=>sql.includes('INSERT INTO journal_entries')));
+});
