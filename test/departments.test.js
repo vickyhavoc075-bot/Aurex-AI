@@ -31,7 +31,7 @@ test('HR API supports attendance, leave balances, hiring, onboarding and reviews
   for (const resource of ['attendance','leaveBalances','requisitions','candidates','onboarding','reviews']) {
     assert.ok(router.includes(resource+":{table:'hr_"), 'missing HR resource '+resource);
   }
-  assert.ok(router.includes('UNIQUE(company_id,employee_id,leave_year,leave_type)'));
+  assert.ok(migration.includes('UNIQUE(company_id,employee_id,leave_year,leave_type)'));
   assert.ok(router.includes('hr_leave_balances'));
 });
 
