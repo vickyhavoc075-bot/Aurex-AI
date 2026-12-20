@@ -13,7 +13,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const canSeeWorkforce=['admin','developer'].includes(role)||departments.includes('workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
-  const [finance,cashForecast,sales,workforce,events,insights] = await Promise.all([
+  const [finance,cashForecast,sales,workforce,events,workItems,insights] = await Promise.all([
     buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}),
     buildLedgerCashForecast(db,companyId,{days:60,asOf:end}),
     canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
@@ -27,9 +27,10 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       COUNT(*) FILTER(WHERE status='inactive')::int AS inactive_count,
       (SELECT COUNT(*)::int FROM hr_leave_requests WHERE company_id=$1 AND status='pending') AS pending_leave_count
       FROM hr_employees WHERE company_id=$1`,[companyId]) : Promise.resolve({rows:[{}]}),
-    db.query(`SELECT source_department,event_type,COUNT(*)::int AS count
-      FROM business_event_deliveries d JOIN business_event_outbox o ON o.id=d.event_id AND o.company_id=d.company_id
-      WHERE d.company_id=$1 AND d.status='pending' GROUP BY source_department,event_type ORDER BY count DESC LIMIT 30`,[companyId]),
+    db.query(`SELECT target_department,status,COUNT(*)::int AS count
+      FROM business_event_deliveries WHERE company_id=$1 GROUP BY target_department,status ORDER BY target_department,status`,[companyId]),
+    db.query(`SELECT department,COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status IN ('open','in_progress','blocked'))::int AS open
+      FROM department_work_items WHERE company_id=$1 GROUP BY department`,[companyId]),
     db.query(`SELECT severity,category,title,detail,last_seen FROM autonomy_insights
       WHERE company_id=$1 AND status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 30`,[companyId])
   ]);
@@ -39,7 +40,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     {id:'cash_forecast',source:'60-day ledger cash forecast with recorded assumptions; forecast values are estimates',verified:true,asOf:end},
     ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end}]:[]),
     ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end}]:[]),
-    {id:'events',source:'Department event outbox',verified:true,asOf:end},
+    {id:'events',source:'Cross-department event delivery register',verified:true,asOf:end},
+    {id:'department_work_items',source:'Approved department work-item register across nine departments',verified:true,asOf:end},
     {id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}
   ];
   return {
@@ -52,7 +54,19 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       overdueCloseDates:safeNumber(s.overdue_close_count)}:null,
     workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),onLeave:safeNumber(h.on_leave_count),
       inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count)}:null,
-    crossDepartment:{pendingBusinessEvents:events.rows,openMonitorFindings:insights.rows},
+    crossDepartment:{
+      departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
+        .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
+        .map(department=>({
+          department,
+          operationalRecords:['finance','sales','workforce'].includes(department),
+          workItems:(workItems.rows.find(item=>item.department===department)||{}).total||0,
+          openWorkItems:(workItems.rows.find(item=>item.department===department)||{}).open||0,
+          eventDeliveries:events.rows.filter(item=>item.target_department===department)
+        })),
+      pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'),
+      openMonitorFindings:insights.rows
+    },
     evidence
   };
 }
