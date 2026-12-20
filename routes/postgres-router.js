@@ -1199,8 +1199,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const cash=(await client.query(cashSql,[req.user.company_id,original.id,['1000','1010','1020']])).rows[0];
         const adjustments=(await client.query(`SELECT COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN amount_minor ELSE -amount_minor END),0) AS amount_minor
           FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')`,[req.user.company_id,original.id])).rows[0];
-        const priorRefunds=(await client.query(`SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM finance_credit_debit_notes
-          WHERE company_id=$1 AND original_journal_id=$2 AND status='refunded' AND id<>$3`,[req.user.company_id,original.id,note.id])).rows[0];
+        const priorRefunds=(await client.query(`SELECT
+          COALESCE((SELECT SUM(amount_minor) FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status='refunded' AND id<>$3),0)+
+          COALESCE((SELECT SUM(amount_minor) FROM ledger_movements WHERE company_id=$1 AND source_type=$4 AND party_key=$5 AND external_reference=$6),0) AS amount_minor`,
+          [req.user.company_id,original.id,note.id,note.direction==='customer'?'customer_refund':'supplier_refund',note.party_key,reference.external_reference])).rows[0];
         const adjustedGross=Math.max(0,grossMinor-Number(adjustments?.amount_minor||0));
         const availableRefund=Math.max(0,Number(cash?.amount_minor||0)-adjustedGross-Number(priorRefunds?.amount_minor||0));
         if(Number(note.amount_minor)>availableRefund)return {status:409,error:'The original invoice/bill does not have enough confirmed overpayment to refund this full note. Outstanding customer/supplier balances cannot be paid back as refunds.'};
