@@ -1554,7 +1554,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     for(const [index,item] of (Array.isArray(items)?items:[]).entries()){
       const amount=Number(item?.amountMinor);
       if(!Number.isSafeInteger(amount)||amount<0)throw new Error('Payroll component amounts must be non-negative safe integer minor units.');
-      const code=String(item?.componentCode||item?.code||type+'_'+(index+1)).toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,60);
+      const code=type+'_'+String(item?.componentCode||item?.code||(index+1)).toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,50);
       const prior=grouped.get(code)||{id:crypto.randomUUID(),companyId:null,employeeId,componentCode:code,componentType:type,amountMinor:0,metadata:{label:String(item?.label||code).slice(0,120)}};
       prior.amountMinor+=amount;
       if(!Number.isSafeInteger(prior.amountMinor))throw new Error('Payroll component total exceeds safe integer precision.');
@@ -1676,11 +1676,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const tds=sum(line=>line.component_code==='statutory_income_tax_tds');
         const otherEmployee=sum(line=>line.component_type==='employee_deduction'&&!['statutory_pf_employee','statutory_esi_employee','statutory_professional_tax','statutory_income_tax_tds'].includes(line.component_code));
         const employer=sum(line=>line.component_type==='employer_contribution');
-        const employerPfEsi=sum(line=>line.component_type==='employer_contribution'&&['statutory_pf_employer','statutory_esi_employer'].includes(line.component_code));
         const net=Number(run.net_pay_minor);
-        const debitTotal=gross+employer,creditTotal=net+employeePfEsi+otherEmployee+pt+tds+employerPfEsi;
+        const debitTotal=gross+employer,creditTotal=net+employeePfEsi+otherEmployee+pt+tds+employer;
         if(debitTotal<=0||debitTotal!==creditTotal||gross!==Number(run.gross_pay_minor)||employer!==Number(run.employer_contributions_minor)||net!==Number(run.net_pay_minor))throw new Error('Payroll ledger totals do not reconcile. Posting was stopped.');
-        const accountCodes=['5600','5610','2180',...(employeePfEsi+otherEmployee?['2160']:[]),...(employerPfEsi?['2170']:[]),...(pt?['2100']:[]),...(tds?['2150']:[])];
+        const accountCodes=['5600','5610','2180',...(employeePfEsi+otherEmployee?['2160']:[]),...(employer?['2170']:[]),...(pt?['2100']:[]),...(tds?['2150']:[])];
         const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,accountCodes]);
         if(accounts.rowCount!==new Set(accountCodes).size)throw new Error('One or more required payroll ledger accounts are missing. Add the approved chart-of-accounts mapping before posting.');
         const journalId=crypto.randomUUID(),periodReference=String(run.period_start).slice(0,10)+'/'+String(run.period_end).slice(0,10);
@@ -1692,7 +1691,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           ['5610',employer,0,'Employer statutory and other contributions'],
           ['2180',0,net,'Net salaries payable'],
           ['2160',0,employeePfEsi+otherEmployee,'Employee payroll deductions payable'],
-          ['2170',0,employerPfEsi,'Employer PF and ESI payable'],
+          ['2170',0,employer,'Employer payroll contributions payable'],
           ['2100',0,pt,'Karnataka professional tax payable'],
           ['2150',0,tds,'Salary TDS payable']
         ].filter(([,debit,credit])=>debit>0||credit>0);
