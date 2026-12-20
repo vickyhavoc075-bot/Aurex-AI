@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { postTransactionPostgres } from './ledger-postgres.js';
 
 const iso=value=>value instanceof Date?value.toISOString().slice(0,10):String(value||'').slice(0,10);
@@ -30,7 +31,7 @@ export function startRecurringFinanceScheduler(db,{intervalMs=60_000,batchSize=2
             id:'recurring:'+row.id+':'+scheduledDate,
             type:row.document_type==='customer_invoice'?'sales':'purchase',
             status:'pending',date:scheduledDate,dueDate:addDays(scheduledDate,dueOffset),expectedDate:addDays(scheduledDate,expectedOffset),
-            party:String(row.party_key),reference:prefix+'-'+scheduledDate.replace(/-/g,''),
+            party:String(row.party_key),reference:prefix+'-'+String(row.id).slice(0,8)+'-'+scheduledDate.replace(/-/g,''),
             amount:amountMinor/scale,taxAmount:taxMinor/scale,currency,
             taxTreatment:String(template.taxTreatment||'nonrecoverable'),
             gstType:String(template.gstType||'general'),
