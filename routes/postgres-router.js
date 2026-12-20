@@ -1585,6 +1585,157 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try { const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role}); res.json({context,source:'server_verified_records'}); }
     catch(error) { console.error('[AI context]',error?.message||error);res.status(500).json({error:'Verified company context could not be assembled.'}); }
   });
+  const WORKFLOW_TEMPLATES={
+    sales_workforce_delivery_alignment:{
+      title:'Sales and Workforce delivery alignment',
+      sourceSignal:'sales_workforce_capacity',
+      departments:['sales','workforce','finance'],
+      steps:[
+        {department:'sales',title:'Triage overdue Sales follow-ups',instructions:'Review each overdue open activity, confirm its owner and next action, and update the underlying Sales record. Record any customer delivery commitment that needs escalation.',evidence:['sales','sales_operations']},
+        {department:'workforce',title:'Resolve onboarding and capacity blockers',instructions:'Review blocked and overdue onboarding tasks, identify the actual blocker, assign an owner and update each underlying HR task. Do not infer employee capacity from candidate counts.',evidence:['workforce','workforce_operations']},
+        {department:'finance',title:'Validate approved cash and payroll assumptions',instructions:'Compare the proposed operational response with posted cash and approved payroll records. Record verified constraints only; do not convert headcount into an assumed payroll cost.',evidence:['ledger','cash_forecast']}
+      ]
+    },
+    quote_to_cash_readiness:{
+      title:'Quote approval and cash-readiness review',
+      sourceSignal:'finance_sales_quote_approvals',
+      departments:['sales','finance'],
+      steps:[
+        {department:'sales',title:'Resolve pending quote approvals',instructions:'Review each pending quote, confirm pricing and approval authority, and update the quote through its approved Sales workflow.',evidence:['sales','sales_operations']},
+        {department:'finance',title:'Review collection assumptions against posted cash',instructions:'Review posted receivables, receipts and the cash forecast. Do not treat a quote or pipeline value as booked revenue or available cash.',evidence:['ledger','cash_forecast']}
+      ]
+    },
+    hiring_budget_readiness:{
+      title:'Hiring demand and Finance budget readiness',
+      sourceSignal:'finance_workforce_hiring',
+      departments:['workforce','finance'],
+      steps:[
+        {department:'workforce',title:'Validate open requisitions and hiring priorities',instructions:'Confirm the business need, approved headcount, requisition owner and target start dates. Update the source requisitions where required.',evidence:['workforce','workforce_operations']},
+        {department:'finance',title:'Validate approved budget and payroll coverage',instructions:'Check approved budget targets and recorded payroll commitments. Do not estimate compensation from headcount or candidate counts.',evidence:['ledger','cash_forecast']}
+      ]
+    }
+  };
+
+  const workflowAccess=(req,workflow)=>workflow.departments.every(department=>hasDepartmentAccess(req.user.role,req.user.departments||[],department));
+  router.get('/ai/workflows',aiLimiter,async(req,res)=>{
+    try{
+      const [workflows,steps]=await Promise.all([
+        db.query('SELECT * FROM business_workflows WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.company_id]),
+        db.query('SELECT * FROM business_workflow_steps WHERE company_id=$1 ORDER BY workflow_id,sequence_no',[req.user.company_id])
+      ]);
+      const visible=workflows.rows.filter(row=>workflowAccess(req,WORKFLOW_TEMPLATES[row.workflow_type]||{departments:[]}));
+      res.json({workflows:visible.map(row=>({...row,evidence_json:parseJsonArray(row.evidence_json),steps:steps.rows.filter(step=>step.workflow_id===row.id).filter(step=>hasDepartmentAccess(req.user.role,req.user.departments||[],step.department)).map(step=>({...step,evidence_json:parseJsonArray(step.evidence_json)}))}))});
+    }catch(error){console.error('[ai-workflows-list]',error?.message||error);res.status(500).json({error:'Coordinated workflows could not be loaded.'});}
+  });
+
+  router.post('/ai/workflows',aiLimiter,async(req,res)=>{
+    try{
+      const workflowType=String(req.body?.workflowType||''),template=WORKFLOW_TEMPLATES[workflowType];
+      if(!template)return res.status(400).json({error:'Choose a supported coordinated workflow.'});
+      if(!workflowAccess(req,template))return res.status(403).json({error:'Access to every department in this coordinated workflow is required.'});
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
+      const signal=context.threeDepartmentIntegration.dependencySignals.find(item=>item.id===template.sourceSignal);
+      if(!signal)return res.status(409).json({error:'The verified dependency signal is no longer active. Refresh company intelligence before proposing this workflow.'});
+      const rationale=String(req.body?.rationale||'').trim().slice(0,2000);
+      if(rationale.length<12)return res.status(400).json({error:'Add a short reason for coordinating these departments.'});
+      const steps=template.steps.map(step=>({...step,evidence:step.evidence.filter(id=>context.evidence.some(item=>item.id===id))}));
+      if(steps.some(step=>!step.evidence.length))return res.status(409).json({error:'Required evidence is unavailable for one or more workflow steps.'});
+      const evidence=[...new Set(steps.flatMap(step=>step.evidence))];
+      const workflowId=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('INSERT INTO business_workflows(id,company_id,workflow_type,title,rationale,source_signal,evidence_json,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',
+          [workflowId,req.user.company_id,workflowType,template.title,rationale,signal.id,JSON.stringify(evidence),req.user.id]);
+        for(let index=0;index<steps.length;index++){
+          const step=steps[index];
+          await client.query('INSERT INTO business_workflow_steps(id,company_id,workflow_id,sequence_no,department,title,instructions,evidence_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',
+            [crypto.randomUUID(),req.user.company_id,workflowId,index+1,step.department,step.title,step.instructions,JSON.stringify(step.evidence)]);
+        }
+        await auditDepartment(client,req.user,'business_workflow_proposed',workflowId,{workflowType,sourceSignal:signal.id,departments:template.departments,evidence});
+      });
+      res.status(201).json({id:workflowId,status:'proposed',title:template.title,steps:steps.length,approvalRequired:true,message:'No work items have been created. An authorised cross-department approver must approve this workflow.'});
+    }catch(error){console.error('[ai-workflow-propose]',error?.message||error);res.status(400).json({error:error.message||'Workflow could not be proposed.'});}
+  });
+
+  router.post('/ai/workflows/:id/reject',aiLimiter,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const workflow=(await client.query('SELECT * FROM business_workflows WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!workflow)return {status:404,error:'Workflow not found.'};
+        const template=WORKFLOW_TEMPLATES[workflow.workflow_type];
+        if(!template||!workflowAccess(req,template))return {status:403,error:'Access to every workflow department is required.'};
+        if(workflow.status!=='proposed')return {status:409,error:'Only a proposed workflow can be rejected.'};
+        await client.query("UPDATE business_workflows SET status='rejected',approved_by=$1,approved_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,workflow.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'business_workflow_rejected',workflow.id,{workflowType:workflow.workflow_type});
+        return {status:200,rejected:true};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch(error){res.status(500).json({error:'Workflow could not be rejected.'});}
+  });
+
+  router.post('/ai/workflows/:id/approve',aiLimiter,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const workflow=(await client.query('SELECT * FROM business_workflows WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!workflow)return {status:404,error:'Workflow not found.'};
+        const template=WORKFLOW_TEMPLATES[workflow.workflow_type];
+        if(!template||!workflowAccess(req,template))return {status:403,error:'Access to every workflow department is required.'};
+        if(workflow.status!=='proposed')return {status:409,error:'Only a proposed workflow can be approved.'};
+        const steps=(await client.query('SELECT * FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2 ORDER BY sequence_no FOR UPDATE',[workflow.id,req.user.company_id])).rows;
+        if(steps.length!==template.steps.length||steps.some((step,index)=>step.department!==template.steps[index].department))throw new Error('Workflow step integrity check failed.');
+        const created=[];
+        for(const step of steps){
+          const workItemId=crypto.randomUUID();
+          await client.query('INSERT INTO department_work_items(id,company_id,department,title,description,priority,status,created_by,updated_by,workflow_id) VALUES($1,$2,$3,$4,$5,$6,\'open\',$7,$7,$8)',
+            [workItemId,req.user.company_id,step.department,step.title,step.instructions,'high',req.user.id,workflow.id]);
+          await client.query("UPDATE business_workflow_steps SET status='open',work_item_id=$1,updated_at=now() WHERE id=$2 AND company_id=$3",[workItemId,step.id,req.user.company_id]);
+          const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:step.department,eventType:'work_item_created',sourceId:workItemId,payload:{workItemId,workflowId:workflow.id,workflowTitle:workflow.title,stepId:step.id,department:step.department,title:step.title,origin:'approved_coordinated_workflow'}});
+          created.push({stepId:step.id,workItemId,department:step.department,eventId:event?.eventId||null});
+        }
+        await client.query("UPDATE business_workflows SET status='in_progress',approved_by=$1,approved_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,workflow.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'business_workflow_approved',workflow.id,{workflowType:workflow.workflow_type,createdSteps:created});
+        return {status:200,approved:true,workflowId:workflow.id,created};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch(error){console.error('[ai-workflow-approve]',error?.message||error);res.status(400).json({error:error.message||'Workflow could not be approved.'});}
+  });
+
+  router.post('/ai/workflows/:id/verify',aiLimiter,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const workflow=(await client.query('SELECT * FROM business_workflows WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!workflow)return {status:404,error:'Workflow not found.'};
+        const template=WORKFLOW_TEMPLATES[workflow.workflow_type];
+        if(!template||!workflowAccess(req,template))return {status:403,error:'Access to every workflow department is required.'};
+        if(!['in_progress','completed'].includes(workflow.status))return {status:409,error:'Only an approved workflow can be verified.'};
+        const steps=(await client.query(`SELECT s.*,w.status AS work_item_status,w.title AS work_item_title,w.updated_at AS work_item_updated_at
+          FROM business_workflow_steps s LEFT JOIN department_work_items w ON w.id=s.work_item_id AND w.company_id=s.company_id AND w.department=s.department
+          WHERE s.workflow_id=$1 AND s.company_id=$2 ORDER BY s.sequence_no FOR UPDATE OF s`,[workflow.id,req.user.company_id])).rows;
+        const verified=[];
+        for(const step of steps){
+          const attestation=step.verification_json&&typeof step.verification_json==='object'?step.verification_json:{};
+          const complete=step.work_item_id&&step.work_item_status==='completed'&&String(attestation.completionNote||'').trim().length>=10;
+          if(complete){
+            const proof={method:'persisted_work_item_plus_owner_attestation',workItemId:step.work_item_id,workItemTitle:step.work_item_title,workItemStatus:step.work_item_status,completionNote:attestation.completionNote,completedBy:step.completed_by,completedAt:step.completed_at,checkedAt:new Date().toISOString()};
+            await client.query("UPDATE business_workflow_steps SET status='verified',verified_at=COALESCE(verified_at,now()),verification_json=$1::jsonb,updated_at=now() WHERE id=$2 AND company_id=$3",[JSON.stringify(proof),step.id,req.user.company_id]);
+            verified.push({stepId:step.id,verified:true});
+          }else{
+            await client.query("UPDATE business_workflow_steps SET status=CASE WHEN $1='blocked' THEN 'blocked' WHEN $1='in_progress' THEN 'in_progress' WHEN $1='completed' THEN 'completed' ELSE 'open' END,updated_at=now() WHERE id=$2 AND company_id=$3",[step.work_item_status||'open',step.id,req.user.company_id]);
+            verified.push({stepId:step.id,verified:false,workItemStatus:step.work_item_status||'missing'});
+          }
+        }
+        const complete=verified.length===steps.length&&verified.length>0&&verified.every(item=>item.verified);
+        const verification={method:'all_work_items_persisted_as_completed_with_owner_attestations',verifiedSteps:verified.filter(item=>item.verified).length,totalSteps:steps.length,checkedAt:new Date().toISOString(),steps:verified};
+        await client.query('UPDATE business_workflows SET status=$1,completed_at=CASE WHEN $1=\'completed\' THEN COALESCE(completed_at,now()) ELSE NULL END,verification_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4',[complete?'completed':'in_progress',JSON.stringify(verification),workflow.id,req.user.company_id]);
+        await auditDepartment(client,req.user,complete?'business_workflow_completed':'business_workflow_verification_checked',workflow.id,verification);
+        return {status:200,completed:complete,verification};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch(error){console.error('[ai-workflow-verify]',error?.message||error);res.status(500).json({error:'Workflow outcome could not be verified.'});}
+  });
+
   router.get('/ai/actions',aiLimiter,async(req,res)=>{
     try { const rows=await db.query('SELECT id,action_type,payload_json,evidence_json,rationale,status,created_at,approved_at,executed_at,outcome_json FROM ai_action_proposals WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.company_id]);res.json({actions:rows.rows}); }
     catch { res.status(500).json({error:'AI action proposals could not be loaded.'}); }
