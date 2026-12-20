@@ -89,6 +89,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '2150', name: 'TDS payable / withholding liability', type: 'liability', normalBalance: 'credit' },
   { code: '2160', name: 'Employee payroll deductions payable', type: 'liability', normalBalance: 'credit' },
   { code: '2170', name: 'Employer payroll contributions payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2180', name: 'Net payroll payable', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Customer advances', type: 'liability', normalBalance: 'credit' },
   { code: '2300', name: 'Loans payable', type: 'liability', normalBalance: 'credit' },
   { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },
