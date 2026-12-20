@@ -14,7 +14,7 @@ import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgre
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
-import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization, calculateFxRevaluation, validatePeriodClose } from '../finance-lifecycle.js';
+import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization, calculateFxRevaluation, validatePeriodClose, hashIdempotencyPayload } from '../finance-lifecycle.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
@@ -1493,7 +1493,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
   });
   router.post('/company-documents',documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
-    let uploadedKey=null;
+    let uploadedKey=null,uploadedDocumentId=null,uploadHash=null,uploadIdempotencyKey=null;
     try {
       const clientName=String(req.body?.clientName||'').trim().slice(0,120);
       const category=String(req.body?.category||'other').trim().slice(0,60);
@@ -1514,18 +1514,29 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
       if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
       const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+      uploadHash=hash;uploadIdempotencyKey=String(req.get('Idempotency-Key')||hash).slice(0,160);
       const existing=(await db.query('SELECT id,extraction_status FROM company_documents WHERE company_id=$1 AND client_name=$2 AND sha256=$3',[req.user.company_id,clientName,hash])).rows[0];
       if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
-      const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';
+      const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';uploadedDocumentId=id;
       const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
       uploadedKey=stored.key;
-      await db.query(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,
-        storage_provider,storage_bucket,storage_key,extraction_status)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,stored.provider,stored.bucket,stored.key,status]);
+      await db.transaction(async client=>{
+        await client.query(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,
+          storage_provider,storage_bucket,storage_key,extraction_status)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,stored.provider,stored.bucket,stored.key,status]);
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'upload',$3,$4,'succeeded',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,id,uploadIdempotencyKey,JSON.stringify({verified:true,sha256:hash,sizeBytes:bytes.length,storageProvider:stored.provider})]);
+      });
       res.status(201).json({documentId:id,extractionStatus:status,stored:true});
     } catch(error) {
-      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
+      let rolledBack=true;
+      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){rolledBack=false;console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
+      try{await db.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,error_code,error_summary,verification_json,started_at,finished_at)
+        VALUES($1,$2,'upload',$3,$4,$5,1,$6,$7,$8::jsonb,now(),now())`,
+        [crypto.randomUUID(),req.user.company_id,uploadedDocumentId,uploadIdempotencyKey,rolledBack?'rolled_back':'failed',String(error?.code||'UPLOAD_FAILED').slice(0,80),String(error?.message||'Document upload failed.').slice(0,500),JSON.stringify({objectCleanupSucceeded:rolledBack,sha256:uploadHash})]);}
+      catch(recoveryError){console.error('[Finance upload recovery record]',recoveryError?.message||recoveryError)}
       if(error?.code==='23505')return res.status(409).json({error:'This document was uploaded by another request. Refresh the document list.'});
       console.error('AUREX company document upload failed:',error?.message||error);
       res.status(500).json({error:'The document could not be stored.'});
