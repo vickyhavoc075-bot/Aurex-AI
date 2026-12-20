@@ -857,7 +857,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const type=String(req.body?.returnType||'').toUpperCase(),period=String(req.body?.taxPeriod||'');
       if(!['GSTR1','GSTR3B','TDS'].includes(type)||!(type==='TDS'?/^\d{4}-Q[1-4]$/.test(period):/^\d{4}-(0[1-9]|1[0-2])$/.test(period)))return res.status(400).json({error:'Choose GSTR1/GSTR3B with YYYY-MM or TDS with YYYY-Q1 to YYYY-Q4.'});
       const docs=(await db.query('SELECT * FROM india_tax_documents WHERE company_id=$1 AND tax_period=$2 AND review_status IN (\'reviewed\',\'included_in_return\')',[req.user.company_id,period])).rows;
-      const prepared=type==='GSTR1'?prepareGstr1(docs,period):type==='GSTR3B'?prepareGstr3b(docs,period):prepareTdsReturn(docs,period);
+      const prepared=type==='GSTR1'?prepareGstr1(docs,period):type==='GSTR3B'?prepareGstr3b(docs,period):prepareTdsReturn(docs,period,req.body?.tdsForm||'26Q');
       const id=crypto.randomUUID();
       const row=(await db.query(`INSERT INTO india_tax_return_drafts(id,company_id,return_type,tax_period,payload_json,validation_json,status,created_by)
         VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8)
