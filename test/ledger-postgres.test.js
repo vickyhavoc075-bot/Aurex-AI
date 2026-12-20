@@ -138,3 +138,28 @@ test('Scheduled loan installment repayment updates the schedule and loan balance
  assert.ok(calls.some(call=>call.sql.includes('UPDATE finance_loans SET outstanding_principal_minor')));
  assert.ok(calls.some(call=>call.values.includes('loan_installment_settled')));
 });
+
+test('cash balance is rechecked after the company posting lock to prevent concurrent overspend',async()=>{
+ const writes=[];
+ const db={
+  async query(sql){
+   if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}],rowCount:1};
+   if(sql.includes('FROM journal_entries'))return {rows:[],rowCount:0};
+   if(sql.includes('FROM ledger_references'))return {rows:[],rowCount:0};
+   if(sql.includes('SELECT COALESCE(SUM(debit_minor-credit_minor)'))return {rows:[{balance_minor:'10000'}],rowCount:1};
+   return {rows:[],rowCount:0};
+  },
+  async transaction(work){return work({async query(sql,values=[]){
+   writes.push(sql);
+   if(sql.includes('SELECT id FROM companies'))return {rows:[{id:'company-1'}],rowCount:1};
+   if(sql.includes('SELECT COALESCE(SUM(debit_minor-credit_minor)'))return {rows:[{balance_minor:'0'}],rowCount:1};
+   return {rows:[],rowCount:1};
+  }});}
+ };
+ await assert.rejects(postTransactionPostgres(db,{companyId:'company-1',actorUserId:'user-1',transaction:{
+  id:'concurrent-payment-1',type:'paid',status:'completed',date:'2026-12-20',
+  party:'Supplier A',reference:'BILL-1',amount:50,currency:'INR',cashAccountCode:'1010'
+ }}),error=>error instanceof LedgerPostingError&&error.status===409&&/no longer has sufficient/.test(error.message));
+ assert.ok(writes.some(sql=>sql.includes('FOR UPDATE')),'company row must be locked before the balance is rechecked');
+ assert.ok(!writes.some(sql=>sql.includes('INSERT INTO journal_entries')),'insufficient current balance must not post a journal');
+});
