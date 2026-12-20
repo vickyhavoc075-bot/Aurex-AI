@@ -67,7 +67,7 @@ export function validateJournalEntry(entry) {
   const fxRateSource=entry.fxRateSource==null?null:String(entry.fxRateSource);
   const fxRateDate=entry.fxRateDate==null?null:String(entry.fxRateDate);
   const fxRateFetchedAt=entry.fxRateFetchedAt==null?null:String(entry.fxRateFetchedAt);
-  if(transactionCurrency!==currency&&(!Number.isFinite(exchangeRate)||exchangeRate<=0||!Number.isSafeInteger(foreignTotalMinor)||foreignTotalMinor<=0||!fxRateSource||!/^\\d{4}-\\d{2}-\\d{2}$/.test(fxRateDate)||!fxRateFetchedAt)) throw new Error('Foreign-currency journals require a positive verified rate, source, rate date, fetch timestamp and foreign amount.');
+  if(transactionCurrency!==currency&&(!Number.isFinite(exchangeRate)||exchangeRate<=0||!Number.isSafeInteger(foreignTotalMinor)||foreignTotalMinor<=0||!fxRateSource||!/^\d{4}-\d{2}-\d{2}$/.test(fxRateDate)||!fxRateFetchedAt)) throw new Error('Foreign-currency journals require a positive verified rate, source, rate date, fetch timestamp and foreign amount.');
   if(transactionCurrency===currency&&(exchangeRate!==null||foreignTotalMinor!==null||fxRateSource!==null||fxRateDate!==null||fxRateFetchedAt!==null)) throw new Error('Base-currency journals must not include foreign exchange metadata.');
   return { date, currency, transactionCurrency, exchangeRate, foreignTotalMinor, fxRateSource, fxRateDate, fxRateFetchedAt, sourceType, sourceId, description, counterparty:String(entry.counterparty||'').trim().slice(0,120), externalReference:String(entry.externalReference||'').trim().slice(0,120), lines, totalDebitMinor: debits, totalCreditMinor: credits };
 }
@@ -133,7 +133,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   if(requestedCurrency!==baseCurrency){
     const fx=transaction.fxRate;
     const rate=Number(fx?.rate),rateDate=String(fx?.rateDate||''),source=String(fx?.source||''),fetchedAt=String(fx?.fetchedAt||'');
-    if(!Number.isFinite(rate)||rate<=0||fx?.stale===true||!source||!/^\\d{4}-\\d{2}-\\d{2}$/.test(rateDate)||!fetchedAt||fx?.base!==requestedCurrency||fx?.quote!==baseCurrency) throw new Error('Foreign-currency posting requires a fresh, dated exchange rate from the configured reference-rate provider. Refresh the rate and retry.');
+    if(!Number.isFinite(rate)||rate<=0||fx?.stale===true||!source||!/^\d{4}-\d{2}-\d{2}$/.test(rateDate)||!fetchedAt||fx?.base!==requestedCurrency||fx?.quote!==baseCurrency) throw new Error('Foreign-currency posting requires a fresh, dated exchange rate from the configured reference-rate provider. Refresh the rate and retry.');
     const foreignTotalMinor=toMinorUnits(amount,requestedCurrency);
     const convert=value=>value==null||value===''?value:Number(value)*rate;
     transaction={...transaction,currency:baseCurrency,amount:convert(transaction.amount),taxAmount:convert(transaction.taxAmount),interestAmount:convert(transaction.interestAmount),tdsAmount:convert(transaction.tdsAmount),gstCreditUsed:convert(transaction.gstCreditUsed),assetCost:convert(transaction.assetCost),accumulatedDepreciation:convert(transaction.accumulatedDepreciation)};
