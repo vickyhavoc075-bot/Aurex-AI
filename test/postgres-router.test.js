@@ -580,6 +580,7 @@ test('PostgreSQL router registers coordinated workflow proposal, approval, rejec
   assert.ok(paths.includes('/ai/workflows/:id/approve'));
   assert.ok(paths.includes('/ai/workflows/:id/reject'));
   assert.ok(paths.includes('/ai/workflows/:id/verify'));
+  assert.ok(paths.includes('/ai/workflows/:id/steps/:stepId/complete'));
 });
 
 test('coordinated workflows are tenant scoped, approval gated, multi-step and closed-loop verified',async()=>{
@@ -601,6 +602,9 @@ test('coordinated workflows are tenant scoped, approval gated, multi-step and cl
   assert.match(router,/completion note of at least 10 characters/);
   assert.match(router,/persisted_work_item_plus_owner_attestation/);
   assert.match(router,/all_work_items_persisted_as_completed_with_owner_attestations/);
+  assert.match(router,/router.post\\('\/ai\/workflows\/:id\/steps\/:stepId\/complete'/);
+  assert.match(router,/workflowAccess\(req,template\)/);
+  assert.match(router,/completionNote/);
   assert.match(router,/business_workflow_completed/);
   assert.match(engine,/completion note/);
 });
