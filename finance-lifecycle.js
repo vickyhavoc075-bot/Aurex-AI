@@ -94,6 +94,12 @@ export function hashIdempotencyPayload(payload){
 // Karnataka PT: ₹200 monthly, ₹300 in February, for monthly salary >= ₹25,000.
 // Income-tax TDS is supplied by the employer's employee-specific tax computation;
 // this function deliberately does not guess declarations, regime, rebates or reliefs.
+// India statutory reference basis (effective dates are explicit in the returned ruleset):
+// - Code on Social Security provisions brought into force 21 Nov 2025: Ministry of Labour Gazette S.O. 5319(E).
+// - EPF mandatory-coverage ceiling raised to ₹25,000 from 17 Sep 2026: PIB Ministry of Labour release PRID=2310973.
+// - ESIC 0.75% employee / 3.25% employer, ₹21,000 general / ₹25,000 disability wage ceiling,
+//   and employee-share exemption below ₹176/day: ESIC official publication "Know Your ESI Scheme".
+// These are calculation inputs only; employer coverage, wage definition, member eligibility and local rules still require verification.
 export function calculateIndiaPayrollStatutory({
   pfWagesMinor=0, esiWagesMinor=0, grossMonthlyWagesMinor=0, month,
   stateCode='KA', pfCovered=false, esiCovered=false, esiCoverageContinues=false, dailyWageMinor=null, employeeWithDisability=false,
