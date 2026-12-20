@@ -1087,7 +1087,7 @@ app.post('/api/ledger/reconcile-bank', bankReconciliationLimiter, (req,res) => {
     });
     const bookClosing=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date<=?')
       .get(companyId,accountCode,end).balance_minor;
-    const periodNet=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date BETWEEN ? AND ?')
+    const periodNet=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date BETWEEN ? AND ? AND e.source_type<>'opening_balance'')
       .get(companyId,accountCode,start,end).net_minor;
     const matchedNet=matched.reduce((sum,item)=>sum+item.amountMinor,0);
     const outstandingNet=periodNet-matchedNet;
@@ -1139,7 +1139,7 @@ app.post('/api/bank-statement-lines/:id/match',requirePersistentTenantData,(req,
     const journalId=String(req.body?.journalEntryId||'');
     const journal=db.prepare(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
       FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-      WHERE e.id=? AND e.company_id=? AND l.account_code=? GROUP BY e.id`).get(journalId,req.user.company_id,accountCode);
+      WHERE e.id=? AND e.company_id=? AND e.source_type<>'opening_balance' AND l.account_code=? GROUP BY e.id`).get(journalId,req.user.company_id,accountCode);
     if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
     const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(req.user.company_id);
     const signed=line.direction==='credit'?line.amount_minor:-line.amount_minor;
@@ -1168,7 +1168,7 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
     const matched=lines.map(line=>({journalId:line.matched_journal_id,amountMinor:line.direction==='credit'?line.amount_minor:-line.amount_minor}));
     if(new Set(matched.map(x=>x.journalId)).size!==matched.length)return res.status(409).json({error:'A ledger entry cannot be matched more than once.'});
     const bookClosing=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date<=?').get(companyId,accountCode,statementEnd).balance_minor;
-    const periodNet=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date BETWEEN ? AND ?').get(companyId,accountCode,statementStart,statementEnd).net_minor;
+    const periodNet=db.prepare('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=? AND l.account_code=? AND e.entry_date BETWEEN ? AND ? AND e.source_type<>'opening_balance'').get(companyId,accountCode,statementStart,statementEnd).net_minor;
     const matchedNet=matched.reduce((sum,x)=>sum+x.amountMinor,0),outstanding=periodNet-matchedNet;
     const closingMinor=toMinorUnits(closingBalance,company.base_currency),difference=closingMinor+outstanding-bookClosing;
     if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
