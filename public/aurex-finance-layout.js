@@ -621,7 +621,49 @@
       try{await payrollApi('/api/finance/payroll/liabilities/'+encodeURIComponent(liabilityId)+'/pay',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':window.crypto?.randomUUID?window.crypto.randomUUID():String(Date.now())},body:JSON.stringify({employeeAmountMinor:employee,employerAmountMinor:employer,paymentDate:v.paymentDate.value,cashAccountCode:v.cashAccountCode.value,paymentReference:v.paymentReference.value.trim()})});payrollStatutoryStatus.textContent='Statutory remittance journal recorded.';await refreshPayrollLifecycle();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}
       catch(error){payrollStatutoryStatus.textContent=error.message}finally{button.disabled=false;}
     });
-    panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),payrollCard,payrollLifecycleCard,ledger);
+
+    const financeControlsCard=document.createElement('section');financeControlsCard.className='card finance-controls-card';
+    financeControlsCard.innerHTML=`
+      <div class="company-head"><div><h3>Accounting controls</h3><p class="sub">Manage financial periods, year-end close and evidence-backed foreign-exchange revaluation.</p></div></div>
+      <details open><summary>Financial periods & year-end close</summary>
+        <form data-period-create class="finance-payroll-form">
+          <div class="settings-grid"><label>Period name<input name="periodName" required maxlength="80" placeholder="FY 2026–27"></label><label>Start date<input name="startDate" type="date" required></label><label>End date<input name="endDate" type="date" required></label></div>
+          <button class="btn ghost" type="submit">Create open period</button><p class="sub" role="status" data-period-create-status></p>
+        </form>
+        <div data-period-list>Loading accounting periods…</div>
+        <label class="finance-year-end-flag"><input type="checkbox" data-year-end-close> Include year-end profit/loss transfer to retained earnings when closing a period</label>
+        <p class="sub" role="status" data-period-close-status></p>
+      </details>
+      <div class="finance-payroll-divider"></div>
+      <details><summary>Foreign-currency revaluation</summary>
+        <form data-fx-revalue class="finance-payroll-form">
+          <div class="settings-grid">
+            <label>Foreign currency<input name="foreignCurrency" maxlength="3" required placeholder="USD"></label>
+            <label>Monetary asset/liability account<input name="accountCode" maxlength="30" required placeholder="e.g. 1100"></label>
+            <label>Foreign balance (minor units)<input name="foreignBalanceMinor" type="number" min="1" step="1" required></label>
+            <label>Prior valuation date<input name="priorDate" type="date" required></label>
+            <label>Closing valuation date<input name="valuationDate" type="date" required></label>
+            <label>Balance source<select name="balanceSource" required><option value="">Select reconciled source</option><option value="bank_statement">Bank statement</option><option value="customer_subledger">Customer subledger</option><option value="supplier_subledger">Supplier subledger</option><option value="loan_register">Loan register</option><option value="manual_reconciled">Manually reconciled schedule</option></select></label>
+            <label>Evidence / statement reference<input name="evidenceReference" maxlength="240" required placeholder="Statement or reconciliation ID"></label>
+          </div>
+          <button class="btn ghost" type="submit">Calculate and post FX revaluation</button><p class="sub" role="status" data-fx-status></p>
+        </form>
+      </details>`;
+    const financeControlsStyle=document.createElement('style');financeControlsStyle.textContent='.finance-controls-card{margin:0 0 14px;padding:15px}.finance-controls-card h3{margin:0;font:600 16px Georgia,serif}.finance-controls-card details{margin-top:12px}.finance-controls-card summary{cursor:pointer;color:var(--ink);font-size:12px;font-weight:600}.finance-controls-card .settings-grid{margin:10px 0}.finance-controls-card label{display:grid;gap:5px;color:var(--mute);font-size:11px}.finance-controls-card input,.finance-controls-card select{min-width:0;width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.finance-controls-card .finance-year-end-flag{display:flex;align-items:center;gap:7px;margin:10px 0}.finance-controls-card .finance-year-end-flag input{width:auto;height:auto}.finance-period-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.finance-period-row small{display:block;color:var(--mute)}';
+    document.head.append(financeControlsStyle);
+    const periodCreateForm=financeControlsCard.querySelector('[data-period-create]'),periodList=financeControlsCard.querySelector('[data-period-list]');
+    const periodCreateStatus=financeControlsCard.querySelector('[data-period-create-status]'),periodCloseStatus=financeControlsCard.querySelector('[data-period-close-status]');
+    const fxForm=financeControlsCard.querySelector('[data-fx-revalue]'),fxStatus=financeControlsCard.querySelector('[data-fx-status]');
+    async function refreshAccountingPeriods(){
+      try{const data=await payrollApi('/api/finance/periods');periodList.replaceChildren();const periods=data.periods||[];if(!periods.length){periodList.textContent='No accounting periods have been created.';return;}
+        periods.forEach(period=>{const row=document.createElement('div');row.className='finance-period-row';const copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=period.period_name+' · '+period.status;meta.textContent=String(period.start_date).slice(0,10)+' to '+String(period.end_date).slice(0,10);copy.append(title,meta);row.append(copy);
+          if(['open','reopened'].includes(period.status)){const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='Close period';button.addEventListener('click',async()=>{if(!window.confirm('Check blockers and close '+period.period_name+'?'))return;button.disabled=true;try{const result=await payrollApi('/api/finance/periods/'+encodeURIComponent(period.id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({yearEndClose:financeControlsCard.querySelector('[data-year-end-close]').checked})});periodCloseStatus.textContent='Period closed. '+(result.closingJournalId?'Year-end journal '+result.closingJournalId:'No year-end journal requested.');await refreshAccountingPeriods();}catch(error){periodCloseStatus.textContent=error.message;}finally{button.disabled=false;}});row.append(button);}periodList.append(row);});
+      }catch(error){periodList.textContent=error.message;}
+    }
+    periodCreateForm.addEventListener('submit',async event=>{event.preventDefault();const v=periodCreateForm.elements;const button=periodCreateForm.querySelector('button[type=submit]');button.disabled=true;try{await payrollApi('/api/finance/periods',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({periodName:v.periodName.value.trim(),startDate:v.startDate.value,endDate:v.endDate.value})});periodCreateStatus.textContent='Accounting period created.';await refreshAccountingPeriods();}catch(error){periodCreateStatus.textContent=error.message;}finally{button.disabled=false;}});
+    fxForm.addEventListener('submit',async event=>{event.preventDefault();const v=fxForm.elements,foreignBalanceMinor=Number(v.foreignBalanceMinor.value);if(!Number.isSafeInteger(foreignBalanceMinor)||foreignBalanceMinor<=0){fxStatus.textContent='Foreign balance must be a positive integer in minor units.';return;}if(!window.confirm('Fetch historical Frankfurter/ECB reference rates, calculate the FX difference and post the balanced revaluation journal?'))return;const button=fxForm.querySelector('button[type=submit]');button.disabled=true;fxStatus.textContent='Fetching verified historical rates…';try{const result=await payrollApi('/api/finance/fx/revalue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({foreignCurrency:v.foreignCurrency.value.trim().toUpperCase(),accountCode:v.accountCode.value.trim(),foreignBalanceMinor,priorDate:v.priorDate.value,valuationDate:v.valuationDate.value,balanceSource:v.balanceSource.value,evidenceReference:v.evidenceReference.value.trim()})});fxStatus.textContent='FX journal posted · '+result.journalId+' · '+result.rateSource+' · Difference '+result.differenceBaseMinor+' base-currency minor units.';await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){fxStatus.textContent=error.message;}finally{button.disabled=false;}});
+    panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),payrollCard,payrollLifecycleCard,financeControlsCard,ledger);
+    refreshAccountingPeriods();
     refreshPayrollLifecycle();
     panelMap.banking.append(historyCard);
 
