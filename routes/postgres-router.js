@@ -1623,8 +1623,13 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         db.query('SELECT * FROM business_workflows WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.company_id]),
         db.query('SELECT * FROM business_workflow_steps WHERE company_id=$1 ORDER BY workflow_id,sequence_no',[req.user.company_id])
       ]);
-      const visible=workflows.rows.filter(row=>workflowAccess(req,WORKFLOW_TEMPLATES[row.workflow_type]||{departments:[]}));
-      res.json({workflows:visible.map(row=>({...row,evidence_json:parseJsonArray(row.evidence_json),steps:steps.rows.filter(step=>step.workflow_id===row.id).filter(step=>hasDepartmentAccess(req.user.role,req.user.departments||[],step.department)).map(step=>({...step,evidence_json:parseJsonArray(step.evidence_json)}))}))});
+      const visible=workflows.rows.filter(row=>(WORKFLOW_TEMPLATES[row.workflow_type]?.departments||[]).some(department=>hasDepartmentAccess(req.user.role,req.user.departments||[],department)));
+      res.json({workflows:visible.map(row=>{
+        const template=WORKFLOW_TEMPLATES[row.workflow_type]||{departments:[]};
+        const canSeeAll=workflowAccess(req,template);
+        return {...row,rationale:canSeeAll?row.rationale:null,source_signal:canSeeAll?row.source_signal:'restricted',evidence_json:canSeeAll?parseJsonArray(row.evidence_json):[],canManage:canSeeAll,
+          steps:steps.rows.filter(step=>step.workflow_id===row.id).filter(step=>hasDepartmentAccess(req.user.role,req.user.departments||[],step.department)).map(step=>({...step,evidence_json:parseJsonArray(step.evidence_json)}))};
+      })});
     }catch(error){console.error('[ai-workflows-list]',error?.message||error);res.status(500).json({error:'Coordinated workflows could not be loaded.'});}
   });
 
