@@ -365,6 +365,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.waitForFunction(()=>document.querySelector('form[data-sales-lead] [role="status"]')?.textContent==='Saved.'||document.querySelector('form[data-sales-lead] [role="status"]')?.textContent?.length>0);
       const leadStatusText=await leadStatus.textContent();
       if(leadStatusText!=='Saved.')throw new Error('Sales lead creation failed: '+leadStatusText);
+      const leadListText=(await page.locator('[data-sales-leads]').textContent())||'';
+      if(leadListText.includes('could not be loaded')||leadListText.includes('not authorized'))throw new Error('Sales CRM list reload failed: '+leadListText);
       const leadRow=page.locator('.sales-lead-row').filter({hasText:'Browser Smoke Lead'});
       await leadRow.waitFor({state:'visible'});
       await leadRow.locator('select').selectOption('qualified');
