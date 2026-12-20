@@ -1830,6 +1830,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await db.transaction(async client=>{
           let sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
           if(config.table==='hr_leave_balances')sql+=' ON CONFLICT(company_id,employee_id,leave_year,leave_type) DO UPDATE SET entitled_days=EXCLUDED.entitled_days,carried_days=EXCLUDED.carried_days,adjustment_days=EXCLUDED.adjustment_days,updated_by=EXCLUDED.updated_by,updated_at=now()';
+          if(config.table==='hr_attendance')sql+=' ON CONFLICT(company_id,employee_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,check_in=EXCLUDED.check_in,check_out=EXCLUDED.check_out,hours=EXCLUDED.hours,notes=EXCLUDED.notes,updated_by=EXCLUDED.updated_by,updated_at=now()';
           await client.query(sql,values);
           await auditDepartment(client,req.user,config.event,id,{resource,department});
         });
