@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildThreeDepartmentIntegration} from '../three-department-intelligence.js';
+import {buildThreeDepartmentIntegration,runThreeDepartmentAnomalyScan} from '../three-department-intelligence.js';
 
 const facts={
   access:{finance:true,sales:true,workforce:true},
@@ -43,4 +43,29 @@ test('missing departments do not get inferred and no action is executed automati
   assert.equal(result.workflowCandidates.length,0);
   assert.ok(result.workflowCandidates.every(item=>item.status==='suggested_not_created'));
   assert.match(result.layers.closedLoopVerification.rule,/not a verified business outcome/);
+});
+
+
+test('scheduled cross-department anomaly scan persists and resolves a tenant-scoped Sales HR coordination alert',async()=>{
+  const calls=[];
+  const db={async query(sql,values=[]){
+    calls.push({sql,values});
+    if(sql==='SELECT id FROM companies')return {rows:[{id:'tenant-a'}]};
+    if(sql.includes('SELECT COUNT(*)::int FROM sales_activities'))return {rows:[{overdue_sales_activities:3,blocked_onboarding_tasks:1,overdue_onboarding_tasks:2,pending_quotes:0}]};
+    return {rows:[],rowCount:1};
+  }};
+  const asOf=new Date('2026-12-21T12:00:00.000Z');
+  const findings=await runThreeDepartmentAnomalyScan(db,{asOf});
+  assert.equal(findings.length,1);
+  assert.equal(findings[0].companyId,'tenant-a');
+  assert.equal(findings[0].overdueSalesActivities,3);
+  const insert=calls.find(item=>item.sql.includes('INSERT INTO autonomy_insights'));
+  assert.ok(insert);
+  assert.equal(insert.values[1],'tenant-a');
+  assert.match(insert.values[3],/3 overdue open follow-ups/);
+  assert.match(insert.values[3],/not proof of causation/);
+  const clearDb={async query(sql,values=[]){if(sql==='SELECT id FROM companies')return {rows:[{id:'tenant-a'}]};if(sql.includes('SELECT COUNT(*)::int FROM sales_activities'))return {rows:[{overdue_sales_activities:0,blocked_onboarding_tasks:0,overdue_onboarding_tasks:0}]};calls.push({sql,values});return {rows:[],rowCount:1};}};
+  const resolved=await runThreeDepartmentAnomalyScan(clearDb,{asOf});
+  assert.equal(resolved.length,0);
+  assert.ok(calls.some(item=>item.sql.includes("SET status='resolved'")&&item.values.includes('tenant-a')));
 });
