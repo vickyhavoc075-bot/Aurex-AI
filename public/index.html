@@ -1654,7 +1654,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   if(!panel||!form)return;
   function init(){
   const employee=window.aurexEmployee||{};
-  const allowed=['admin','developer'].includes(employee.role)||(Array.isArray(employee.departments)&&employee.departments.includes('sales'));
+  const allowed=['admin','developer'].includes(employee.role)||(Array.isArray(employee.departments)&&employee.departments.includes('sales')&&employee.departments.includes('finance'));
   if(!allowed)return;
   panel.hidden=false;
   const opportunitySelect=document.getElementById('ai-action-opportunity');
