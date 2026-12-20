@@ -20,7 +20,7 @@ import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionSc
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
-const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.charts','finance.activity','finance.reports','finance.clients','finance.settings']);
+const FEATURE_KEYS=new Set(['finance.overview','finance.invoices','finance.documents','finance.banking','finance.working_capital','finance.intelligence','finance.charts','finance.activity','finance.reports','finance.clients','finance.settings','hr.personnel_records']);
 
 function parseJsonArray(value) {
   if(Array.isArray(value))return value;
@@ -347,6 +347,16 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
   const salesAccess=requireDepartment('sales'),workforceAccess=requireDepartment('workforce');
+  const requireFeaturePermission=featureKey=>async(req,res,next)=>{
+    if(!req.user)return res.status(401).json({error:'Sign in to continue.'});
+    if(['admin','developer'].includes(req.user.role))return next();
+    try{
+      const permission=await db.query('SELECT allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2 AND feature_key=$3',[req.user.id,req.user.company_id,featureKey]);
+      if(Number(permission.rows[0]?.allowed)!==1)return res.status(403).json({error:'This account does not have permission to access '+featureKey+'.'});
+      next();
+    }catch{return res.status(500).json({error:'Feature permission could not be checked.'});}
+  };
+  const sensitiveHrRecordsAccess=requireFeaturePermission('hr.personnel_records');
   const salesStages=new Set(['lead','qualified','proposal','negotiation','won','lost']);
   const employmentTypes=new Set(['full_time','part_time','contract']);
   const employeeStatuses=new Set(['active','on_leave','inactive']);
@@ -1740,7 +1750,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(500).json({error:'Department specialist analysis could not be completed.'});}
   });
 
-  router.get('/departments/workforce/employees/:employeeId/documents',workforceAccess,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
+  router.get('/departments/workforce/employees/:employeeId/documents',workforceAccess,sensitiveHrRecordsAccess,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
     try{
       const employee=await db.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2',[req.params.employeeId,req.user.company_id]);
       if(!employee.rowCount)return res.status(404).json({error:'Employee not found.'});
@@ -1748,7 +1758,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({documents:rows.rows});
     }catch{res.status(500).json({error:'Employee documents could not be loaded.'});}
   });
-  router.post('/departments/workforce/employees/:employeeId/documents',workforceAccess,documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
+  router.post('/departments/workforce/employees/:employeeId/documents',workforceAccess,sensitiveHrRecordsAccess,documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
     let uploadedKey=null;
     try{
       const fileName=String(req.body?.fileName||'').trim().slice(0,240),mimeType=String(req.body?.mimeType||'').toLowerCase(),documentType=String(req.body?.documentType||'other'),encoded=req.body?.dataBase64;
@@ -1761,10 +1771,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!valid)return res.status(415).json({error:'The file signature does not match the declared content type.'});
       const employee=(await db.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2',[req.params.employeeId,req.user.company_id])).rows[0];
       if(!employee)return res.status(404).json({error:'Employee not found.'});
+      const accessClass=String(req.body?.accessClass||'restricted');
+      if(!['confidential','restricted'].includes(accessClass))return res.status(400).json({error:'Choose confidential or restricted document access.'});
       const hash=crypto.createHash('sha256').update(bytes).digest('hex'),id=crypto.randomUUID();
       const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
       uploadedKey=stored.key;
-      await db.query('INSERT INTO hr_employee_documents(id,company_id,employee_id,document_type,file_name,storage_key,content_type,byte_size,checksum_sha256,access_class,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,req.user.company_id,employee.id,documentType,fileName,stored.key,mimeType,bytes.length,hash,String(req.body?.accessClass||'restricted'),req.user.id]);
+      await db.query('INSERT INTO hr_employee_documents(id,company_id,employee_id,document_type,file_name,storage_key,content_type,byte_size,checksum_sha256,access_class,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,req.user.company_id,employee.id,documentType,fileName,stored.key,mimeType,bytes.length,hash,accessClass,req.user.id]);
       await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'hr_employee_document_uploaded',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({employeeId:employee.id,documentType,checksum:hash})]);
       res.status(201).json({id,uploaded:true,checksum:hash});
     }catch(error){
@@ -1772,7 +1784,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'This employee document already exists.':'Employee document could not be stored.'});
     }
   });
-  router.get('/departments/workforce/employee-documents/:id/download',workforceAccess,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
+  router.get('/departments/workforce/employee-documents/:id/download',workforceAccess,sensitiveHrRecordsAccess,requirePrivateDocumentStorage,userLimiter,async(req,res)=>{
     try{
       const row=(await db.query('SELECT file_name,content_type,storage_key,access_class FROM hr_employee_documents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
       if(!row)return res.status(404).json({error:'Employee document not found.'});
