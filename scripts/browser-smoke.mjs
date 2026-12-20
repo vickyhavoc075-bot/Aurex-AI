@@ -70,7 +70,7 @@ async function provisionTestAccounts() {
       'Content-Type': 'application/json', Cookie: cookie,
       'X-AUREX-CSRF': adminSession.csrfToken, Origin: baseUrl
     },
-    body: JSON.stringify({ ...testAccounts.user, role: 'user', departments: ['finance'] })
+    body: JSON.stringify({ ...testAccounts.user, role: 'user', departments: ['finance', 'sales', 'workforce'] })
   });
   assert.equal(createUser.status, 201, await createUser.clone().text());
 
@@ -323,8 +323,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#settings-back').click();
     }
 
-    if (accessType === 'admin' || accessType === 'developer') {
-      await page.locator('.sidebar-nav [data-view="departments"]').click();
+    await page.locator('.sidebar-nav [data-view="departments"]').click();
       await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
       await page.locator('[data-department="sales"]').click();
       await page.locator('#sales-opportunity-form').waitFor({ state: 'visible' });
@@ -364,7 +363,6 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-list').getByText('pending').waitFor({ state: 'visible' });
       await page.locator('#hr-leave-list button', { hasText: 'Approve' }).click();
       await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
-    }
 
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > window.innerWidth + 1
