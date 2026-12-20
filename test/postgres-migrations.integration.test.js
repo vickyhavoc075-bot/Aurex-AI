@@ -1,16 +1,34 @@
 import test from 'node:test';
+import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationDir = path.join(here, '..', 'db', 'migrations');
-const migrations = (await fs.readdir(migrationDir))
-  .filter(name => /^\d{4}_[a-z0-9_-]+\.sql$/.test(name))
-  .sort();
+const root = path.join(here, '..');
+
+function runMigrationProcess(databaseUrl) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(root, 'scripts', 'migrate-postgres.js')], {
+      cwd: root,
+      env: { ...process.env, DATABASE_URL: databaseUrl, DATABASE_URL_UNPOOLED: '', DATABASE_SSL: 'disable' },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.once('error', reject);
+    child.once('close', code => {
+      if (code === 0) resolve({ stdout, stderr });
+      else reject(new Error('Migration runner exited ' + code + '\\n' + stdout + '\\n' + stderr));
+    });
+  });
+}
 
 test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
   skip: !process.env.MIGRATION_TEST_DATABASE_URL ? 'Set MIGRATION_TEST_DATABASE_URL to run live PostgreSQL migration integration test.' : false
@@ -24,19 +42,15 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     created=true;
     const targetUrl=new URL(process.env.MIGRATION_TEST_DATABASE_URL);
     targetUrl.pathname='/'+databaseName;
+    const migrationRuns = await Promise.all([
+      runMigrationProcess(targetUrl.toString()),
+      runMigrationProcess(targetUrl.toString())
+    ]);
+    assert.ok(migrationRuns.every(run => /PostgreSQL migrations complete\. Checked [1-9]\d* migrations\./.test(run.stdout)), 'both migration runners must apply or verify a non-empty migration set');
     pool=new pg.Pool({connectionString:targetUrl.toString(),ssl,max:1});
     client=await pool.connect();
-    for (const migration of migrations) {
-      const sql = await fs.readFile(path.join(migrationDir, migration), 'utf8');
-      await client.query('BEGIN');
-      try {
-        await client.query(sql);
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw new Error(migration + ': ' + error.message, { cause: error });
-      }
-    }
+    const advisoryLocks=await client.query("SELECT count(*)::int AS count FROM pg_locks WHERE locktype='advisory' AND objid=724190339");
+    assert.equal(advisoryLocks.rows[0].count,0,'transaction-scoped migration locks must be released after completion');
     const expected = [
       'companies','app_users','app_sessions','ai_conversations',
       'company_finance_preferences','company_clients','support_tickets',
