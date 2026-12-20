@@ -48,3 +48,13 @@ export function prepareGstr3b(documents=[],period) {
   const itc=tax(purchases.map(d=>({taxable_minor:d.taxable_minor,cgst_minor:d.cgst_minor,sgst_minor:d.sgst_minor,igst_minor:d.igst_minor,cess_minor:d.cess_minor})));
   return {returnType:'GSTR3B',period,outwardSupplies:outward,eligibleItcCandidate:itc,netTaxCandidate:{cgstMinor:outward.cgstMinor-itc.cgstMinor,sgstMinor:outward.sgstMinor-itc.sgstMinor,igstMinor:outward.igstMinor-itc.igstMinor,cessMinor:outward.cessMinor-itc.cessMinor},validation:{valid:true,issues:['ITC eligibility, reverse charge, place of supply, exempt supplies, credit-note timing, utilisation order and GSTN auto-populated data require reconciliation and review.']},filingStatus:'draft_only'};
 }
+
+export function prepareTdsReturn(documents=[],period) {
+  const deductions=documents.filter(d=>(d.document_type||d.documentType)==='tds_deduction');
+  const deposits=documents.filter(d=>(d.document_type||d.documentType)==='tds_deposit');
+  const issues=[];
+  for(const d of deductions){if(!d.tds_section)issues.push('A TDS deduction is missing its section.');if(d.tds_minor==null)issues.push('A TDS deduction is missing its calculated/verified amount.');}
+  const bySection=new Map();
+  for(const d of deductions){const key=String(d.tds_section||'UNCLASSIFIED');const item=bySection.get(key)||{section:key,deductionCount:0,baseMinor:0,tdsMinor:0};item.deductionCount++;item.baseMinor+=Number(d.tds_base_minor||0);item.tdsMinor+=Number(d.tds_minor||0);bySection.set(key,item);}
+  return {returnType:'TDS',period,deductionCount:deductions.length,depositCount:deposits.length,sections:[...bySection.values()],totalBaseMinor:deductions.reduce((n,d)=>n+Number(d.tds_base_minor||0),0),totalTdsMinor:deductions.reduce((n,d)=>n+Number(d.tds_minor||0),0),totalDepositedMinor:deposits.reduce((n,d)=>n+Number(d.tds_minor||d.taxable_minor||0),0),deductions:deductions.map(d=>({date:d.document_date,party:d.counterparty_name,documentNumber:d.document_number,section:d.tds_section,baseMinor:Number(d.tds_base_minor||0),tdsMinor:Number(d.tds_minor||0),metadata:d.metadata_json||{}})),validation:{valid:issues.length===0,issues},filingStatus:'draft_only',notice:'Form 26Q/24Q/27Q mapping, deductee PAN validation, challan matching, lower/nil deduction certificates, thresholds and statutory due dates must be reviewed before filing.'};
+}
