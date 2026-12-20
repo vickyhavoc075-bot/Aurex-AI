@@ -1548,7 +1548,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
 
-  const validFinanceDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||''))&&!Number.isNaN(Date.parse(String(value)+'T00:00:00Z'))&&new Date(String(value)+'T00:00:00Z').toISOString().slice(0,10)===String(value);
+  const validFinanceDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&!Number.isNaN(Date.parse(String(value)+'T00:00:00Z'))&&new Date(String(value)+'T00:00:00Z').toISOString().slice(0,10)===String(value);
   const payrollComponents=(items,type,employeeId)=>{
     const grouped=new Map();
     for(const [index,item] of (Array.isArray(items)?items:[]).entries()){
