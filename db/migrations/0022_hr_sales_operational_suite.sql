@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS sales_leads (
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY(created_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
  FOREIGN KEY(updated_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
- FOREIGN KEY(converted_opportunity_id,company_id) REFERENCES sales_opportunities(id,company_id) ON DELETE RESTRICT
+ FOREIGN KEY(converted_opportunity_id,company_id) REFERENCES sales_opportunities(id,company_id) ON DELETE RESTRICT,
+ UNIQUE(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_sales_leads_company_status ON sales_leads(company_id,status,updated_at DESC);
 
@@ -25,7 +26,7 @@ CREATE TABLE IF NOT EXISTS sales_accounts (
  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY(created_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
  FOREIGN KEY(updated_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
- UNIQUE(company_id,name)
+ UNIQUE(company_id,name), UNIQUE(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_sales_accounts_company_status ON sales_accounts(company_id,status,name);
 
@@ -124,7 +125,8 @@ CREATE TABLE IF NOT EXISTS hr_requisitions (
  created_by text NOT NULL, updated_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY(created_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
  FOREIGN KEY(updated_by,company_id) REFERENCES app_users(id,company_id) ON DELETE RESTRICT,
- CHECK(salary_max_minor IS NULL OR salary_min_minor IS NULL OR salary_max_minor>=salary_min_minor)
+ CHECK(salary_max_minor IS NULL OR salary_min_minor IS NULL OR salary_max_minor>=salary_min_minor),
+ UNIQUE(id,company_id)
 );
 CREATE INDEX IF NOT EXISTS idx_hr_requisitions_company_status ON hr_requisitions(company_id,status,created_at DESC);
 
