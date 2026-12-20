@@ -44,10 +44,16 @@ export function buildThreeDepartmentIntegration({access={},finance=null,sales=nu
     status:'suggested_not_created',approvalRequired:true,execution:'No action is created or executed by this analysis.'
   }));
   const eventRows=eventDeliveries.filter(item=>visible.includes(item.target_department));
+  const pendingRows=eventRows.filter(item=>item.status==='pending');
+  const oldestPendingAt=pendingRows.map(item=>item.oldest_created_at).filter(Boolean).sort((a,b)=>new Date(a)-new Date(b))[0]||null;
+  const oldestPendingAgeHours=oldestPendingAt&&asOf?Math.max(0,Math.round((new Date(asOf)-new Date(oldestPendingAt))/3600000)):null;
   const eventHealth={
     visibleDepartments:visible,
-    pendingDeliveries:eventRows.filter(item=>item.status==='pending').reduce((sum,item)=>sum+n(item.count),0),
+    pendingDeliveries:pendingRows.reduce((sum,item)=>sum+n(item.count),0),
     acknowledgedDeliveries:eventRows.filter(item=>item.status==='acknowledged').reduce((sum,item)=>sum+n(item.count),0),
+    oldestPendingAt,
+    oldestPendingAgeHours,
+    stalePendingDeliveries:oldestPendingAgeHours!==null&&oldestPendingAgeHours>=24,
     meaning:'Acknowledgement confirms that a department has seen a routed event; it does not verify completion of downstream business work.'
   };
   const anomalies=[];
