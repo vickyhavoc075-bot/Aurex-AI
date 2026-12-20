@@ -117,8 +117,8 @@ export function calculateIndiaPayrollStatutory({
   let employeeEsi=0,employerEsi=0;
   const esiCeiling=employeeWithDisability?2500000:integer(esiWageCeilingMinor,'ESI wage ceiling',{min:1});
   const belowEsiCeiling=esiWages<=esiCeiling;
-  const dailyWage=dailyWageMinor==null?null:integer(dailyWageMinor,'ESI daily wages');
-  const employeeEsiExempt=dailyWage!==null&&dailyWage<=17600;
+  const dailyWage=dailyWageMinor==null?null:integer(dailyWageMinor,'ESI daily wages',{min:1});
+  const employeeEsiExempt=dailyWage!==null&&dailyWage<17600;
   if(esiCovered&&(belowEsiCeiling||esiCoverageContinues)){
     employeeEsi=employeeEsiExempt?0:roundUpRupee(esiWages*0.0075);
     employerEsi=roundUpRupee(esiWages*0.0325);
