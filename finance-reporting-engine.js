@@ -17,7 +17,7 @@ function accountBalances(db, companyId, asOf, fromDate=null) {
     FROM ledger_accounts a
     LEFT JOIN journal_entries e ON e.company_id=a.company_id AND ${dateFilter}
     LEFT JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=a.code
-    WHERE a.company_id=? AND a.is_active=TRUE
+    WHERE a.company_id=? AND a.is_active=1
     GROUP BY a.code,a.name,a.account_type,a.normal_balance
     ORDER BY a.code`).all(...(fromDate?[fromDate,asOf,companyId]:[asOf,companyId]));
 }
@@ -165,7 +165,7 @@ async function accountBalancesPostgres(db,companyId,asOf,fromDate=null) {
     FROM ledger_accounts a
     LEFT JOIN journal_entries e ON e.company_id=a.company_id AND ${dateFilter}
     LEFT JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code=a.code
-    WHERE a.company_id=$1 AND a.is_active=TRUE
+    WHERE a.company_id=$1 AND a.is_active=1
     GROUP BY a.code,a.name,a.account_type,a.normal_balance
     ORDER BY a.code`,values);
   return result.rows;
