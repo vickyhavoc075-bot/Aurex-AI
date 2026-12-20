@@ -192,9 +192,34 @@
     const note=document.createElement('p');note.className='sub';note.textContent='Verified Finance events routed to this department. Acknowledging confirms review only; it does not create or change departmental records.';
     const list=document.createElement('div');list.className='company-empty';list.textContent='Loading routed events…';section.append(heading,note,list);
     const host=view.querySelector('.department-preview-content');if(host)host.append(section);else view.append(section);
+    const operationalDepartments=['inventory','procurement','customer_success','operations','risk','strategy'];
+    let recordList=null;
+    if(operationalDepartments.includes(apiDepartment)){
+      const recordsSection=document.createElement('section');recordsSection.className='department-module-form';recordsSection.style.marginTop='18px';
+      const recordsHeading=document.createElement('h2');recordsHeading.textContent='Operational records';
+      const recordsNote=document.createElement('p');recordsNote.className='sub';recordsNote.textContent='Company-scoped records appear here after an authorised user approves a BUSINEST proposal. Amounts and statuses reflect saved records.';
+      recordList=document.createElement('div');recordList.className='company-empty';recordList.textContent='Loading operational records…';
+      recordsSection.append(recordsHeading,recordsNote,recordList);
+      if(host)host.append(recordsSection);else view.append(recordsSection);
+    }
     async function load(){
       try{
         const data=await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/business-events?limit=100');
+        if(recordList){
+          try{
+            const recordsData=await departmentApi('/api/departments/'+encodeURIComponent(apiDepartment)+'/operational-records');
+            recordList.replaceChildren();
+            const records=recordsData.records||[];
+            if(!records.length)recordList.textContent='No operational records yet. Use the Intelligence approval queue to propose a record; it appears here after approval.';
+            records.forEach(record=>{
+              const card=document.createElement('article');card.className='department-preview-card';card.style.margin='8px 0';
+              const title=document.createElement('b');title.textContent=String(record.record_type||'record').replace(/_/g,' ')+' · '+record.title;
+              const detail=document.createElement('p');detail.className='sub';
+              detail.textContent=[record.status,record.owner_reference||'',record.due_date?'Due '+String(record.due_date).slice(0,10):'',record.amount_minor!==null&&record.amount_minor!==undefined?String(record.amount_minor)+' minor units '+(record.currency||''):'' ].filter(Boolean).join(' · ');
+              card.append(title,detail);recordList.append(card);
+            });
+          }catch(error){recordList.textContent='Operational records unavailable: '+error.message;}
+        }
         list.replaceChildren();
         const events=data.events||[];
         if(!events.length){list.textContent='No pending Finance events for this department.';return}
