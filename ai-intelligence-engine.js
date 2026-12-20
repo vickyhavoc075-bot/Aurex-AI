@@ -103,6 +103,7 @@ export function normalizeActionPayload(type,payload={}){
 }
 
 export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>{}}={}){
+  if(typeof db?.query!=='function')return {tick:async()=>[],stop(){}};
   let stopped=false,running=false;
   const tick=async()=>{
     if(stopped||running)return;
