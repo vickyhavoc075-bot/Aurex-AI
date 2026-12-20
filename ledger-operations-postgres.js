@@ -68,7 +68,7 @@ export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCod
     seen.add(journalId);
     const row=await one(db,`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
       FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-      WHERE e.company_id=$1 AND e.id=$2 AND e.source_type<>'opening_balance' AND l.account_code=$3 GROUP BY e.id`,[companyId,journalId,accountCode]);
+      WHERE e.company_id=$1 AND e.id=$2 AND e.source_type<>\'opening_balance\' AND l.account_code=$3 GROUP BY e.id`,[companyId,journalId,accountCode]);
     const entryDate=row?.entry_date instanceof Date?row.entry_date.toISOString().slice(0,10):String(row?.entry_date||'').slice(0,10);
     if(!row||entryDate<statementStart||entryDate>statementEnd)reject('Matched journal '+(index+1)+' is not a transaction for this account within the statement period.');
     if(row.currency!==company.base_currency)reject('Bank statement and ledger currencies must match.');
@@ -80,7 +80,7 @@ export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCod
     matched.push({journalId,amountMinor:expected});
   }
   const book=await one(db,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd]);
-  const period=await one(db,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>'opening_balance'',[companyId,accountCode,statementStart,statementEnd]);
+  const period=await one(db,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>\'opening_balance\'',[companyId,accountCode,statementStart,statementEnd]);
   const bookClosing=num(book?.balance_minor),periodNet=num(period?.net_minor),matchedNet=matched.reduce((sum,item)=>sum+item.amountMinor,0);
   const outstandingNet=periodNet-matchedNet,adjustedStatement=statementClosing+outstandingNet,difference=adjustedStatement-bookClosing;
   let finalBookClosing=bookClosing,finalOutstandingNet=outstandingNet,finalDifference=difference;
@@ -89,7 +89,7 @@ export async function reconcileBankPostgres(db,{companyId,actorUserId,accountCod
   await db.transaction(async client=>{
     await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[companyId]);
     const latestBook=await one(client,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd]);
-    const latestPeriod=await one(client,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>'opening_balance'',[companyId,accountCode,statementStart,statementEnd]);
+    const latestPeriod=await one(client,'SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>\'opening_balance\'',[companyId,accountCode,statementStart,statementEnd]);
     finalBookClosing=num(latestBook?.balance_minor);
     finalOutstandingNet=num(latestPeriod?.net_minor)-matchedNet;
     finalDifference=statementClosing+finalOutstandingNet-finalBookClosing;
