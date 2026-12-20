@@ -428,6 +428,15 @@ try {
   process.stdout.write('SETUP test accounts ready\\n');
   await runDevice(browserTargets[target]);
 } finally {
+  const exited = new Promise(resolve => server.once('exit', () => resolve(true)));
+  if (server.exitCode === null && server.signalCode === null) {
+    server.kill('SIGTERM');
+    const stopped = await Promise.race([exited, delay(5000).then(() => false)]);
+    if (!stopped) {
+      server.kill('SIGKILL');
+      await Promise.race([exited, delay(2000)]);
+    }
+  }
+  server.unref();
   clearTimeout(watchdog);
-  server.kill('SIGTERM');
 }
