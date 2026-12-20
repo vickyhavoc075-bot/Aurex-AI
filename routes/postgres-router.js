@@ -1457,6 +1457,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try {
       const row=(await db.query('SELECT file_name,mime_type,storage_key FROM company_documents WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
       if(!row)return res.status(404).json({error:'Document not found.'});
+      await enforceCompanyPolicy(db,req,{department:'workforce',action:'workforce.employee_document.download',payload:{accessClass:row.access_class,status:'read'},evidence:['hr_employee_documents']});
       const bytes=await documentStorage.download(row.storage_key);
       res.setHeader('Content-Type',row.mime_type||'application/octet-stream');
       res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\r\n]/g,'_')+'"');
@@ -1714,6 +1715,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const visibility=assertDepartmentScope(req.body?.visibilityDepartments?.length?req.body.visibilityDepartments:[department]);
       if(visibility.some(d=>!hasDepartmentAccess(req.user.role,req.user.departments||[],d)))return res.status(403).json({error:'You cannot share memory with a department you cannot access.'});
       const id=crypto.randomUUID(),confidence=Number(req.body?.confidence??1);
+      await enforceCompanyPolicy(db,req,{department,action:'business_memory.create',payload:{status:'recorded',sensitivity:String(req.body?.sensitivity||'internal')},evidence});
       if(!Number.isFinite(confidence)||confidence<0||confidence>1)return res.status(400).json({error:'Confidence must be between 0 and 1.'});
       await db.query('INSERT INTO business_memory_entries(id,company_id,department,memory_type,title,summary,source_type,source_id,evidence_json,visibility_departments,sensitivity,confidence,occurred_at,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15)',[id,req.user.company_id,department,type,title,summary,String(req.body.sourceType).slice(0,80),String(req.body.sourceId).slice(0,180),JSON.stringify(evidence),visibility,String(req.body?.sensitivity||'internal'),confidence,req.body?.occurredAt||null,req.body?.expiresAt||null,req.user.id]);
       await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'business_memory_created',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({department,type,evidence,visibility})]);
@@ -1809,6 +1811,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!scenarios.length||scenarios.length>12)return res.status(400).json({error:'Provide between 1 and 12 scenarios.'});
       const baseline={cashMinor:context.finance?.cashPosition?.cashMinor,receivablesMinor:context.finance?.workingCapital?.receivablesMinor};
       const results=simulateDecisionScenarios({baseline,scenarios});
+      for(const department of departments)await enforceCompanyPolicy(db,req,{department,action:'decision_simulation.run',payload:{status:'simulated',scenarioCount:scenarios.length},evidence:(context.evidence||[]).map(item=>item.id)});
       const title=String(req.body?.title||'').trim(),question=String(req.body?.question||'').trim();
       if(!title||title.length>200||!question||question.length>2000)return res.status(400).json({error:'A title and decision question are required.'});
       const id=crypto.randomUUID(),assumptions=scenarios.map(item=>({id:item.id||null,label:item.label||null,cashDeltaMinor:item.cashDeltaMinor||0,additionalReceiptsMinor:item.additionalReceiptsMinor||0,additionalCostMinor:item.additionalCostMinor||0}));
@@ -1831,6 +1834,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!['finance','sales','workforce'].includes(department)||!hasDepartmentAccess(req.user.role,req.user.departments||[],department))return res.status(403).json({error:'Access to this specialist department agent is required.'});
       const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
       const questions={finance:'Act as the Finance specialist. Identify verified cash, working-capital, ledger and payroll-reconciliation risks. Separate facts from assumptions.',sales:'Act as the Sales specialist. Review pipeline, quotes, collections evidence and delivery-capacity dependencies. Do not promise capacity.',workforce:'Act as the Workforce specialist. Review attendance, leave, onboarding, approved hiring demand, shifts and capacity. Do not infer payroll cost from headcount.'};
+      await enforceCompanyPolicy(db,req,{department,action:'department_agent.run',payload:{status:'requested'},evidence:(context.evidence||[]).map(item=>item.id)});
       const analysis=await runReliableAiAnalysis(openai,context,questions[department]);
       const id=crypto.randomUUID();
       await db.query('INSERT INTO department_agent_runs(id,company_id,department,agent_key,purpose,status,input_evidence_json,output_json,created_by,started_at,completed_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,now(),now())',[id,req.user.company_id,department,department+'_specialist',questions[department],analysis.provider==='openai'?'completed':'completed',JSON.stringify(context.evidence||[]),JSON.stringify(analysis),req.user.id]);
@@ -1862,6 +1866,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!employee)return res.status(404).json({error:'Employee not found.'});
       const accessClass=String(req.body?.accessClass||'restricted');
       if(!['confidential','restricted'].includes(accessClass))return res.status(400).json({error:'Choose confidential or restricted document access.'});
+      await enforceCompanyPolicy(db,req,{department:'workforce',action:'workforce.employee_document.upload',payload:{documentType,byteSize:bytes.length,accessClass},evidence:['workforce_employee_records']});
       const hash=crypto.createHash('sha256').update(bytes).digest('hex'),id=crypto.randomUUID();
       const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
       uploadedKey=stored.key;
@@ -1904,6 +1909,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         db.query("SELECT id,required_headcount,commitment_title,delivery_start,delivery_end FROM sales_delivery_commitments WHERE company_id=$1 AND status NOT IN ('rejected','cancelled','fulfilled') AND delivery_start<=$3::timestamptz AND delivery_end>=$2::timestamptz",[req.user.company_id,start+'T00:00:00Z',end+'T23:59:59Z'])
       ]);
       const capacity=calculateWorkforceCapacity({employees:employees.rows,attendance:attendance.rows,approvedLeaves:leaves.rows,shifts:shifts.rows,start:start+'T00:00:00Z',end:end+'T23:59:59Z'});
+      await enforceCompanyPolicy(db,req,{department:'workforce',action:'workforce.capacity_forecast.create',payload:{status:'calculated',requiredHeadcount:Number(commitments.rows.reduce((n,row)=>n+Number(row.required_headcount),0))},evidence:['workforce_attendance','workforce_leave','workforce_shifts','sales_delivery_commitments']});
       const required=commitments.rows.reduce((sum,row)=>sum+Number(row.required_headcount||0),0);
       if(!Number.isSafeInteger(required))return res.status(409).json({error:'Recorded delivery demand exceeds safe calculation limits.'});
       const id=crypto.randomUUID(),evidence=commitments.rows.map(row=>({id:row.id,title:row.commitment_title,requiredHeadcount:Number(row.required_headcount),deliveryStart:row.delivery_start,deliveryEnd:row.delivery_end}));
@@ -2035,6 +2041,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const totals=await db.query('SELECT total_debit_minor,total_credit_minor FROM journal_entries WHERE id=$1 AND company_id=$2',[row.finance_journal_entry_id,req.user.company_id]);
       const journal=totals.rows[0];
       if(!journal||Number(journal.total_debit_minor)!==Number(journal.total_credit_minor)||Number(journal.total_debit_minor)!==Number(row.gross_minor)+Number(row.employer_contributions_minor))return res.status(409).json({error:'Payroll ledger journal does not reconcile to the approved payroll totals.'});
+      await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.payroll.reconcile',payload:{amountMinor:Number(row.gross_minor),status:'reconciled'},evidence:['workforce_payroll_items','finance_journal_entry']});
       await db.query("UPDATE hr_payroll_runs SET status='reconciled',reconciled_by=$1,reconciled_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3 AND status='posted'",[req.user.id,row.id,req.user.company_id]);
       await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'workforce_payroll_reconciled',$3,$4::jsonb)",[req.user.company_id,req.user.id,row.id,JSON.stringify({journalId:row.finance_journal_entry_id,verifiedDebitMinor:Number(journal.total_debit_minor),verifiedCreditMinor:Number(journal.total_credit_minor)})]);
       res.json({reconciled:true,journalId:row.finance_journal_entry_id});
