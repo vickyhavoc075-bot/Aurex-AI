@@ -123,7 +123,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
 export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) throw new Error('A transaction is required.');
   const type = String(transaction.type || '');
-  const amount = Number(transaction.amount);
+  let amount = Number(transaction.amount);
   const date = String(transaction.date || '').slice(0,10);
   const party = String(transaction.party || '').trim().slice(0,120);
   const sourceId = String(transaction.id || '').trim().slice(0,120);
@@ -137,6 +137,7 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
     const foreignTotalMinor=toMinorUnits(amount,requestedCurrency);
     const convert=value=>value==null||value===''?value:Number(value)*rate;
     transaction={...transaction,currency:baseCurrency,amount:convert(transaction.amount),taxAmount:convert(transaction.taxAmount),interestAmount:convert(transaction.interestAmount),tdsAmount:convert(transaction.tdsAmount),gstCreditUsed:convert(transaction.gstCreditUsed),assetCost:convert(transaction.assetCost),accumulatedDepreciation:convert(transaction.accumulatedDepreciation)};
+    amount=Number(transaction.amount);
     fxMetadata={transactionCurrency:requestedCurrency,foreignTotalMinor,exchangeRate:rate,fxRateSource:source,fxRateDate:rateDate,fxRateFetchedAt:fetchedAt};
   }
   const currency = baseCurrency;
