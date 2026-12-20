@@ -481,6 +481,36 @@ test('bank statement matching cannot select an opening-balance journal',async t=
   assert.ok(queries.some(sql=>sql.includes("e.source_type<>'opening_balance'")));
 });
 
+
+test('document deletion is limited to rejected, unposted documents and is audited',async t=>{
+  const express=(await import('express')).default;
+  let reviewStatus='approved',deleteCalls=0,auditCalls=0,storageRemoves=0;
+  const db={async query(){return {rows:[],rowCount:0};},async transaction(work){
+    return work({async query(sql){
+      if(sql.includes('SELECT storage_key,review_status,posted_journal_id'))return {rows:[{storage_key:'companies/tenant-a/doc-1',review_status:reviewStatus,posted_journal_id:null}],rowCount:1};
+      if(sql.startsWith('DELETE FROM company_documents')){deleteCalls++;return {rows:[{storage_key:'companies/tenant-a/doc-1'}],rowCount:1};}
+      if(sql.includes('INSERT INTO ledger_audit_events')){auditCalls++;return {rows:[],rowCount:1};}
+      return {rows:[],rowCount:1};
+    }});
+  }};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'user-1',company_id:'tenant-a',role:'user',departments:['finance']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true,documentStorage:{remove:async()=>{storageRemoves++;}}}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port+'/api/company-documents/doc-1';
+  const blocked=await fetch(url,{method:'DELETE'});
+  assert.equal(blocked.status,409);
+  assert.equal(deleteCalls,0);
+  assert.equal(storageRemoves,0);
+  reviewStatus='rejected';
+  const allowed=await fetch(url,{method:'DELETE'});
+  assert.equal(allowed.status,200,await allowed.clone().text());
+  assert.equal(deleteCalls,1);
+  assert.equal(auditCalls,1);
+  assert.equal(storageRemoves,1);
+});
+
 test('direct document extraction API accepts CSV Office input',async t=>{
   const express=(await import('express')).default;
   let receivedText='';
