@@ -836,7 +836,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
          String(req.body?.supplyType||'intra_state'),Math.round(Number(req.body?.taxableAmount||0)*100),Math.round(Number(req.body?.cgstAmount||0)*100),
          Math.round(Number(req.body?.sgstAmount||0)*100),Math.round(Number(req.body?.igstAmount||0)*100),Math.round(Number(req.body?.cessAmount||0)*100),
          String(req.body?.tdsSection||'').trim()||null,req.body?.tdsRate==null?null:Number(req.body.tdsRate),req.body?.tdsBaseAmount==null?null:Math.round(Number(req.body.tdsBaseAmount)*100),
-         req.body?.tdsAmount==null?null:Math.round(Number(req.body.tdsAmount)*100),taxPeriod,JSON.stringify(req.body?.metadata||{}),req.user.id]);
+         req.body?.tdsAmount==null?null:Math.round(Number(req.body.tdsAmount)*100),taxPeriod,JSON.stringify(req.body?.metadata||{}),req.user.id])).rows[0];
       res.status(201).json({saved:true,document:{...row, taxable_minor:Number(row.taxable_minor),cgst_minor:Number(row.cgst_minor),sgst_minor:Number(row.sgst_minor),igst_minor:Number(row.igst_minor),cess_minor:Number(row.cess_minor)}});
     } catch(error) { res.status(error.code==='23505'?409:400).json({error:error.code==='23505'?'A document with this type and number already exists.':error.message||'Tax document could not be saved.'}); }
   });
