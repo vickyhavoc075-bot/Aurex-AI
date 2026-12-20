@@ -1634,14 +1634,13 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     e.preventDefault();
     const q=question.value.trim(); if(!q) return;
     add('user',q); history.push({role:'user',content:q});
-    question.value=''; send.disabled=true; status.textContent='Analysing the financial snapshot…';
+    question.value=''; send.disabled=true; status.textContent='Analysing verified company records…';
     try{
-      const snapshot=window.__aurexSnapshot ? window.__aurexSnapshot() : {};
-      const res=await fetch('/api/ai/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,snapshot,history:history.slice(-8)})});
+      const res=await fetch('/api/ai/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})});
       const data=await res.json();
       if(!res.ok) throw new Error(data.error||'The AI service could not complete the request.');
       add('assistant',data.answer); history.push({role:'assistant',content:data.answer});
-      status.textContent='Analysis complete. AI explanations are advisory; financial calculations remain based on the dashboard data.';
+      status.textContent='Analysis complete using server-verified records. Recommendations are advisory; approvals are recorded separately.';
     }catch(err){ add('assistant','I could not complete that request: '+err.message); status.textContent='Check server setup and API configuration.'; }
     finally{send.disabled=false;question.focus();}
   });
