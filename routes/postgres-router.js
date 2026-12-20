@@ -806,7 +806,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const journalId=String(req.body?.journalEntryId||'');
       const journal=(await db.query(`SELECT e.id,e.entry_date,e.currency,COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor
         FROM journal_entries e JOIN journal_lines l ON l.journal_entry_id=e.id AND l.company_id=e.company_id
-        WHERE e.id=$1 AND e.company_id=$2 AND e.source_type<>'opening_balance' AND l.account_code=$3 GROUP BY e.id`,[journalId,req.user.company_id,accountCode])).rows[0];
+        WHERE e.id=$1 AND e.company_id=$2 AND e.source_type<>\'opening_balance\' AND l.account_code=$3 GROUP BY e.id`,[journalId,req.user.company_id,accountCode])).rows[0];
       if(!journal)return res.status(404).json({error:'Selected ledger entry does not affect the chosen bank account.'});
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
       const lineDate=line.line_date instanceof Date?line.line_date.toISOString().slice(0,10):line.line_date;
@@ -856,7 +856,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const matched=lines.map(line=>({journalId:line.matched_journal_id,amountMinor:line.direction==='credit'?Number(line.amount_minor):-Number(line.amount_minor)}));
       if(new Set(matched.map(line=>line.journalId)).size!==matched.length)return res.status(409).json({error:'A ledger entry cannot be matched more than once.'});
       const book=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
-      const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>'opening_balance'',[companyId,accountCode,statementStart,statementEnd])).rows[0];
+      const period=(await db.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>\'opening_balance\'',[companyId,accountCode,statementStart,statementEnd])).rows[0];
       const outstanding=Number(period?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
       const closingMinor=toSignedMinorUnits(closingBalance,company.base_currency),bookClosing=Number(book?.balance_minor||0),difference=closingMinor+outstanding-bookClosing;
       if(difference!==0)return res.status(409).json({error:'Statement does not reconcile. Check missing ledger items, duplicates and closing balance. No cash or ledger values were changed.',bookClosingMinor:bookClosing,differenceMinor:difference});
@@ -866,7 +866,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const locked=(await client.query('SELECT status FROM bank_statement_imports WHERE id=$1 AND company_id=$2 FOR UPDATE',[item.id,companyId])).rows[0];
         if(!locked||locked.status==='reconciled')throw new Error('This statement was reconciled by another request. Refresh and retry.');
         const latestBook=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS balance_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date<=$3',[companyId,accountCode,statementEnd])).rows[0];
-        const latestPeriod=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>'opening_balance'',[companyId,accountCode,statementStart,statementEnd])).rows[0];
+        const latestPeriod=(await client.query('SELECT COALESCE(SUM(l.debit_minor-l.credit_minor),0) AS net_minor FROM journal_lines l JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id WHERE l.company_id=$1 AND l.account_code=$2 AND e.entry_date BETWEEN $3 AND $4 AND e.source_type<>\'opening_balance\'',[companyId,accountCode,statementStart,statementEnd])).rows[0];
         const latestOutstanding=Number(latestPeriod?.net_minor||0)-matched.reduce((sum,line)=>sum+line.amountMinor,0);
         const latestBookClosing=Number(latestBook?.balance_minor||0);
         if(closingMinor+latestOutstanding-latestBookClosing!==0)throw new Error('The ledger changed while reconciliation was being prepared. Refresh and reconcile the current statement balance again.');
