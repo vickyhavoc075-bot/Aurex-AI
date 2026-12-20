@@ -17,13 +17,23 @@ const db = createPostgresDatabase({ connectionString: databaseUrl, applicationNa
 const client = await db.pool.connect();
 
 try {
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS aurex_schema_migrations (
-      version TEXT PRIMARY KEY,
-      checksum TEXT NOT NULL,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
+  // Serialize migration-ledger initialization too: concurrent CREATE TABLE IF NOT EXISTS
+  // calls can still race while PostgreSQL creates the underlying catalog type.
+  await client.query('BEGIN');
+  try {
+    await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [LOCK_KEY]);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS aurex_schema_migrations (
+        version TEXT PRIMARY KEY,
+        checksum TEXT NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw new Error(`Migration ledger initialization failed: ${error.message}`);
+  }
 
   const applied = await client.query('SELECT version, checksum FROM aurex_schema_migrations');
   const known = new Map(applied.rows.map(row => [row.version, row.checksum]));
