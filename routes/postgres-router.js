@@ -414,6 +414,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const id=crypto.randomUUID();
       await db.transaction(async client=>{
         await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.opportunity.create',payload:{amountMinor:amount,status:stage},evidence:['sales_operations']});
+        await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.lead.convert',payload:{amountMinor:amount,status:'qualified'},evidence:['sales_operations']});
         await client.query('INSERT INTO sales_opportunities(id,company_id,name,customer_name,stage,amount_minor,currency,probability,expected_close_date,owner_email,next_action,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)',
           [id,req.user.company_id,name,customer,stage,amount,currency,probability,expected,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_created',id,JSON.stringify({name,customer,stage,amountMinor:amount,currency})]);
@@ -2204,6 +2205,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!step.work_item_id)return {status:409,error:'This workflow step has no approved work item.'};
         if(step.status==='verified')return {status:200,alreadyVerified:true,workflowStatus:workflow.status};
         if(['pending','cancelled'].includes(step.status))return {status:409,error:'This workflow step is not eligible for completion.'};
+        await enforceCompanyPolicy(client,req,{department:step.department,action:'workflow.step.complete',payload:{status:'completed'},evidence:parseJsonArray(step.evidence_json)});
         const updated=await client.query("UPDATE department_work_items SET status='completed',updated_by=$1,updated_at=now() WHERE id=$2 AND company_id=$3 AND department=$4 AND workflow_id=$5 RETURNING id,title,status,updated_at",[req.user.id,step.work_item_id,req.user.company_id,step.department,workflow.id]);
         if(!updated.rowCount)return {status:409,error:'The linked department work item could not be found.'};
         const persisted=(await client.query('SELECT id,title,status,updated_at FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[step.work_item_id,req.user.company_id,step.department])).rows[0];
