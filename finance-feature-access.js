@@ -6,7 +6,7 @@ const BANKING_TYPES=new Set([
   'asset-buy','refund-out','refund-in','investment','asset-sale','transfer','adjustment'
 ]);
 const BANKING_PATHS=[
-  '/bank-statement-imports','/bank-statement-lines','/ledger/reconcile-bank',
+  '/banking','/bank-statement-imports','/bank-statement-lines','/ledger/reconcile-bank',
   '/ledger/reconciliations','/ledger/accounts','/ledger/opening-balances','/ledger/apply-supplier-advance',
   '/ledger/apply-customer-advance','/ledger/fixed-assets'
 ];
@@ -19,6 +19,7 @@ export function financeFeatureForRequest(pathname,body={}) {
   if(path==='/finance/cash-forecast')return 'finance.charts';
   if(path==='/finance/dashboard-summary')return 'finance.intelligence';
   if(BANKING_PATHS.some(prefix=>path.startsWith(prefix)))return 'finance.banking';
+  if(path.startsWith('/tax/india/'))return 'finance.working_capital';
   if(path.startsWith('/budgets')||path==='/finance/open-items')return 'finance.working_capital';
   if(path.startsWith('/autonomy')||path.startsWith('/ai'))return 'finance.intelligence';
   if(path==='/ledger/post-transaction') {
