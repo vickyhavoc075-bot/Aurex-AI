@@ -194,3 +194,13 @@ test('bank statement posting rejects a line belonging to another tenant or alrea
   }});}};
   await assert.rejects(postBankStatementLinePostgres(db,{companyId:'tenant-a',actorUserId:'admin-a',lineId:'tenant-b-line',cashAccountCode:'1010',counterAccountCode:'5100'}),/not found in this company/);
 });
+
+
+test('PostgreSQL bank reconciliation rejects a missing closing balance but accepts a real zero',async()=>{
+ const db={async query(sql){if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};throw new Error('Unexpected query: '+sql);}};
+ await assert.rejects(()=>reconcileBankPostgres(db,{
+  companyId:'co-1',actorUserId:'user-1',accountCode:'1010',
+  statementStart:'2026-12-01',statementEnd:'2026-12-31',
+  statementClosingBalance:null,matchedEntries:[]
+ }),/verified bank statement closing balance/i);
+});

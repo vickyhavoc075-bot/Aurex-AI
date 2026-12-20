@@ -73,8 +73,8 @@ function startPostgresDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},s
           const inserted=await client.query(`INSERT INTO bank_statement_imports(id,company_id,document_id,statement_start,statement_end,opening_balance,closing_balance,currency,bank_name,account_last4,status)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'needs_review') ON CONFLICT(document_id) DO NOTHING RETURNING id`,
             [importId,job.company_id,job.id,validISODate(extracted.statement_start)?extracted.statement_start:null,validISODate(extracted.statement_end)?extracted.statement_end:null,
-              Number.isFinite(Number(extracted.opening_balance))?Number(extracted.opening_balance):null,
-              Number.isFinite(Number(extracted.closing_balance))?Number(extracted.closing_balance):null,
+              extracted.opening_balance!==null&&extracted.opening_balance!==undefined&&extracted.opening_balance!==''&&Number.isFinite(Number(extracted.opening_balance))?Number(extracted.opening_balance):null,
+              extracted.closing_balance!==null&&extracted.closing_balance!==undefined&&extracted.closing_balance!==''&&Number.isFinite(Number(extracted.closing_balance))?Number(extracted.closing_balance):null,
               currency,String(extracted.bank_name||'').slice(0,120),String(extracted.account_last4||'').slice(-4)]);
           const savedImportId=inserted.rows[0]?.id||(await client.query('SELECT id FROM bank_statement_imports WHERE document_id=$1',[job.id])).rows[0]?.id;
           if(!savedImportId)throw new Error('Bank statement import could not be persisted.');
@@ -139,8 +139,8 @@ export function startDocumentWorker(db,openai,{intervalMs=1000,onError=()=>{},st
         db.prepare(`INSERT INTO bank_statement_imports(id,company_id,document_id,statement_start,statement_end,opening_balance,closing_balance,currency,bank_name,account_last4,status)
           VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO NOTHING`)
           .run(importId,job.company_id,job.id,extracted.statement_start||null,extracted.statement_end||null,
-            Number.isFinite(Number(extracted.opening_balance))?Number(extracted.opening_balance):null,
-            Number.isFinite(Number(extracted.closing_balance))?Number(extracted.closing_balance):null,
+            extracted.opening_balance!==null&&extracted.opening_balance!==undefined&&extracted.opening_balance!==''&&Number.isFinite(Number(extracted.opening_balance))?Number(extracted.opening_balance):null,
+            extracted.closing_balance!==null&&extracted.closing_balance!==undefined&&extracted.closing_balance!==''&&Number.isFinite(Number(extracted.closing_balance))?Number(extracted.closing_balance):null,
             currency,String(extracted.bank_name||'').slice(0,120),String(extracted.account_last4||'').slice(-4),'needs_review');
         const savedImport=db.prepare('SELECT id FROM bank_statement_imports WHERE document_id=?').get(job.id);
         const insert=db.prepare(`INSERT OR IGNORE INTO bank_statement_import_lines(id,import_id,company_id,line_date,description,amount_minor,direction,balance_minor,reference)

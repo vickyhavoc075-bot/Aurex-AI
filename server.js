@@ -1155,7 +1155,10 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
     const companyId=req.user.company_id,item=db.prepare('SELECT * FROM bank_statement_imports WHERE id=? AND company_id=?').get(req.params.id,companyId);
     if(!item)return res.status(404).json({error:'Bank statement import not found.'});
     if(item.status==='reconciled')return res.status(409).json({error:'This statement has already been reconciled.'});
-    const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||''),closingBalance=Number(req.body?.closingBalance??item.closing_balance);const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance)||closingBalance<=0)return res.status(400).json({error:'Enter and verify valid statement dates and a positive closing balance.'});db.prepare('UPDATE bank_statement_imports SET statement_start=?,statement_end=?,closing_balance=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(statementStart,statementEnd,closingBalance,item.id);
+    const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||'');
+    const closingBalanceInput=req.body?.closingBalance??item.closing_balance,closingBalance=Number(closingBalanceInput);
+    const validDate=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+    if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||closingBalanceInput===null||closingBalanceInput===undefined||closingBalanceInput===''||!Number.isFinite(closingBalance))return res.status(400).json({error:'Enter and verify valid statement dates and a finite closing balance (zero and overdraft balances are supported).'});
     const accountCode=String(req.body?.accountCode||'1010');
     if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
     const company=db.prepare('SELECT base_currency FROM companies WHERE id=?').get(companyId);
@@ -1173,7 +1176,7 @@ app.post('/api/bank-statement-imports/:id/reconcile',bankReconciliationLimiter,r
       db.prepare(`INSERT INTO bank_reconciliations(id,company_id,account_code,statement_start,statement_end,statement_closing_minor,book_closing_minor,difference_minor,status,reconciled_at) VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).run(id,companyId,accountCode,statementStart,statementEnd,closingMinor,bookClosing,0,'reconciled');
       const insert=db.prepare('INSERT INTO bank_reconciliation_lines(reconciliation_id,company_id,journal_entry_id,statement_amount_minor) VALUES(?,?,?,?)');
       matched.forEach(x=>insert.run(id,companyId,x.journalId,x.amountMinor));
-      db.prepare("UPDATE bank_statement_imports SET status='reconciled',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(item.id);
+      db.prepare("UPDATE bank_statement_imports SET statement_start=?,statement_end=?,closing_balance=?,status='reconciled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND company_id=? AND status<>'reconciled'").run(statementStart,statementEnd,closingBalance,item.id,companyId);
       db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)').run(companyId,req.user.id,'bank_statement_reconciled',id,JSON.stringify({importId:item.id,documentId:item.document_id,accountCode,matchedCount:matched.length}));
     });
     save();res.status(201).json({reconciled:true,reconciliationId:id,matchedCount:matched.length,differenceMinor:0});
