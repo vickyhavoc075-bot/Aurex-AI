@@ -73,6 +73,23 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   const configuredUserLimit=Number(process.env.API_USER_RATE_LIMIT||12);
   const userLimiter=rateLimit({windowMs:60_000,limit:Number.isSafeInteger(configuredUserLimit)&&configuredUserLimit>0?configuredUserLimit:12,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
   const supportLimiter=rateLimit({windowMs:60_000,limit:5,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
+  async function workspaceFeatureAccess(user) {
+    if(!user||user.role!=='user')return {intelligence:true,banking:true};
+    const result=await db.query("SELECT feature_key,allowed FROM app_user_feature_permissions WHERE user_id=$1 AND company_id=$2 AND feature_key IN ('finance.intelligence','finance.banking')",[user.id,user.company_id]);
+    const permissions=new Map(result.rows.map(row=>[row.feature_key,Number(row.allowed)===1]));
+    const allowed=key=>permissions.has(key)?permissions.get(key):Boolean((user.departments||[]).includes('finance')&&['finance.overview','finance.invoices','finance.documents','finance.clients'].includes(key));
+    return {intelligence:allowed('finance.intelligence'),banking:allowed('finance.banking')};
+  }
+  function restrictWorkspaceStateForUser(user,state,access) {
+    if(!state||typeof state!=='object'||user?.role!=='user')return state;
+    const safe={...state};
+    if(!access.intelligence)for(const key of ['cash','buffer','speed','swept','recurringFlows'])delete safe[key];
+    if(!access.banking){
+      for(const key of ['advances','capital','log'])delete safe[key];
+      if(Array.isArray(safe.transactions))safe.transactions=safe.transactions.filter(item=>['sales','purchase'].includes(String(item?.type||'')));
+    }
+    return safe;
+  }
   const documentLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
   const aiLimiter=rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false,handler:rateLimitHandler});
 
@@ -651,14 +668,30 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.get('/finance/workspace-state',async(req,res)=>{
     try {
       const result=await db.query('SELECT state_json,updated_at FROM finance_workspace_state WHERE company_id=$1',[req.user.company_id]);
-      const row=result.rows[0];
-      res.json({state:row?.state_json||null,updatedAt:row?.updated_at||null});
+      const row=result.rows[0],access=await workspaceFeatureAccess(req.user);
+      const raw=row?.state_json||null,state=raw?sanitizeFinanceWorkspaceState(raw):null;
+      res.json({state:restrictWorkspaceStateForUser(req.user,state,access),updatedAt:row?.updated_at||null});
     } catch { res.status(500).json({error:'Finance workspace state could not be loaded.'}); }
   });
 
   router.put('/finance/workspace-state',async(req,res)=>{
     try {
-      const state=sanitizeFinanceWorkspaceState(req.body?.state);
+      let state=sanitizeFinanceWorkspaceState(req.body?.state);
+      if(req.user.role==='user'){
+        const existingResult=await db.query('SELECT state_json FROM finance_workspace_state WHERE company_id=$1',[req.user.company_id]);
+        const raw=existingResult.rows[0]?.state_json;
+        const existing=raw?sanitizeFinanceWorkspaceState(raw):{};
+        const access=await workspaceFeatureAccess(req.user);
+        if(!access.intelligence)for(const key of ['cash','buffer','speed','swept','recurringFlows']){
+          if(existing[key]!==undefined)state[key]=existing[key];else delete state[key];
+        }
+        if(!access.banking){
+          for(const key of ['advances','capital','log']){if(existing[key]!==undefined)state[key]=existing[key];else delete state[key];}
+          const restricted=(existing.transactions||[]).filter(item=>!['sales','purchase'].includes(String(item?.type||'')));
+          const permitted=(state.transactions||[]).filter(item=>['sales','purchase'].includes(String(item?.type||'')));
+          state.transactions=[...restricted,...permitted].slice(-5000);
+        }
+      }
       const serialized=JSON.stringify(state);
       if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)return res.status(413).json({error:'Finance workspace state exceeds the 2 MB limit.'});
       await db.query(`INSERT INTO finance_workspace_state(company_id,state_json,updated_at)
