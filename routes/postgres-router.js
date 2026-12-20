@@ -1719,6 +1719,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         if(!hasDepartmentAccess(req.user.role,req.user.departments||[],step.department))return {status:403,error:'Access to the step department is required.'};
         if(!step.work_item_id)return {status:409,error:'This workflow step has no approved work item.'};
         if(step.status==='verified')return {status:200,alreadyVerified:true,workflowStatus:workflow.status};
+        if(['pending','cancelled'].includes(step.status))return {status:409,error:'This workflow step is not eligible for completion.'};
         const updated=await client.query("UPDATE department_work_items SET status='completed',updated_by=$1,updated_at=now() WHERE id=$2 AND company_id=$3 AND department=$4 AND workflow_id=$5 RETURNING id,title,status,updated_at",[req.user.id,step.work_item_id,req.user.company_id,step.department,workflow.id]);
         if(!updated.rowCount)return {status:409,error:'The linked department work item could not be found.'};
         const persisted=(await client.query('SELECT id,title,status,updated_at FROM department_work_items WHERE id=$1 AND company_id=$2 AND department=$3',[step.work_item_id,req.user.company_id,step.department])).rows[0];
@@ -1729,7 +1730,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const complete=Number(progress.total)>0&&Number(progress.total)===Number(progress.verified);
         const verification={method:'persisted_work_items_plus_owner_attestations',verifiedSteps:Number(progress.verified),totalSteps:Number(progress.total),checkedAt:new Date().toISOString(),triggeredByStepId:step.id};
         await client.query('UPDATE business_workflows SET status=$1,completed_at=CASE WHEN $1=\'completed\' THEN COALESCE(completed_at,now()) ELSE NULL END,verification_json=$2::jsonb,updated_at=now() WHERE id=$3 AND company_id=$4',[complete?'completed':'in_progress',JSON.stringify(verification),workflow.id,req.user.company_id]);
-        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:step.department,eventType:'work_item_status_changed',sourceId:persisted.id+':completed',payload:{workItemId:persisted.id,workflowId:workflow.id,stepId:step.id,status:'completed',origin:'workflow_step_completion'}});
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:step.department,eventType:'work_item_status_changed',sourceId:persisted.id+':completed:'+String(persisted.updated_at),payload:{workItemId:persisted.id,workflowId:workflow.id,stepId:step.id,status:'completed',origin:'workflow_step_completion'}});
         await auditDepartment(client,req.user,'business_workflow_step_verified',step.id,{workflowId:workflow.id,workItemId:persisted.id,department:step.department,completionNote,verification,departmentEventId:event?.eventId||null});
         return {status:200,verified:true,workflowId:workflow.id,stepId:step.id,workflowStatus:complete?'completed':'in_progress',verification};
       });
@@ -1912,7 +1913,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           await auditDepartment(client,req.user,payload.status==='completed'?'business_workflow_step_verified':'business_workflow_step_updated',linkedStep.id,{workflowId:linkedStep.workflow_id,workItemId:verified.id,status:payload.status,completionNote:payload.status==='completed'?payload.completionNote:null,workflowComplete,verification:workflowVerification});
           outcome.workflow={id:linkedStep.workflow_id,status:workflowComplete?'completed':'in_progress',stepVerified:payload.status==='completed'};
         }
-        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status,payload:{workItemId:payload.workItemId,status:payload.status,workflowId:linkedStep?.workflow_id||null,origin:'approved_ai_action'}});
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'work_item_status_changed',sourceId:payload.workItemId+':'+payload.status+':'+String(verified.updated_at),payload:{workItemId:payload.workItemId,status:payload.status,workflowId:linkedStep?.workflow_id||null,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else if(row.action_type==='department.create_record'){
         const recordId=crypto.randomUUID();
