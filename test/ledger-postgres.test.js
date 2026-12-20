@@ -157,8 +157,8 @@ test('cash balance is rechecked after the company posting lock to prevent concur
   }});}
  };
  await assert.rejects(postTransactionPostgres(db,{companyId:'company-1',actorUserId:'user-1',transaction:{
-  id:'concurrent-payment-1',type:'loan-out',status:'completed',date:'2026-12-20',
-  party:'Lender A',reference:'LOAN-1',amount:50,currency:'INR',cashAccountCode:'1010'
+  id:'concurrent-payment-1',type:'transfer',status:'completed',date:'2026-12-20',
+  party:'Internal transfer',reference:'BANK-MOVE-1',amount:50,currency:'INR',fromAccountCode:'1010',toAccountCode:'1000'
  }}),error=>error instanceof LedgerPostingError&&error.status===409&&/no longer has sufficient/.test(error.message));
  assert.ok(writes.some(sql=>sql.includes('FOR UPDATE')),'company row must be locked before the balance is rechecked');
  assert.ok(!writes.some(sql=>sql.includes('INSERT INTO journal_entries')),'insufficient current balance must not post a journal');
