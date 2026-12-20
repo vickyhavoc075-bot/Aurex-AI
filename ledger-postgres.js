@@ -49,6 +49,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
   const validIsoDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
   if(hasForecastReference&&(!validIsoDate(dueDate)||!validIsoDate(expectedDate)||dueDate<String(transaction.date||'')||expectedDate<String(transaction.date||'')))reject('Enter valid due and expected payment dates on or after the transaction date.',400);
   const journal=buildTransactionJournal(transaction,company.base_currency);
+  const loanInstallment=transaction?.loanInstallment&&typeof transaction.loanInstallment==='object'?transaction.loanInstallment:null;
   const safeIdempotencyKey=idempotencyKey==null?'':String(idempotencyKey).trim();
   if(safeIdempotencyKey.length>160)reject('Idempotency-Key must be 160 characters or fewer.',400);
   const requestHash=hashIdempotencyPayload({transaction,documentId});
@@ -121,7 +122,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
 
   if(journal.sourceType==='loan_repayment') {
     const principal=journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0);
-    const movement=await one(db,'SELECT COALESCE(SUM(CASE WHEN source_type=$1 THEN amount_minor ELSE -amount_minor END),0) AS principal_minor FROM ledger_movements WHERE company_id=$2 AND party_key=$3 AND source_type IN ($4,$5)',['loan_received',companyId,party,'loan_received','loan_repayment']);
+    const movement=await one(db,'SELECT COALESCE(SUM(CASE WHEN source_type=$1 THEN amount_minor ELSE -amount_minor END),0) AS principal_minor FROM ledger_movements WHERE company_id=$2 AND party_key=$3 AND external_reference=$4 AND source_type IN ($1,$5)',['loan_received',companyId,party,reference,'loan_repayment']);
     if(principal>num(movement?.principal_minor))reject('The loan principal repayment exceeds the amount of principal recorded as received from this lender.');
   }
 
@@ -172,6 +173,23 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     const lockedPeriods=await many(client,`SELECT id,status FROM accounting_periods
       WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE`,[companyId,journal.date]);
     if(lockedPeriods.length)reject('Posting is blocked because the transaction date belongs to an accounting period that is closing or closed.',409);
+    let loanSettlementContext=null;
+    if(journal.sourceType==='loan_repayment'&&loanInstallment){
+      const loanId=String(loanInstallment.loanId||''),installmentNumber=Number(loanInstallment.installmentNumber);
+      if(!loanId||!Number.isSafeInteger(installmentNumber)||installmentNumber<1)reject('Loan installment reference is invalid.',400);
+      const loan=await one(client,'SELECT id,lender_name,reference,currency,outstanding_principal_minor,status FROM finance_loans WHERE id=$1 AND company_id=$2 FOR UPDATE',[loanId,companyId]);
+      if(!loan||loan.status!=='active')reject('Active loan schedule was not found in this company.',409);
+      if(String(loan.currency)!==journal.currency||String(loan.lender_name).toLowerCase()!==party||String(loan.reference).toLowerCase()!==reference)reject('Loan repayment details do not match the registered loan.',409);
+      const installment=await one(client,'SELECT id,principal_due_minor,interest_due_minor,principal_paid_minor,interest_paid_minor,status FROM finance_loan_installments WHERE company_id=$1 AND loan_id=$2 AND installment_number=$3 FOR UPDATE',[companyId,loanId,installmentNumber]);
+      if(!installment||!['scheduled','part_paid'].includes(installment.status))reject('The loan installment is missing or already settled.',409);
+      const principalDue=num(installment.principal_due_minor)-num(installment.principal_paid_minor);
+      const interestDue=num(installment.interest_due_minor)-num(installment.interest_paid_minor);
+      const principalPosted=journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0);
+      const interestPosted=journal.lines.filter(line=>line.accountCode==='5500'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0);
+      if(principalDue<=0||interestDue<0||principalPosted!==principalDue||interestPosted!==interestDue)reject('The payment must exactly settle the remaining principal and interest of this installment.',409);
+      if(principalPosted>num(loan.outstanding_principal_minor))reject('Loan installment principal exceeds the registered outstanding loan balance.',409);
+      loanSettlementContext={loanId,installmentId:installment.id,installmentNumber,principalPosted,interestPosted,remainingPrincipal:num(loan.outstanding_principal_minor)-principalPosted};
+    }
     let linkedDocument=null;
     if(documentId) {
       linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
@@ -236,7 +254,7 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     }
     if(journal.sourceType==='loan_repayment') {
       const principal=journal.lines.filter(line=>line.accountCode==='2300'&&line.debitMinor>0).reduce((n,line)=>n+line.debitMinor,0);
-      const movement=await one(client,'SELECT COALESCE(SUM(CASE WHEN source_type=$1 THEN amount_minor ELSE -amount_minor END),0) AS principal_minor FROM ledger_movements WHERE company_id=$2 AND party_key=$3 AND source_type IN ($4,$5)',['loan_received',companyId,party,'loan_received','loan_repayment']);
+      const movement=await one(client,'SELECT COALESCE(SUM(CASE WHEN source_type=$1 THEN amount_minor ELSE -amount_minor END),0) AS principal_minor FROM ledger_movements WHERE company_id=$2 AND party_key=$3 AND external_reference=$4 AND source_type IN ($1,$5)',['loan_received',companyId,party,reference,'loan_repayment']);
       if(principal>num(movement?.principal_minor))reject('The loan principal balance changed before posting. Refresh and retry.');
     }
     const duplicate=await one(client,'SELECT id FROM journal_entries WHERE company_id=$1 AND source_type=$2 AND source_id=$3',[companyId,journal.sourceType,journal.sourceId]);
@@ -289,6 +307,15 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     }
     if(settlementSource)await client.query('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES($1,$2,$3,$4,$5)',
       [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType]);
+    if(loanSettlementContext){
+      const installmentUpdate=await client.query(`UPDATE finance_loan_installments SET principal_paid_minor=principal_due_minor,interest_paid_minor=interest_due_minor,payment_journal_id=$1,status='paid'
+        WHERE id=$2 AND company_id=$3 AND status IN ('scheduled','part_paid')`,[journalId,loanSettlementContext.installmentId,companyId]);
+      if(!installmentUpdate.rowCount)reject('Loan installment changed before settlement was committed.',409);
+      await client.query(`UPDATE finance_loans SET outstanding_principal_minor=$1,status=CASE WHEN $1=0 THEN 'repaid' ELSE 'active' END
+        WHERE id=$2 AND company_id=$3`,[loanSettlementContext.remainingPrincipal,loanSettlementContext.loanId,companyId]);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+        [companyId,actorUserId,'loan_installment_settled',loanSettlementContext.installmentId,JSON.stringify({journalId,loanId:loanSettlementContext.loanId,installmentNumber:loanSettlementContext.installmentNumber,principalMinor:loanSettlementContext.principalPosted,interestMinor:loanSettlementContext.interestPosted})]);
+    }
     await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
       [companyId,actorUserId,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''})]);
     await publishBusinessEvent(client,{companyId,actorUserId,sourceType:journal.sourceType,sourceId:journal.sourceId,journalId,date:journal.date,currency:journal.currency,amountMinor:journal.totalDebitMinor,party,reference,transaction});
