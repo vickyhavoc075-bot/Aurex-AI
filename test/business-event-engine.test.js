@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventTargets, departmentEventTargets, publishDepartmentEvent } from '../business-event-engine.js';
+import { eventTargets, departmentEventTargets, departmentConnectionMatrix, publishDepartmentEvent } from '../business-event-engine.js';
 
 test('Finance invoices route verified business events to Sales, Customer and Operations',()=>{
   assert.deepEqual(eventTargets('customer_invoice'),['sales','customer_success','operations','strategy']);
@@ -42,6 +42,15 @@ test('Sales and Workforce operational changes route back to Finance',()=>{
   assert.deepEqual(departmentEventTargets('workforce','employee_created'),['finance','operations','risk','sales','strategy']);
   assert.deepEqual(departmentEventTargets('workforce','leave_approved'),['finance','operations','risk','sales','strategy']);
   assert.deepEqual(departmentEventTargets('workforce','unknown'),[]);
+});
+test('the nine-department connection matrix exposes every department and approved Finance actions',()=>{
+  const matrix=departmentConnectionMatrix();
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  assert.deepEqual(Object.keys(matrix).sort(),[...departments].sort());
+  for(const department of departments)assert.ok(matrix[department].length>=5,'insufficient partner coverage for '+department);
+  assert.deepEqual(departmentEventTargets('finance','budget_target_updated'),matrix.finance);
+  assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),matrix.finance);
+  assert.deepEqual(departmentEventTargets('finance','unknown'),[]);
 });
 test('department event publishing writes one tenant-scoped outbox event and all target deliveries',async()=>{
   const calls=[];
