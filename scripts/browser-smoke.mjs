@@ -371,7 +371,11 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await leadRow.waitFor({state:'visible'});
       await leadRow.locator('select').selectOption('qualified');
       page.once('dialog',dialog=>dialog.accept('125000'));
+      const conversionResponsePromise=page.waitForResponse(response=>response.url().includes('/api/departments/sales/leads/')&&response.url().endsWith('/convert'));
       await leadRow.getByRole('button',{name:'Convert to opportunity'}).click();
+      const conversionResponse=await conversionResponsePromise;
+      const conversionBody=await conversionResponse.json().catch(()=>({body:'non-json'}));
+      if(!conversionResponse.ok())throw new Error('Sales lead conversion HTTP '+conversionResponse.status()+': '+JSON.stringify(conversionBody));
       await page.locator('#sales-opportunity-list').getByText('Browser Smoke Lead Co').waitFor({state:'visible'});
 
       await page.locator('form[data-sales-account] input[name="name"]').fill('Browser Smoke Account');
