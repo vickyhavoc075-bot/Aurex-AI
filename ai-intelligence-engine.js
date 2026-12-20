@@ -144,7 +144,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     const answer=String(response.output_text||'').trim();
     if(!answer)throw new Error('The AI provider returned an empty response.');
     const allowed=new Set((context.evidence||[]).map(item=>String(item.id)));
-    const citations=[...answer.matchAll(/\\[([a-z0-9_-]+)\\]/gi)].map(match=>match[1]);
+    const citations=[...answer.matchAll(/\[([a-z0-9_-]+)\]/gi)].map(match=>match[1]);
     if(!citations.length||citations.some(id=>!allowed.has(id)))throw new Error('AI answer did not contain valid evidence citations.');
     return {answer,provider:'openai',model};
   }catch(error){
