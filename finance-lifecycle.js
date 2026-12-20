@@ -120,7 +120,7 @@ export function calculateIndiaPayrollStatutory({
     employeeEsi=roundUpRupee(esiWages*0.0075);
     employerEsi=roundUpRupee(esiWages*0.0325);
   }
-  const professionalTax=state==='KA'&&gross>=2500000?(monthNumber===2?30000:20000):0;
+  const professionalTax=(state==='KA'||state==='29')&&gross>=2500000?(monthNumber===2?30000:20000):0;
   const employeeDeductionsMinor=employeePf+employeeEsi+professionalTax+tds;
   const employerContributionsMinor=employerPf+employerEsi;
   return {
