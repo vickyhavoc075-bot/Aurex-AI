@@ -22,6 +22,7 @@ test('loan amortization calculates interest and clears principal without negativ
 test('FX revaluation distinguishes gain, loss and unchanged values',()=>{
  assert.deepEqual(calculateFxRevaluation({foreignBalanceMinor:10000,priorRate:1,closingRate:1.1}),{priorBaseMinor:10000,closingBaseMinor:11000,differenceBaseMinor:1000,direction:'gain'});
  assert.equal(calculateFxRevaluation({foreignBalanceMinor:10000,priorRate:1.1,closingRate:1}).direction,'loss');
+ assert.equal(calculateFxRevaluation({foreignBalanceMinor:1000,priorRate:0.006,closingRate:0.0065,foreignMinorUnit:0,baseMinorUnit:2}).closingBaseMinor,650);
 });
 test('recurring schedules preserve month-end dates and interval semantics',()=>{
  assert.equal(nextRecurringDate({date:'2026-01-31',frequency:'monthly'}),'2026-02-28');
