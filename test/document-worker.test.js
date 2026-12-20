@@ -48,3 +48,25 @@ test('stale processing documents recover after restart without duplicating bank 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM journal_entries').get().n,0);
  }finally{worker.stop();db.close()}
 });
+
+
+test('unknown bank statement balances remain null instead of becoming zero',async()=>{
+ const db=new Database(':memory:');
+ db.exec("CREATE TABLE companies(id TEXT PRIMARY KEY,name TEXT,base_currency TEXT); INSERT INTO companies VALUES('co-1','Test Co','INR'); CREATE TABLE journal_entries(id TEXT PRIMARY KEY,company_id TEXT);");
+ ensureAutonomySchema(db);
+ const extracted={document_type:'bank_statement',statement_start:null,statement_end:null,
+  opening_balance:null,closing_balance:null,currency:'INR',bank_name:'Test Bank',account_last4:'1234',
+  bank_transactions:[],confidence:'medium',needs_review:['Opening and closing balances are not visible']};
+ const openai={responses:{create:async()=>({output_text:JSON.stringify(extracted)})}};
+ const worker=startDocumentWorker(db,openai);
+ try{
+  const csv=Buffer.from('Date,Description,Amount\\n');
+  db.prepare(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,file_data,extraction_status)
+   VALUES('doc-null-balances','co-1','Client A','bank','statement.csv','text/csv',?,?,?,'queued')`).run(csv.length,'sha256-null',csv);
+  await worker.tick();
+  const imp=db.prepare('SELECT opening_balance,closing_balance FROM bank_statement_imports WHERE document_id=?').get('doc-null-balances');
+  assert.equal(imp.opening_balance,null);
+  assert.equal(imp.closing_balance,null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM journal_entries').get().n,0);
+ }finally{worker.stop();db.close()}
+});
