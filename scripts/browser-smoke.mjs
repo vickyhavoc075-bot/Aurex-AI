@@ -129,7 +129,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
   const pageErrors = [];
   const failedRequests=[];
   const apiResponses=[];
-  page.on('response',response=>{if(/\/api\/(auth\/login|auth\/session|permissions\/me|finance\/workspace-state)/.test(response.url()))apiResponses.push({url:response.url(),status:response.status()});});
+  page.on('response',response=>{if(/\/api\/(auth\/login|auth\/session|permissions\/me|finance\/workspace-state|departments\/finance\/business-events)/.test(response.url()))apiResponses.push({url:response.url(),status:response.status()});});
   page.on('requestfailed',request=>failedRequests.push({url:request.url(),failure:request.failure()?.errorText||''}));
   page.on('pageerror', error => { pageErrors.push({ message: error.message, stack: error.stack }); page.evaluate(value => { window.__aurexAuditErrors = value; }, pageErrors).catch(() => {}); });
 
@@ -402,7 +402,10 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
         await page.locator('#finance-workspace-tabs').waitFor({ state: 'visible' });
         await page.locator('#finance-tab-activity').click();
         const impactEvents = page.locator('#finance-impact-events');
-        await impactEvents.getByText('sales · opportunity updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+        await impactEvents.waitFor({ state: 'visible' });
+        await page.waitForTimeout(500);
+        const impactText = await impactEvents.textContent();
+        assert.ok(impactText.includes('sales · opportunity updated'), `${label}: Finance impact inbox missing Sales update: ${impactText}; API responses=${JSON.stringify(apiResponses)}`);
         await impactEvents.getByText('Browser smoke opportunity').first().waitFor({ state: 'visible' });
         await impactEvents.getByText('workforce · employee updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
         await impactEvents.getByText('Analyst').waitFor({ state: 'visible' });
