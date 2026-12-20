@@ -390,7 +390,18 @@ const fxRevaluationColumns=new Set(db.prepare("PRAGMA table_info(finance_fx_reva
 if(!fxRevaluationColumns.has('balance_source'))db.exec("ALTER TABLE finance_fx_revaluations ADD COLUMN balance_source TEXT NOT NULL DEFAULT 'user_attested'");
 const auditColumns=new Set(db.prepare("PRAGMA table_info(ledger_audit_events)").all().map(column=>column.name));
 if(!auditColumns.has('actor_user_id'))db.exec('ALTER TABLE ledger_audit_events ADD COLUMN actor_user_id TEXT');
+const journalFxColumns=new Set(db.prepare("PRAGMA table_info(journal_entries)").all().map(column=>column.name));
+for(const [name,type] of [['transaction_currency','TEXT'],['foreign_total_minor','INTEGER'],['exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT'],['fx_rate_fetched_at','TEXT']]){
+  if(!journalFxColumns.has(name))db.exec('ALTER TABLE journal_entries ADD COLUMN '+name+' '+type);
+}
 const referenceColumns=new Set(db.prepare("PRAGMA table_info(ledger_references)").all().map(column=>column.name));
+for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor','INTEGER'],['exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT']]){
+  if(!referenceColumns.has(name))db.exec('ALTER TABLE ledger_references ADD COLUMN '+name+' '+type);
+}
+const settlementFxColumns=new Set(db.prepare("PRAGMA table_info(ledger_settlements)").all().map(column=>column.name));
+for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor','INTEGER'],['carrying_amount_minor','INTEGER'],['settlement_exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT']]){
+  if(!settlementFxColumns.has(name))db.exec('ALTER TABLE ledger_settlements ADD COLUMN '+name+' '+type);
+}
 if(!referenceColumns.has('due_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN due_date TEXT');
 if(!referenceColumns.has('expected_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN expected_date TEXT');
 const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
