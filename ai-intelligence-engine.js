@@ -1,0 +1,103 @@
+import crypto from 'node:crypto';
+import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
+
+const safeNumber = value => Number(value || 0);
+const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
+
+export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Date() } = {}) {
+  const company = (await db.query('SELECT id,name,base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
+  if (!company) throw new Error('Company was not found.');
+  const end = asOf.toISOString().slice(0,10);
+  const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
+  const from = startDate.toISOString().slice(0,10);
+  const [finance,sales,workforce,events,insights] = await Promise.all([
+    buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}),
+    db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
+      COUNT(*) FILTER(WHERE stage='won')::int AS won_count,
+      COALESCE(SUM(CASE WHEN stage NOT IN ('won','lost') AND currency=$2 THEN ROUND(amount_minor*probability/100.0) ELSE 0 END),0) AS weighted_pipeline_minor,
+      COUNT(*) FILTER(WHERE stage NOT IN ('won','lost') AND updated_at < now()-interval '30 days')::int AS stale_count,
+      COUNT(*) FILTER(WHERE stage NOT IN ('won','lost') AND expected_close_date < $3::date)::int AS overdue_close_count
+      FROM sales_opportunities WHERE company_id=$1`,[companyId,company.base_currency,end]),
+    db.query(`SELECT COUNT(*) FILTER(WHERE status='active')::int AS active_count,
+      COUNT(*) FILTER(WHERE status='on_leave')::int AS on_leave_count,
+      COUNT(*) FILTER(WHERE status='inactive')::int AS inactive_count,
+      (SELECT COUNT(*)::int FROM hr_leave_requests WHERE company_id=$1 AND status='pending') AS pending_leave_count
+      FROM hr_employees WHERE company_id=$1`,[companyId]),
+    db.query(`SELECT source_department,event_type,COUNT(*)::int AS count
+      FROM business_event_deliveries d JOIN business_event_outbox o ON o.id=d.event_id AND o.company_id=d.company_id
+      WHERE d.company_id=$1 AND d.status='pending' GROUP BY source_department,event_type ORDER BY count DESC LIMIT 30`,[companyId]),
+    db.query(`SELECT severity,category,title,detail,last_seen FROM autonomy_insights
+      WHERE company_id=$1 AND status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 30`,[companyId])
+  ]);
+  const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
+  const evidence = [
+    {id:'ledger',source:'Posted general ledger',verified:true,asOf:end},
+    {id:'sales',source:'Sales opportunities table',verified:true,asOf:end},
+    {id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end},
+    {id:'events',source:'Department event outbox',verified:true,asOf:end},
+    {id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}
+  ];
+  return {
+    company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
+    finance:{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
+      workingCapital:finance.workingCapital,taxSummary:finance.taxSummary,trialBalance:finance.trialBalance},
+    sales:{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
+      weightedPipelineMinor:safeNumber(s.weighted_pipeline_minor),staleOpportunities:safeNumber(s.stale_count),
+      overdueCloseDates:safeNumber(s.overdue_close_count)},
+    workforce:{activeEmployees:safeNumber(h.active_count),onLeave:safeNumber(h.on_leave_count),
+      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count)},
+    crossDepartment:{pendingBusinessEvents:events.rows,openMonitorFindings:insights.rows},
+    evidence
+  };
+}
+
+export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
+  const companies=(await db.query('SELECT id,base_currency FROM companies')).rows;
+  const created=[];
+  const end=asOf.toISOString().slice(0,10);
+  const currentStart=monthStart(asOf);
+  const previousEnd=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth(),0)).toISOString().slice(0,10);
+  const previousStart=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth()-1,1)).toISOString().slice(0,10);
+  for(const company of companies){
+    const periods=(await db.query(`SELECT
+      COALESCE(SUM(l.debit_minor-l.credit_minor) FILTER(WHERE a.account_type='expense'),0) AS expenses,
+      COALESCE(SUM(l.credit_minor-l.debit_minor) FILTER(WHERE a.account_type='income'),0) AS revenue
+      FROM journal_entries j JOIN journal_lines l ON l.journal_entry_id=j.id AND l.company_id=j.company_id
+      JOIN ledger_accounts a ON a.company_id=l.company_id AND a.code=l.account_code
+      WHERE j.company_id=$1 AND j.source_type<>'opening_balance'
+      AND j.entry_date BETWEEN $2 AND $3`,[company.id,previousStart,end])).rows[0]||{};
+    const prior=(await db.query(`SELECT
+      COALESCE(SUM(l.debit_minor-l.credit_minor) FILTER(WHERE a.account_type='expense'),0) AS expenses,
+      COALESCE(SUM(l.credit_minor-l.debit_minor) FILTER(WHERE a.account_type='income'),0) AS revenue
+      FROM journal_entries j JOIN journal_lines l ON l.journal_entry_id=j.id AND l.company_id=j.company_id
+      JOIN ledger_accounts a ON a.company_id=l.company_id AND a.code=l.account_code
+      WHERE j.company_id=$1 AND j.source_type<>'opening_balance'
+      AND j.entry_date BETWEEN $2 AND $3`,[company.id,previousStart,previousEnd])).rows[0]||{};
+    const rules=[
+      {key:'expense-spike',base:safeNumber(prior.expenses),actual:safeNumber(periods.expenses),threshold:1.5,kind:'expense',title:'Expense run-rate is materially higher',direction:'increase'},
+      {key:'revenue-drop',base:safeNumber(prior.revenue),actual:safeNumber(periods.revenue),threshold:.7,kind:'revenue',title:'Revenue is materially below the previous month',direction:'decrease'}
+    ];
+    for(const rule of rules){
+      if(rule.base<=0)continue;
+      const breached=rule.direction==='increase'?rule.actual>rule.base*rule.threshold:rule.actual<rule.base*rule.threshold;
+      if(!breached)continue;
+      const pct=Math.round((rule.actual-rule.base)/rule.base*100);
+      const key=company.id+':predictive:'+rule.key+':'+currentStart;
+      const detail=rule.kind+' posted-ledger total is '+pct+'% '+(pct>=0?'higher':'lower')+' than the previous full month. Current comparison period: '+currentStart+' to '+end+'. Previous period: '+previousStart+' to '+previousEnd+'. This is a screening alert, not a causal diagnosis.';
+      await db.query(`INSERT INTO autonomy_insights(id,company_id,dedupe_key,severity,category,title,detail,status,first_seen,last_seen)
+        VALUES($1,$2,$3,'warning','Predictive anomaly', $4,$5,'open',$6,$6)
+        ON CONFLICT(dedupe_key) DO UPDATE SET detail=excluded.detail,status='open',last_seen=excluded.last_seen,resolved_at=NULL`,
+        [crypto.randomUUID(),company.id,key,rule.title,detail,asOf.toISOString()]);
+      created.push({companyId:company.id,key,title:rule.title});
+    }
+  }
+  return created;
+}
+
+export function normalizeActionPayload(type,payload={}){
+  if(type!=='sales.set_next_action')throw new Error('This action type is not supported for approval execution.');
+  const opportunityId=String(payload.opportunityId||'').trim();
+  const nextAction=String(payload.nextAction||'').trim().slice(0,500);
+  if(!opportunityId||!nextAction)throw new Error('A sales opportunity and next action are required.');
+  return {opportunityId,nextAction};
+}
