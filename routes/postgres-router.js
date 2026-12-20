@@ -337,7 +337,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const rows=await db.query(`SELECT d.id,d.event_id,d.status,d.created_at,o.source_department,o.event_type,o.source_id,o.journal_id,o.payload_json,o.created_at AS event_created_at
           FROM business_event_deliveries d JOIN business_event_outbox o ON o.id=d.event_id AND o.company_id=d.company_id
           WHERE d.company_id=$1 AND d.target_department=$2${filter}
-          ORDER BY d.created_at DESC LIMIT ${values.length+1}`,[...values,limit]);
+          ORDER BY d.created_at DESC LIMIT $3`,[...values,limit]);
         res.json({department,events:rows.rows});
       } catch(error) { console.error('[business-events] Failed to load department events:',error); res.status(500).json({error:'Department business events could not be loaded.'}); }
     });
