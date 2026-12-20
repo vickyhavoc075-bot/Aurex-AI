@@ -810,9 +810,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!item)return res.status(404).json({error:'Bank statement import not found.'});
       if(item.status==='reconciled')return res.status(409).json({error:'This statement has already been reconciled.'});
       const statementStart=String(req.body?.statementStart||item.statement_start||''),statementEnd=String(req.body?.statementEnd||item.statement_end||'');
-      const closingBalance=Number(req.body?.closingBalance??item.closing_balance);
+      const closingBalanceInput=req.body?.closingBalance??item.closing_balance;
+      const closingBalance=Number(closingBalanceInput);
       const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
-      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||!Number.isFinite(closingBalance))return res.status(400).json({error:'Enter and verify valid statement dates and a finite closing balance (zero and overdraft balances are supported).'});
+      if(!validDate(statementStart)||!validDate(statementEnd)||statementStart>statementEnd||closingBalanceInput===null||closingBalanceInput===undefined||closingBalanceInput===''||!Number.isFinite(closingBalance))return res.status(400).json({error:'Enter and verify valid statement dates and a finite closing balance (zero and overdraft balances are supported).'});
       const accountCode=String(req.body?.accountCode||'1010');
       if(!['1000','1010','1020'].includes(accountCode))return res.status(400).json({error:'Choose a valid bank account.'});
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
