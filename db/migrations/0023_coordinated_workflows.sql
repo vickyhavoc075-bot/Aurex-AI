@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS business_workflow_steps (
   department text NOT NULL CHECK(department IN ('finance','sales','workforce')),
   title text NOT NULL CHECK(length(title) BETWEEN 1 AND 180),
   instructions text NOT NULL DEFAULT '',
+  status_note text,
   evidence_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(evidence_json)='array'),
   status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','open','in_progress','blocked','completed','verified','cancelled')),
   work_item_id text,
