@@ -360,6 +360,11 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-sales-lead] input[name="companyName"]').fill('Browser Smoke Lead Co');
       await page.locator('form[data-sales-lead] input[name="email"]').fill('lead@example.test');
       await page.locator('form[data-sales-lead] button[type="submit"]').click();
+      const leadStatus=page.locator('form[data-sales-lead] [role="status"]');
+      await leadStatus.waitFor({state:'visible'});
+      await page.waitForFunction(()=>document.querySelector('form[data-sales-lead] [role="status"]')?.textContent==='Saved.'||document.querySelector('form[data-sales-lead] [role="status"]')?.textContent?.length>0);
+      const leadStatusText=await leadStatus.textContent();
+      if(leadStatusText!=='Saved.')throw new Error('Sales lead creation failed: '+leadStatusText);
       const leadRow=page.locator('.sales-lead-row').filter({hasText:'Browser Smoke Lead'});
       await leadRow.waitFor({state:'visible'});
       await leadRow.locator('select').selectOption('qualified');
