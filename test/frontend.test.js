@@ -39,6 +39,21 @@ test('company uploads use the current category-based inputs', () => {
   assert.doesNotMatch(html, /company-file-input/);
 });
 
+test('document intelligence accepts supported office formats', () => {
+  assert.ok(html.includes('.xlsx,.docx,.csv'));
+  assert.ok(html.includes("xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"));
+  assert.ok(html.includes("docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'"));
+  assert.ok(html.includes("csv:'text/csv'"));
+  assert.ok(html.includes("file.type!=='application/octet-stream'"));
+  assert.ok(html.includes('Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV'));
+});
+
+test('company document categories expose only supported modern Office formats', () => {
+  assert.ok(html.includes("accept:'.pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.csv'"));
+  assert.ok(!html.includes("accept:'.pdf,.jpg,.jpeg,.png,.xls,.xlsx'"));
+  assert.ok(!html.includes("accept:'.pdf,.doc,.docx,.jpg,.png'"));
+});
+
 test('static dashboard element references resolve and IDs are unique', () => {
   const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
   const idSet = new Set(ids);
