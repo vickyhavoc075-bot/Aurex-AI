@@ -1553,7 +1553,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
    review.hidden=true;latestExtraction=null;latestFile=null;
    if(!file){status.textContent='Choose a document first.';return}
    if(file.size>maxBytes){status.textContent='This file is larger than 15 MB. Nothing was uploaded.';return}
-   const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[(file.name.split('.').pop()||'').toLowerCase()]);
+   const extension=(file.name.split('.').pop()||'').toLowerCase(),extensionMime={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',csv:'text/csv'}[extension];const mime=file.type&&file.type!=='application/octet-stream'?file.type:extensionMime||file.type;
    if(!['application/pdf','image/jpeg','image/png','image/webp','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/csv'].includes(mime)){status.textContent='This format is not supported yet. Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV.';return}
    readButton.disabled=true;status.textContent='BUSINEST is reading the document. This may take a little while…';
    try{
