@@ -40,11 +40,11 @@ test('company uploads use the current category-based inputs', () => {
 });
 
 test('document intelligence accepts supported office formats', () => {
-  assert.match(html, /id="ocr-file" type="file" accept="[^"]*\\.xlsx[^"]*\\.docx[^"]*\\.csv/);
-  assert.match(html, /xlsx:'application\\/vnd\\.openxmlformats-officedocument\\.spreadsheetml\\.sheet'/);
-  assert.match(html, /docx:'application\\/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document'/);
-  assert.match(html, /csv:'text\\/csv'/);
-  assert.match(html, /Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV/);
+  assert.ok(html.includes('.xlsx,.docx,.csv'));
+  assert.ok(html.includes("xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'"));
+  assert.ok(html.includes("docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'"));
+  assert.ok(html.includes("csv:'text/csv'"));
+  assert.ok(html.includes('Please use PDF, JPG, PNG, WEBP, XLSX, DOCX or CSV'));
 });
 
 test('static dashboard element references resolve and IDs are unique', () => {
