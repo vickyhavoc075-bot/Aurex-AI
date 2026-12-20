@@ -824,7 +824,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const number=String(req.body?.documentNumber||'').trim().slice(0,80),party=String(req.body?.counterpartyName||'').trim().slice(0,180);
       if(!number||!party)return res.status(400).json({error:'Document number and counterparty name are required.'});
       const taxPeriod=String(req.body?.taxPeriod||date.slice(0,7));
-      if(!/^\d{4}-\d{2}$/.test(taxPeriod))return res.status(400).json({error:'Tax period must use YYYY-MM format.'});
+      if(!/^(?:\d{4}-(?:0[1-9]|1[0-2])|\d{4}-Q[1-4])$/.test(taxPeriod))return res.status(400).json({error:'Tax period must use YYYY-MM or YYYY-Q1 to YYYY-Q4 format.'});
       const id=crypto.randomUUID();
       const row=(await db.query(`INSERT INTO india_tax_documents(id,company_id,document_type,document_date,counterparty_name,counterparty_gstin,document_number,place_of_supply_state,supply_type,taxable_minor,cgst_minor,sgst_minor,igst_minor,cess_minor,tds_section,tds_rate,tds_base_minor,tds_minor,tax_period,metadata_json,created_by)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21) RETURNING *`,
@@ -851,7 +851,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/tax/india/returns/prepare',async(req,res)=>{
     try {
       const type=String(req.body?.returnType||'').toUpperCase(),period=String(req.body?.taxPeriod||'');
-      if(!['GSTR1','GSTR3B'].includes(type)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return res.status(400).json({error:'Choose GSTR1 or GSTR3B and a valid YYYY-MM tax period.'});
+      if(!['GSTR1','GSTR3B','TDS'].includes(type)||!(type==='TDS'?/^\d{4}-Q[1-4]$/.test(period):/^\d{4}-(0[1-9]|1[0-2])$/.test(period)))return res.status(400).json({error:'Choose GSTR1/GSTR3B with YYYY-MM or TDS with YYYY-Q1 to YYYY-Q4.'});
       const docs=(await db.query('SELECT * FROM india_tax_documents WHERE company_id=$1 AND tax_period=$2 AND review_status IN (\'reviewed\',\'included_in_return\')',[req.user.company_id,period])).rows;
       const prepared=type==='GSTR1'?prepareGstr1(docs,period):type==='GSTR3B'?prepareGstr3b(docs,period):prepareTdsReturn(docs,period);
       const id=crypto.randomUUID();
