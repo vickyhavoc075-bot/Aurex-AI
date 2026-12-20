@@ -170,6 +170,17 @@ CREATE TABLE IF NOT EXISTS ledger_audit_events (
  FOREIGN KEY(company_id) REFERENCES companies(id)
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_audit_company_time ON ledger_audit_events(company_id,created_at);
+-- SQLite development/restore path mirrors PostgreSQL append-only audit behaviour.
+CREATE TRIGGER IF NOT EXISTS ledger_audit_events_no_update
+BEFORE UPDATE ON ledger_audit_events
+BEGIN
+ SELECT RAISE(ABORT,'Ledger audit events are append-only; record a compensating event instead.');
+END;
+CREATE TRIGGER IF NOT EXISTS ledger_audit_events_no_delete
+BEFORE DELETE ON ledger_audit_events
+BEGIN
+ SELECT RAISE(ABORT,'Ledger audit events are append-only; record a compensating event instead.');
+END;
 CREATE TABLE IF NOT EXISTS fixed_assets (
  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, reference TEXT NOT NULL,
  cost_minor INTEGER NOT NULL CHECK(cost_minor>0), residual_minor INTEGER NOT NULL CHECK(residual_minor>=0 AND residual_minor<cost_minor),
