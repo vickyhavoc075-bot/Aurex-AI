@@ -427,6 +427,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const id=String(req.params.id||''),name=String(req.body?.name||'').trim(),customer=String(req.body?.customerName||'').trim(),stage=String(req.body?.stage||'lead'),currency=String(req.body?.currency||'INR').toUpperCase(),amount=Number(req.body?.amountMinor||0),probability=Number(req.body?.probability??10);
       if(!name||!customer||!salesStages.has(stage)||!Number.isSafeInteger(amount)||amount<0||!Number.isInteger(probability)||probability<0||probability>100||!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Check the opportunity details.'});
       const result=await db.transaction(async client=>{
+        await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.opportunity.update',payload:{amountMinor:amount,status:stage},evidence:['sales_operations']});
         const updated=await client.query('UPDATE sales_opportunities SET name=$1,customer_name=$2,stage=$3,amount_minor=$4,currency=$5,probability=$6,expected_close_date=$7,owner_email=$8,next_action=$9,notes=$10,updated_by=$11,updated_at=now() WHERE id=$12 AND company_id=$13 RETURNING updated_at',
           [name,customer,stage,amount,currency,probability,req.body?.expectedCloseDate||null,String(req.body?.ownerEmail||'').trim()||null,String(req.body?.nextAction||'').trim()||null,String(req.body?.notes||'').trim()||null,req.user.id,id,req.user.company_id]);
         if(!updated.rowCount)return {notFound:true};
@@ -443,6 +444,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     const result=await db.transaction(async client=>{
       const row=(await client.query('SELECT id,name,customer_name,stage,amount_minor,currency FROM sales_opportunities WHERE id=$1 AND company_id=$2 FOR UPDATE',[id,req.user.company_id])).rows[0];
       if(!row)return {notFound:true};
+      await enforceCompanyPolicy(client,req,{department:'sales',action:'sales.opportunity.delete',payload:{status:row.stage},evidence:['sales_operations']});
       await client.query('DELETE FROM sales_opportunities WHERE id=$1 AND company_id=$2',[id,req.user.company_id]);
       await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'sales_opportunity_deleted',id,JSON.stringify(row)]);
       await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'sales',eventType:'opportunity_deleted',sourceId:id,payload:{opportunityId:id,name:row.name,customer:row.customer_name,stage:row.stage,amountMinor:Number(row.amount_minor),currency:row.currency}});
@@ -2459,6 +2461,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(['sales_leads','sales_accounts','sales_quotes','hr_attendance','hr_requisitions','hr_candidates','hr_onboarding_tasks','hr_performance_reviews','hr_leave_balances'].includes(config.table)){columns.push('updated_by');values.push(req.user.id);params.push(String.fromCharCode(36)+values.length);}
       try{
         await db.transaction(async client=>{
+          await enforceCompanyPolicy(client,req,{department,action:department+'.'+resource+'.create',payload:body,evidence:[resource]});
           let sql='INSERT INTO '+config.table+'('+columns.join(',')+') VALUES('+params.join(',')+')';
           if(config.table==='hr_leave_balances')sql+=' ON CONFLICT(company_id,employee_id,leave_year,leave_type) DO UPDATE SET entitled_days=EXCLUDED.entitled_days,carried_days=EXCLUDED.carried_days,adjustment_days=EXCLUDED.adjustment_days,updated_by=EXCLUDED.updated_by,updated_at=now()';
           if(config.table==='hr_attendance')sql+=' ON CONFLICT(company_id,employee_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,check_in=EXCLUDED.check_in,check_out=EXCLUDED.check_out,hours=EXCLUDED.hours,notes=EXCLUDED.notes,updated_by=EXCLUDED.updated_by,updated_at=now()';
