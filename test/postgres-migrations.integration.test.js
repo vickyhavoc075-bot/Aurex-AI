@@ -78,10 +78,14 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       WHERE constraint_schema='public' AND constraint_name IN (
         'bank_reconciliations_id_company_uq',
         'bank_reconciliation_lines_header_company_fk',
-        'bank_statement_lines_positive_amount_ck'
+        'bank_statement_lines_positive_amount_ck',
+        'finance_preferences_updated_by_company_fk',
+        'finance_preferences_cash_buffer_nonnegative_ck',
+        'finance_preferences_collection_speed_ck',
+        'finance_preferences_recurring_flows_array_ck'
       )
     `);
-    assert.equal(financeIntegrity.rowCount, 3, 'bank reconciliation tenant and amount constraints must be installed');
+    assert.equal(financeIntegrity.rowCount, 7, 'Finance tenant, reconciliation and preference constraints must be installed');
     const index = await client.query(`
       SELECT 1 FROM pg_indexes
       WHERE schemaname='public' AND indexname='app_users_email_lower_uq'
