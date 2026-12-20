@@ -67,6 +67,10 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/businest_browser_test
       DATABASE_SSL: disable
       API_USER_RATE_LIMIT: 100
+      AWS_ENDPOINT_URL_S3: http://127.0.0.1:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: businest-test
+      AWS_SECRET_ACCESS_KEY: businest-test-secret
     strategy:
       fail-fast: false
       matrix:
