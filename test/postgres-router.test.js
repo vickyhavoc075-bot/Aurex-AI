@@ -433,5 +433,5 @@ test('API rate limits return JSON errors instead of plain-text responses',async 
   assert.equal(limited.status,429);
   assert.ok((limited.headers.get('content-type')||'').includes('application/json'));
   const body=await limited.json();
-  assert.match(body.error,/Too many requests/);
+  assert.equal(body.error,'Too many requests. Please wait a minute and try again.');
 });
