@@ -362,7 +362,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-sales-lead] button[type="submit"]').click();
       const leadStatus=page.locator('form[data-sales-lead] [role="status"]');
       await leadStatus.waitFor({state:'visible'});
-      await page.waitForFunction(()=>document.querySelector('form[data-sales-lead] [role="status"]')?.textContent==='Saved.'||document.querySelector('form[data-sales-lead] [role="status"]')?.textContent?.length>0);
+      await page.waitForFunction(()=>document.querySelector('form[data-sales-lead] [role="status"]')?.textContent==='Saved.'||(document.querySelector('form[data-sales-lead] [role="status"]')?.textContent||'').length>0&&document.querySelector('form[data-sales-lead] [role="status"]')?.textContent!=='Saving…');
       const leadStatusText=await leadStatus.textContent();
       if(leadStatusText!=='Saved.')throw new Error('Sales lead creation failed: '+leadStatusText);
       const leadListText=(await page.locator('[data-sales-leads]').textContent())||'';
