@@ -1857,7 +1857,11 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           if(config.table==='hr_leave_balances')sql+=' ON CONFLICT(company_id,employee_id,leave_year,leave_type) DO UPDATE SET entitled_days=EXCLUDED.entitled_days,carried_days=EXCLUDED.carried_days,adjustment_days=EXCLUDED.adjustment_days,updated_by=EXCLUDED.updated_by,updated_at=now()';
           if(config.table==='hr_attendance')sql+=' ON CONFLICT(company_id,employee_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,check_in=EXCLUDED.check_in,check_out=EXCLUDED.check_out,hours=EXCLUDED.hours,notes=EXCLUDED.notes,updated_by=EXCLUDED.updated_by,updated_at=now()';
           const saved=await client.query(sql+' RETURNING id',values);
-          await auditDepartment(client,req.user,config.event,saved.rows[0]?.id||id,{resource,department});
+          const savedId=saved.rows[0]?.id||id;
+          await auditDepartment(client,req.user,config.event,savedId,{resource,department});
+          await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,
+            sourceDepartment:department==='workforce'?'workforce':department,eventType:config.event,sourceId:savedId,
+            payload:{resource,recordId:savedId,event:config.event}});
         });
         res.status(201).json({id,created:true});
       }catch(error){console.error('[department-resource-save]',department,resource,error?.code||'UNKNOWN',error?.message||'Unknown database error');res.status(error.code==='23505'?409: error.code==='23503'?404:500).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.'});}
