@@ -460,7 +460,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-hr-leave-balance] button[type="submit"]').click();
       await page.locator('[data-hr-leave-balances]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
       const leaveBalanceText=await page.locator('[data-hr-leave-balances]').textContent();
-      assert.match(leaveBalanceText,/9(?:\\.0+)?/,`${label}: leave balance did not deduct approved leave: ${leaveBalanceText}`);
+      assert.match(leaveBalanceText,/9(?:\.0+)?/,`${label}: leave balance did not deduct approved leave: ${leaveBalanceText}`);
 
       await page.locator('form[data-hr-requisition] input[name="title"]').fill('Browser Smoke Engineer');
       await page.locator('form[data-hr-requisition] input[name="department"]').fill('Engineering');
