@@ -1531,7 +1531,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       });
       res.status(201).json({documentId:id,extractionStatus:status,stored:true});
     } catch(error) {
-      let rolledBack=true;
+      let rolledBack=Boolean(uploadedKey);
       if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){rolledBack=false;console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
       try{await db.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,error_code,error_summary,verification_json,started_at,finished_at)
         VALUES($1,$2,'upload',$3,$4,$5,1,$6,$7,$8::jsonb,now(),now())`,
