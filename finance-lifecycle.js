@@ -96,7 +96,7 @@ export function hashIdempotencyPayload(payload){
 // this function deliberately does not guess declarations, regime, rebates or reliefs.
 export function calculateIndiaPayrollStatutory({
   pfWagesMinor=0, esiWagesMinor=0, grossMonthlyWagesMinor=0, month,
-  stateCode='KA', pfCovered=false, esiCovered=false, employeeWithDisability=false,
+  stateCode='KA', pfCovered=false, esiCovered=false, esiCoverageContinues=false, dailyWageMinor=null, employeeWithDisability=false,
   incomeTaxTdsMinor=0, pfWageCeilingMinor=2500000,
   esiWageCeilingMinor=2100000
 }){
@@ -116,8 +116,11 @@ export function calculateIndiaPayrollStatutory({
   }
   let employeeEsi=0,employerEsi=0;
   const esiCeiling=employeeWithDisability?2500000:integer(esiWageCeilingMinor,'ESI wage ceiling',{min:1});
-  if(esiCovered&&esiWages<=esiCeiling){
-    employeeEsi=roundUpRupee(esiWages*0.0075);
+  const belowEsiCeiling=esiWages<=esiCeiling;
+  const dailyWage=dailyWageMinor==null?null:integer(dailyWageMinor,'ESI daily wages');
+  const employeeEsiExempt=dailyWage!==null&&dailyWage<=17600;
+  if(esiCovered&&(belowEsiCeiling||esiCoverageContinues)){
+    employeeEsi=employeeEsiExempt?0:roundUpRupee(esiWages*0.0075);
     employerEsi=roundUpRupee(esiWages*0.0325);
   }
   const professionalTax=(state==='KA'||state==='29')&&gross>=2500000?(monthNumber===2?30000:20000):0;
@@ -126,7 +129,7 @@ export function calculateIndiaPayrollStatutory({
   return {
     ruleset:'IN_2026_27_EFFECTIVE_2026_11_21',
     currency:'INR',
-    employee:{providentFundMinor:employeePf,esiMinor:employeeEsi,professionalTaxMinor:professionalTax,incomeTaxTdsMinor:tds,totalDeductionsMinor:employeeDeductionsMinor},
+    employee:{providentFundMinor:employeePf,esiMinor:employeeEsi,esiEmployeeContributionExempt:employeeEsiExempt,professionalTaxMinor:professionalTax,incomeTaxTdsMinor:tds,totalDeductionsMinor:employeeDeductionsMinor},
     employer:{providentFundMinor:employerPf,epsMinor:eps,epfMinor:epf,esiMinor:employerEsi,totalContributionsMinor:employerContributionsMinor},
     liabilities:[
       ...(employeePf+employerPf? [{authorityCode:'EPFO',liabilityType:'provident_fund',amountMinor:employeePf+employerPf}]:[]),
