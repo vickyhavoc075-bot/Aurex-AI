@@ -437,3 +437,23 @@ test('direct document extraction API accepts CSV Office input',async t=>{
   assert.equal(body.extracted.document_type,'sales_invoice');
   assert.match(receivedText,/Date,Amount/);
 });
+
+test('API rate limits return JSON errors instead of plain-text responses',async t=>{
+  const express=(await import('express')).default;
+  const db={async query(){throw new Error('invalid account requests should not reach the database')},async transaction(){throw new Error('invalid account requests should not reach the database')}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'tenant-a',role:'admin',departments:['finance']};next()});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:true}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port+'/api/account/users';
+  for(let i=0;i<12;i++){
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'invalid-email',password:'short',role:'user'})});
+    assert.equal(response.status,400);
+  }
+  const limited=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'invalid-email',password:'short',role:'user'})});
+  assert.equal(limited.status,429);
+  assert.ok((limited.headers.get('content-type')||'').includes('application/json'));
+  const body=await limited.json();
+  assert.equal(body.error,'Too many requests. Please wait a minute and try again.');
+});
