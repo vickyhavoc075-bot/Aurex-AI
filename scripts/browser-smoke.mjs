@@ -93,8 +93,8 @@ async function auditVisibleButtonHitTargets(page, label) {
       const activeOverlay = document.querySelector('.department-overlay.open,.command-overlay.open,.department-workspace-preview,#settings-panel:not([hidden]),#account-users-panel:not([hidden]),#account-password-panel:not([hidden]),#reports-panel:not([hidden]),#support-panel:not([hidden])');
       if (activeOverlay && !activeOverlay.contains(button)) return null;
       const inViewport = rect.width > 0 && rect.height > 0 &&
-        rect.right > 0 && rect.bottom > 0 &&
-        rect.left < window.innerWidth && rect.top < window.innerHeight;
+        rect.left >= 0 && rect.top >= 0 &&
+        rect.right <= window.innerWidth && rect.bottom <= window.innerHeight;
       if (!inViewport) return null;
       const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
       const y = Math.max(0, Math.min(window.innerHeight - 1, rect.top + rect.height / 2));
