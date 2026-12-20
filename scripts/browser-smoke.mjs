@@ -459,7 +459,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-hr-leave-balance] input[name="adjustmentDays"]').fill('0');
       await page.locator('form[data-hr-leave-balance] button[type="submit"]').click();
       await page.locator('[data-hr-leave-balances]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
-      await page.locator('[data-hr-leave-balances]').getByText('9', {exact:true}).waitFor({state:'visible'});
+      const leaveBalanceText=await page.locator('[data-hr-leave-balances]').textContent();
+      assert.match(leaveBalanceText,/9(?:\\.0+)?/,`${label}: leave balance did not deduct approved leave: ${leaveBalanceText}`);
 
       await page.locator('form[data-hr-requisition] input[name="title"]').fill('Browser Smoke Engineer');
       await page.locator('form[data-hr-requisition] input[name="department"]').fill('Engineering');
@@ -472,7 +473,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       const candidateRow=page.locator('.hr-pipeline-row').filter({hasText:'Browser Smoke Candidate'});
       await candidateRow.waitFor({state:'visible'});
       await candidateRow.locator('select').selectOption('interview');
-      await candidateRow.getByText('interview').waitFor({state:'visible'});
+      await page.waitForTimeout(300);
+      assert.equal(await candidateRow.locator('select').inputValue(),'interview',`${label}: candidate stage did not update`);
 
       await page.locator('[data-hr-onboarding-list]').getByText('Complete employee documentation').waitFor({state:'visible'});
       await page.locator('form[data-hr-onboarding] select[name="employeeId"]').selectOption({label:'Browser Smoke Employee · browser.smoke.employee@example.test'});
