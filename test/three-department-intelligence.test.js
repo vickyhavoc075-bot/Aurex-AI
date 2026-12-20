@@ -76,9 +76,22 @@ test('scheduled cross-department anomaly scan persists and resolves a tenant-sco
 test('live coordinated workflows are visible only as authorised progress and verification evidence',()=>{
   const activeWorkflows=[{id:'wf-1',title:'Sales and Workforce delivery alignment',status:'in_progress',verifiedSteps:1,totalSteps:3}];
   const result=buildThreeDepartmentIntegration({...facts,activeWorkflows});
-  assert.equal(result.version,2);
+  assert.equal(result.version,3);
   assert.equal(result.layers.coordinatedWorkflowProposals.status,'approval_gated_execution_available');
   assert.equal(result.layers.coordinatedWorkflowProposals.active[0].id,'wf-1');
   assert.equal(result.layers.closedLoopVerification.activeWorkflows[0].verifiedSteps,1);
   assert.match(result.layers.closedLoopVerification.rule,/completion note/);
+});
+
+
+test('specialist integration emits evidence-backed opportunity signals without inventing impact',()=>{
+  const result=buildThreeDepartmentIntegration({
+    access:{finance:true,sales:true,workforce:true},
+    finance:{cashPosition:{cashMinor:50000}},
+    sales:{operations:{qualifiedUnconvertedLeads:4,liveQuotes:2,quotesPendingApproval:0}},
+    workforce:{activeEmployees:8,operations:{openRequisitionHeadcount:3,activeCandidates:5}},
+    evidence:[{id:'sales_operations'},{id:'workforce_operations'},{id:'ledger'}]
+  });
+  assert.deepEqual(result.opportunitySignals.map(item=>item.id),['sales_qualified_lead_conversion','sales_live_quote_followthrough','workforce_candidate_pipeline']);
+  assert.ok(result.opportunitySignals.every(item=>item.evidence.length>0&&item.interpretation));
 });
