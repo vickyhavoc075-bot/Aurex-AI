@@ -602,7 +602,7 @@ test('coordinated workflows are tenant scoped, approval gated, multi-step and cl
   assert.match(router,/completion note of at least 10 characters/);
   assert.match(router,/persisted_work_item_plus_owner_attestation/);
   assert.match(router,/all_work_items_persisted_as_completed_with_owner_attestations/);
-  assert.match(router,/router.post\\('\/ai\/workflows\/:id\/steps\/:stepId\/complete'/);
+  assert.ok(router.includes("router.post('/ai/workflows/:id/steps/:stepId/complete'"));
   assert.match(router,/workflowAccess\(req,template\)/);
   assert.match(router,/completionNote/);
   assert.match(router,/business_workflow_completed/);
