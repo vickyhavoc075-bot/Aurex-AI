@@ -99,11 +99,13 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '4050', name: 'Sales returns and allowances', type: 'contra_income', normalBalance: 'debit' },
   { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },
   { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
+  { code: '4300', name: 'Foreign exchange gain', type: 'income', normalBalance: 'credit' },
   { code: '5000', name: 'Cost of goods sold', type: 'expense', normalBalance: 'debit' },
   { code: '5100', name: 'Operating expenses', type: 'expense', normalBalance: 'debit' },
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
   { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },
   { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' },
+  { code: '5450', name: 'Foreign exchange loss', type: 'expense', normalBalance: 'debit' },
   { code: '5500', name: 'Loan interest expense', type: 'expense', normalBalance: 'debit' },
   { code: '5600', name: 'Salaries and wages expense', type: 'expense', normalBalance: 'debit' },
   { code: '5610', name: 'Employer payroll contributions expense', type: 'expense', normalBalance: 'debit' }
