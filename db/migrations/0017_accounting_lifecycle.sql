@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS payroll_statutory_liabilities (
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY(liability_journal_id,company_id) REFERENCES journal_entries(id,company_id) ON DELETE RESTRICT,
   UNIQUE(company_id,payroll_run_id,authority_code,liability_type),
-  UNIQUE(id,company_id)
+  UNIQUE(id,company_id),
+  FOREIGN KEY(payroll_run_id,company_id) REFERENCES payroll_runs(id,company_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_payroll_statutory_due ON payroll_statutory_liabilities(company_id,status,due_date);
 
