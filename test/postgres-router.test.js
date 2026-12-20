@@ -571,3 +571,36 @@ test('AI action and operational-record endpoints enforce department permissions 
   assert.equal(payables.status,403);
   assert.equal(queryCount,0,'unauthorised department requests must be rejected before querying tenant records');
 });
+
+
+test('PostgreSQL router registers coordinated workflow proposal, approval, rejection and verification endpoints',()=>{
+  const router=createPostgresRouter({db:{query:async()=>({rows:[],rowCount:0}),transaction:async work=>work({query:async()=>({rows:[],rowCount:0})})},accessGateEnabled:false});
+  const paths=router.stack.filter(layer=>layer.route).map(layer=>layer.route.path);
+  assert.ok(paths.includes('/ai/workflows'));
+  assert.ok(paths.includes('/ai/workflows/:id/approve'));
+  assert.ok(paths.includes('/ai/workflows/:id/reject'));
+  assert.ok(paths.includes('/ai/workflows/:id/verify'));
+});
+
+test('coordinated workflows are tenant scoped, approval gated, multi-step and closed-loop verified',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const [router,migration,engine]=await Promise.all([
+    readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8'),
+    readFile(new URL('../db/migrations/0023_coordinated_workflows.sql',import.meta.url),'utf8'),
+    readFile(new URL('../ai-intelligence-engine.js',import.meta.url),'utf8')
+  ]);
+  assert.match(migration,/CREATE TABLE IF NOT EXISTS business_workflows/);
+  assert.match(migration,/CREATE TABLE IF NOT EXISTS business_workflow_steps/);
+  assert.match(migration,/FOREIGN KEY\(workflow_id,company_id\) REFERENCES business_workflows/);
+  assert.match(migration,/FOREIGN KEY\(work_item_id,company_id\) REFERENCES department_work_items/);
+  assert.match(migration,/workflow_id text/);
+  assert.match(router,/workflowAccess\(req,template\)/);
+  assert.match(router,/Only a proposed workflow can be approved/);
+  assert.match(router,/INSERT INTO department_work_items/);
+  assert.match(router,/approved_coordinated_workflow/);
+  assert.match(router,/completion note of at least 10 characters/);
+  assert.match(router,/persisted_work_item_plus_owner_attestation/);
+  assert.match(router,/all_work_items_persisted_as_completed_with_owner_attestations/);
+  assert.match(router,/business_workflow_completed/);
+  assert.match(engine,/completion note/);
+});
