@@ -430,6 +430,10 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-employee-list').getByText('Senior Analyst').waitFor({ state: 'visible' });
       await page.locator('#hr-employee-list').getByText('on_leave').waitFor({ state: 'visible' });
       await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
+      await page.locator('#hr-employee-form select[name="status"]').selectOption('active');
+      await page.locator('#hr-employee-form button[type="submit"]').click();
+      await page.locator('#hr-employee-list').getByText('active').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
       await page.locator('#hr-employee-cancel').click();
       assert.equal((await page.locator('#hr-employee-form h2').textContent()).trim(), 'Add employee');
       await auditVisibleButtonHitTargets(page, label + ' Workforce actions');
