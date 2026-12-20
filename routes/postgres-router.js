@@ -1976,7 +1976,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.get('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
-      const rows=await db.query('SELECT id,period_start,period_end,payment_date,currency,status,gross_pay_minor,employee_deductions_minor,employer_contributions_minor,net_pay_minor,journal_entry_id,created_at,approved_by,posted_at FROM payroll_runs WHERE company_id=$1 ORDER BY period_start DESC LIMIT 100',[req.user.company_id]);
+      const rows=await db.query('SELECT r.id,r.period_start,r.period_end,r.payment_date,r.currency,r.status,r.gross_pay_minor,r.employee_deductions_minor,r.employer_contributions_minor,r.net_pay_minor,r.journal_entry_id,r.created_at,r.approved_by,r.posted_at,COALESCE((SELECT SUM(p.amount_minor) FROM payroll_net_payments p WHERE p.company_id=r.company_id AND p.payroll_run_id=r.id),0) AS net_paid_minor FROM payroll_runs r WHERE r.company_id=$1 ORDER BY r.period_start DESC LIMIT 100',[req.user.company_id]);
       res.json({runs:rows.rows});
     }catch{res.status(500).json({error:'Payroll runs could not be loaded.'});}
   });
@@ -2127,10 +2127,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     try{
       const rows=await db.query(`SELECT l.id,l.payroll_run_id,l.authority_code,l.liability_type,l.due_date,l.currency,l.assessed_minor,l.paid_minor,l.status,r.period_start,r.period_end,r.status AS payroll_status,
         COALESCE((SELECT SUM(p.employee_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employee_paid_minor,
-        COALESCE((SELECT SUM(p.employer_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employer_paid_minor
+        COALESCE((SELECT SUM(p.employer_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employer_paid_minor,
+        COALESCE((SELECT SUM(x.amount_minor) FROM payroll_run_lines x WHERE x.company_id=l.company_id AND x.payroll_run_id=l.payroll_run_id AND x.component_code=CASE WHEN l.liability_type='provident_fund' THEN 'statutory_pf_employee' WHEN l.liability_type='esi' THEN 'statutory_esi_employee' WHEN l.liability_type='professional_tax' THEN 'statutory_professional_tax' WHEN l.liability_type='income_tax' THEN 'statutory_income_tax_tds' ELSE '' END),0) AS employee_assessed_minor,
+        COALESCE((SELECT SUM(x.amount_minor) FROM payroll_run_lines x WHERE x.company_id=l.company_id AND x.payroll_run_id=l.payroll_run_id AND x.component_code=CASE WHEN l.liability_type='provident_fund' THEN 'statutory_pf_employer' WHEN l.liability_type='esi' THEN 'statutory_esi_employer' ELSE '' END),0) AS employer_assessed_minor
         FROM payroll_statutory_liabilities l JOIN payroll_runs r ON r.id=l.payroll_run_id AND r.company_id=l.company_id
         WHERE l.company_id=$1 ORDER BY l.due_date DESC LIMIT 500`,[req.user.company_id]);
-      res.json({liabilities:rows.rows.map(row=>({...row,assessed_minor:Number(row.assessed_minor),paid_minor:Number(row.paid_minor),outstanding_minor:Number(row.assessed_minor)-Number(row.paid_minor),employee_paid_minor:Number(row.employee_paid_minor),employer_paid_minor:Number(row.employer_paid_minor)}))});
+      res.json({liabilities:rows.rows.map(row=>({...row,assessed_minor:Number(row.assessed_minor),paid_minor:Number(row.paid_minor),outstanding_minor:Number(row.assessed_minor)-Number(row.paid_minor),employee_paid_minor:Number(row.employee_paid_minor),employer_paid_minor:Number(row.employer_paid_minor),employee_assessed_minor:Number(row.employee_assessed_minor),employer_assessed_minor:Number(row.employer_assessed_minor)}))});
     }catch{res.status(500).json({error:'Payroll statutory liabilities could not be loaded.'});}
   });
   router.post('/finance/payroll/liabilities/:id/pay',requireDepartment('finance'),requireAdmin,async(req,res)=>{
