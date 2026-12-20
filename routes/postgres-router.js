@@ -448,7 +448,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       await db.transaction(async client=>{
         await client.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',
           [id,req.user.company_id,fullName,email,title,department,String(req.body?.managerEmail||'').trim()||null,employmentType,status,req.body?.startDate||null,req.user.id]);
-        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_employee_created',id,JSON.stringify({fullName,email,title,department,employmentType,status,startDate:req.body?.startDate||null})]);
+        if(status==='active'){
+          for(const taskTitle of ['Complete employee documentation','Provision approved system access','Assign equipment and workspace','Complete policy and security orientation']){
+            await client.query('INSERT INTO hr_onboarding_tasks(id,company_id,employee_id,title,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$5)',[crypto.randomUUID(),req.user.company_id,id,taskTitle,req.user.id]);
+          }
+        }
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'workforce_employee_created',id,JSON.stringify({fullName,email,title,department,employmentType,status,startDate:req.body?.startDate||null,defaultOnboardingTasks:status==='active'?4:0})]);
         await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_created',sourceId:id,payload:{employeeId:id,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
       });
       res.status(201).json({id,created:true});
