@@ -68,6 +68,8 @@ test('Finance, Sales and HR are joined in permission-aware company intelligence'
 
 test('Sales and HR writes publish cross-department events', () => {
   assert.ok(router.includes('await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,'));
+  assert.ok(router.includes("eventType:config.event+'_status_changed'"));
+  assert.ok(eventEngine.includes('workforce_(attendance_recorded|leave_balance_created'));
   for (const event of ['sales_lead_created','sales_quote_created','workforce_attendance_recorded','workforce_requisition_created']) {
     assert.ok(eventEngine.includes(event), 'missing cross-department event '+event);
   }
