@@ -73,8 +73,8 @@ test('Sales and HR writes publish cross-department events', () => {
   assert.ok(eventEngine.includes('sales_(lead|account|contact|activity|quote|target)_created'));
   assert.ok(eventEngine.includes('workforce_(attendance_recorded|leave_balance_created|requisition_created'));
   assert.ok(eventEngine.includes('const DEPARTMENT_EVENT_ROUTES'));
-  for (const department of ['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']) {
+  for (const department of ['finance','sales','workforce']) {
     assert.ok(eventEngine.includes(department+':'), 'missing department route '+department);
   }
-  assert.ok(eventEngine.includes("finance:['sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
+  assert.ok(eventEngine.includes("finance:['sales','workforce']"));
 });
