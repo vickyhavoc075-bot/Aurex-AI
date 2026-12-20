@@ -106,12 +106,54 @@ export async function runPredictiveAnomalyScan(db,{asOf=new Date()}={}) {
   return created;
 }
 
+const ACTION_DEPARTMENTS = new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
+const BUDGET_METRICS = new Set(['revenue_target','expense_limit','cash_minimum','receivables_limit','payables_limit','gross_profit_target','inventory_limit','debt_limit','tax_liability_limit']);
+const validDate = value => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||'')) && !Number.isNaN(Date.parse(String(value)+'T00:00:00Z'));
+
+export function actionDepartment(type,payload={}){
+  if(type==='sales.set_next_action')return 'sales';
+  if(type==='finance.set_budget_target')return 'finance';
+  if(type==='workforce.review_leave_request')return 'workforce';
+  if(type==='department.create_work_item'||type==='department.update_work_item')return String(payload.department||'');
+  return '';
+}
+
 export function normalizeActionPayload(type,payload={}){
-  if(type!=='sales.set_next_action')throw new Error('This action type is not supported for approval execution.');
-  const opportunityId=String(payload.opportunityId||'').trim();
-  const nextAction=String(payload.nextAction||'').trim().slice(0,500);
-  if(!opportunityId||!nextAction)throw new Error('A sales opportunity and next action are required.');
-  return {opportunityId,nextAction};
+  if(type==='sales.set_next_action'){
+    const opportunityId=String(payload.opportunityId||'').trim();
+    const nextAction=String(payload.nextAction||'').trim().slice(0,500);
+    if(!opportunityId||!nextAction)throw new Error('A sales opportunity and next action are required.');
+    return {opportunityId,nextAction};
+  }
+  if(type==='finance.set_budget_target'){
+    const metric=String(payload.metric||'');
+    const label=String(payload.label||'').trim().slice(0,100);
+    const periodStart=String(payload.periodStart||''),periodEnd=String(payload.periodEnd||'');
+    const targetAmount=Number(payload.targetAmount);
+    if(!BUDGET_METRICS.has(metric)||!label||!validDate(periodStart)||!validDate(periodEnd)||periodEnd<periodStart||!Number.isFinite(targetAmount)||targetAmount<=0||targetAmount>1e12)throw new Error('A valid Finance budget metric, label, date range and positive target amount are required.');
+    return {metric,label,periodStart,periodEnd,targetAmount};
+  }
+  if(type==='workforce.review_leave_request'){
+    const leaveRequestId=String(payload.leaveRequestId||'').trim();
+    const decision=String(payload.decision||'').trim();
+    if(!leaveRequestId||!['approved','rejected'].includes(decision))throw new Error('A leave request and approve/reject decision are required.');
+    return {leaveRequestId,decision};
+  }
+  if(type==='department.create_work_item'){
+    const department=String(payload.department||'').trim();
+    const title=String(payload.title||'').trim().slice(0,180);
+    const description=String(payload.description||'').trim().slice(0,2000);
+    const priority=String(payload.priority||'normal');
+    const dueDate=payload.dueDate?String(payload.dueDate):null;
+    if(!ACTION_DEPARTMENTS.has(department)||!title||!['low','normal','high','critical'].includes(priority)||(dueDate&&!validDate(dueDate)))throw new Error('A supported department, title, priority and optional ISO due date are required.');
+    return {department,title,description,priority,dueDate};
+  }
+  if(type==='department.update_work_item'){
+    const department=String(payload.department||'').trim(),workItemId=String(payload.workItemId||'').trim(),status=String(payload.status||'');
+    if(!ACTION_DEPARTMENTS.has(department)||!workItemId||!['open','in_progress','blocked','completed','cancelled'].includes(status))throw new Error('A supported department, work item and valid status are required.');
+    return {department,workItemId,status};
+  }
+  throw new Error('This action type is not supported for approval execution.');
 }
 
 export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>{}}={}){
