@@ -814,6 +814,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   router.post('/tax/india/tds/calculate',(req,res)=>{
     try { res.json(calculateTds(req.body||{})); } catch(error) { res.status(400).json({error:error.message}); }
   });
+  router.get('/tax/india/documents',async(req,res)=>{
+    const rows=(await db.query('SELECT id,document_type,document_date,counterparty_name,counterparty_gstin,document_number,taxable_minor,cgst_minor,sgst_minor,igst_minor,cess_minor,tds_section,tds_rate,tds_base_minor,tds_minor,tax_period,review_status FROM india_tax_documents WHERE company_id=$1 ORDER BY document_date DESC,created_at DESC LIMIT 300',[req.user.company_id])).rows;
+    res.json({documents:rows.map(row=>({...row,taxable_minor:Number(row.taxable_minor),cgst_minor:Number(row.cgst_minor),sgst_minor:Number(row.sgst_minor),igst_minor:Number(row.igst_minor),cess_minor:Number(row.cess_minor),tds_base_minor:row.tds_base_minor==null?null:Number(row.tds_base_minor),tds_minor:row.tds_minor==null?null:Number(row.tds_minor)}))});
+  });
   router.post('/tax/india/documents',async(req,res)=>{
     try {
       const types=['sales_invoice','sales_credit_note','purchase_invoice','purchase_debit_note','tds_deduction','tds_deposit'];
