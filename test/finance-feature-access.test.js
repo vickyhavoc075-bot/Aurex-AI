@@ -7,6 +7,8 @@ test('bank statement review and fixed-asset routes require Banking access',()=>{
   for(const path of [
     '/banking/status',
     '/banking/consents',
+    '/banking/status',
+    '/banking/consents',
     '/bank-statement-lines/line-1/match',
     '/bank-statement-lines/line-1/post',
     '/ledger/accounts',
@@ -33,6 +35,7 @@ test('finance features map to their intended access keys',()=>{
   assert.equal(financeFeatureForRequest('/finance/dashboard-summary'),'finance.intelligence');
   assert.equal(financeFeatureForRequest('/finance/forecast-settings'),'finance.settings');
   assert.equal(financeFeatureForRequest('/finance/open-items'),'finance.working_capital');
+  assert.equal(financeFeatureForRequest('/tax/india/returns/prepare'),'finance.working_capital');
   assert.equal(financeFeatureForRequest('/tax/india/returns/prepare'),'finance.working_capital');
   assert.equal(financeFeatureForRequest('/ai/ask'),'finance.intelligence');
   assert.equal(financeFeatureForRequest('/ledger/audit-events'),'finance.activity');
