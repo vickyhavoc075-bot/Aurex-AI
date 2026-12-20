@@ -31,7 +31,8 @@ export function createPostgresDatabase({
   max = Number(process.env.PG_POOL_MAX || DEFAULT_POOL_MAX),
   idleTimeoutMillis = DEFAULT_IDLE_TIMEOUT_MS,
   connectionTimeoutMillis = DEFAULT_CONNECTION_TIMEOUT_MS,
-  applicationName = 'aurex-finance'
+  applicationName = 'aurex-finance',
+  ssl = process.env.DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: true }
 } = {}) {
   if (!connectionString) {
     throw new Error('DATABASE_URL is required for PostgreSQL mode. No local database fallback is permitted.');
@@ -47,7 +48,7 @@ export function createPostgresDatabase({
     idleTimeoutMillis,
     connectionTimeoutMillis,
     application_name: applicationName,
-    ssl: { rejectUnauthorized: true }
+    ssl
   });
 
   pool.on?.('error', error => {
