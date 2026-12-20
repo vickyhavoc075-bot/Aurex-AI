@@ -355,6 +355,10 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
   const fallback=()=>{
     const findings=(context.crossDepartment?.openMonitorFindings||[]).slice(0,8)
       .map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\n');
+    const integration=context.threeDepartmentIntegration||{};
+    const dependencySummary=(integration.dependencySignals||[]).slice(0,6).map(item=>'- '+item.signal+': '+item.interpretation+' ['+(item.departments.includes('finance')?'ledger, cash_forecast, ':'')+(item.departments.includes('sales')?'sales_operations, ':'')+(item.departments.includes('workforce')?'workforce_operations':'').replace(/, $/,'')+']').join('\n');
+    const anomalySummary=(integration.anomalies||[]).slice(0,6).map(item=>'- '+item.meaning+' ['+(item.evidence||[]).join(', ')+']').join('\n');
+    const workflowSummary=(integration.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' (suggestion only; approval required)').join('\n');
     return {
       answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\n\n'+
         'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\n'+
@@ -370,7 +374,11 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
         '; overdue onboarding tasks: '+(context.workforce?.operations?.overdueOnboardingTasks??'restricted')+' [workforce, workforce_operations].\n'+
         (context.crossDepartment?.integration?.financeSales?'Finance-Sales connection: '+JSON.stringify(context.crossDepartment.integration.financeSales)+' [ledger, cash_forecast, sales, sales_operations].\n':'')+
         (context.crossDepartment?.integration?.financeWorkforce?'Finance-HR connection: '+JSON.stringify(context.crossDepartment.integration.financeWorkforce)+' [ledger, cash_forecast, workforce, workforce_operations].\n':'')+
-        (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\nNo action was taken.',
+        (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\n'+
+        (dependencySummary?'Cross-department dependency signals:\n'+dependencySummary+'\n':'')+
+        (anomalySummary?'Cross-department and department anomalies:\n'+anomalySummary+'\n':'')+
+        (workflowSummary?'Suggested reviews (not created or executed):\n'+workflowSummary+'\n':'')+
+        'No action was taken.',
       provider:'rules_fallback',model:null
     };
   };
