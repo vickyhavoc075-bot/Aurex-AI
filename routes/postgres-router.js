@@ -14,7 +14,7 @@ import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgre
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
-import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization, calculateFxRevaluation } from '../finance-lifecycle.js';
+import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization, calculateFxRevaluation, validatePeriodClose } from '../finance-lifecycle.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
@@ -1619,6 +1619,99 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   };
 
 
+
+  router.get('/finance/periods',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,period_name,start_date,end_date,status,closed_by,closed_at,closing_journal_id,created_at FROM accounting_periods WHERE company_id=$1 ORDER BY start_date DESC',[req.user.company_id]);
+      res.json({periods:rows.rows});
+    }catch{res.status(500).json({error:'Accounting periods could not be loaded.'});}
+  });
+  router.post('/finance/periods',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const name=String(req.body?.periodName||'').trim().slice(0,80),start=String(req.body?.startDate||''),end=String(req.body?.endDate||'');
+      if(!name||!validFinanceDate(start)||!validFinanceDate(end)||end<start)return res.status(400).json({error:'Provide a period name and valid start/end dates.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const overlap=await client.query('SELECT id FROM accounting_periods WHERE company_id=$1 AND NOT(end_date<$2 OR start_date>$3) FOR UPDATE',[req.user.company_id,start,end]);
+        if(overlap.rowCount)throw Object.assign(new Error('Accounting periods cannot overlap.'),{status:409});
+        await client.query("INSERT INTO accounting_periods(id,company_id,period_name,start_date,end_date,status) VALUES($1,$2,$3,$4,$5,'open')",
+          [id,req.user.company_id,name,start,end]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'accounting_period_created',id,JSON.stringify({name,start,end})]);
+      });
+      res.status(201).json({created:true,id,periodName:name,startDate:start,endDate:end,status:'open'});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Accounting period could not be created.'});}
+  });
+  router.post('/finance/periods/:id/close',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const period=(await client.query('SELECT * FROM accounting_periods WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!period)return {status:404,error:'Accounting period not found.'};
+        if(!['open','reopened'].includes(period.status))return {status:409,error:'Only an open or reopened accounting period can be closed.'};
+        const [documents,bankLines,statutory,journals,payroll,bankReconciliations]=await Promise.all([
+          client.query("SELECT COUNT(*)::int AS count FROM company_documents WHERE company_id=$1 AND created_at::date BETWEEN $2 AND $3 AND review_status<>'rejected' AND posted_journal_id IS NULL",[req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM bank_statement_import_lines WHERE company_id=$1 AND line_date BETWEEN $2 AND $3 AND status='pending_review'",[req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM payroll_statutory_liabilities WHERE company_id=$1 AND due_date<=$2 AND paid_minor<assessed_minor AND status<>'disputed'",[req.user.company_id,period.end_date]),
+          client.query(`SELECT COUNT(*)::int AS count FROM journal_entries e
+            WHERE e.company_id=$1 AND e.entry_date BETWEEN $2 AND $3 AND
+            (e.total_debit_minor<>e.total_credit_minor OR
+             e.total_debit_minor<>(SELECT COALESCE(SUM(l.debit_minor),0) FROM journal_lines l WHERE l.company_id=e.company_id AND l.journal_entry_id=e.id) OR
+             e.total_credit_minor<>(SELECT COALESCE(SUM(l.credit_minor),0) FROM journal_lines l WHERE l.company_id=e.company_id AND l.journal_entry_id=e.id))`,
+            [req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM payroll_runs WHERE company_id=$1 AND period_start<=$3 AND period_end>=$2 AND status IN ('draft','approved')",[req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM bank_reconciliations WHERE company_id=$1 AND statement_end BETWEEN $2 AND $3 AND status<>'reconciled'",[req.user.company_id,period.start_date,period.end_date])
+        ]);
+        const blockers=validatePeriodClose({periodStart:period.start_date,periodEnd:period.end_date,
+          unpostedDocuments:Number(documents.rows[0]?.count||0)+Number(payroll.rows[0]?.count||0),
+          unreconciledBankLines:Number(bankLines.rows[0]?.count||0)+Number(bankReconciliations.rows[0]?.count||0),
+          unpaidStatutoryLiabilities:Number(statutory.rows[0]?.count||0),unbalancedJournalCount:Number(journals.rows[0]?.count||0)});
+        if(!blockers.canClose)return {status:409,error:'Accounting period has unresolved close blockers.',blockers:blockers.blockers};
+        let closingJournalId=null;
+        if(req.body?.yearEndClose===true){
+          const accounts=(await client.query(`SELECT a.code,a.account_type,a.normal_balance,
+            COALESCE(SUM(l.debit_minor),0) AS debits,COALESCE(SUM(l.credit_minor),0) AS credits
+            FROM ledger_accounts a LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
+            LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id AND e.entry_date BETWEEN $2 AND $3
+            WHERE a.company_id=$1 AND a.account_type IN ('income','contra_income','expense')
+            GROUP BY a.code,a.account_type,a.normal_balance ORDER BY a.code`,
+            [req.user.company_id,period.start_date,period.end_date])).rows;
+          const closingLines=[];let totalRevenue=0,totalExpense=0;
+          for(const account of accounts){
+            const debits=Number(account.debits||0),credits=Number(account.credits||0);
+            const balance=account.account_type==='income'?credits-debits:debits-credits;
+            if(account.account_type==='income')totalRevenue+=balance;else totalExpense+=balance;
+            if(balance>0)closingLines.push(account.account_type==='income'?{code:account.code,debit:balance,credit:0}:{code:account.code,debit:0,credit:balance});
+            else if(balance<0)closingLines.push(account.account_type==='income'?{code:account.code,debit:0,credit:-balance}:{code:account.code,debit:-balance,credit:0});
+          }
+          const netIncome=totalRevenue-totalExpense;
+          if(netIncome>0)closingLines.push({code:'3100',debit:0,credit:netIncome});
+          else if(netIncome<0)closingLines.push({code:'3100',debit:-netIncome,credit:0});
+          const debits=closingLines.reduce((n,line)=>n+line.debit,0),credits=closingLines.reduce((n,line)=>n+line.credit,0);
+          if(debits!==credits)throw new Error('Year-end closing journal did not balance. Period remains open.');
+          if(closingLines.length){
+            const retained=await client.query("SELECT code FROM ledger_accounts WHERE company_id=$1 AND code='3100'",[req.user.company_id]);
+            if(!retained.rowCount)throw new Error('Retained earnings account 3100 is missing.');
+            closingJournalId=crypto.randomUUID();
+            const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+            await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+              VALUES($1,$2,$3,$4,'year_end_close',$5,$6,$7,$8)`,
+              [closingJournalId,req.user.company_id,period.end_date,company.base_currency,period.id,'Year-end close · '+period.period_name,debits,credits]);
+            for(const [index,line] of closingLines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+              [closingJournalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'Year-end profit and loss closing']);
+          }
+        }
+        await client.query("UPDATE accounting_periods SET status='closed',closed_by=$1,closed_at=now(),closing_journal_id=$2 WHERE id=$3 AND company_id=$4",
+          [req.user.id,closingJournalId,period.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'accounting_period_closed',period.id,JSON.stringify({periodName:period.period_name,yearEndClose:req.body?.yearEndClose===true,closingJournalId})]);
+        return {status:200,closed:true,id:period.id,closingJournalId,yearEndClose:req.body?.yearEndClose===true};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error,blockers:result.blockers});
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Accounting period could not be closed.'});}
+  });
   router.get('/finance/recurring',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query('SELECT id,document_type,party_key,currency,frequency,interval_count,next_run_date,end_date,last_generated_date,status,created_at,updated_at FROM recurring_finance_documents WHERE company_id=$1 ORDER BY next_run_date',[req.user.company_id]);
