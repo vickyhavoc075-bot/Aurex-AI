@@ -308,12 +308,17 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       const current=await one(client,'SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2',[companyId,settlementSource.journal_entry_id]);
       if(settlementAmountMinor<=0||num(current?.amount_minor)+settlementAmountMinor>settlementSource.original_minor)reject('The remaining balance changed before posting. Refresh and retry with the correct amount.');
     }
-    await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor]);
+    await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor,
+        transaction_currency,foreign_total_minor,exchange_rate,fx_rate_source,fx_rate_date,fx_rate_fetched_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [journalId,companyId,journal.date,journal.currency,journal.sourceType,journal.sourceId,journal.description,journal.totalDebitMinor,journal.totalCreditMinor,
+        journal.transactionCurrency,journal.foreignTotalMinor,journal.exchangeRate,journal.fxRateSource,journal.fxRateDate,journal.fxRateFetchedAt]);
     if(journal.externalReference&&['customer_invoice','supplier_bill','tax_liability','supplier_advance','customer_advance'].includes(journal.sourceType)) {
-      await client.query('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id,due_date,expected_date) VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [companyId,journal.sourceType,party,reference,journalId,dueDate,expectedDate]);
+      await client.query(`INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id,due_date,expected_date,
+          transaction_currency,foreign_amount_minor,exchange_rate,fx_rate_source,fx_rate_date)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [companyId,journal.sourceType,party,reference,journalId,dueDate,expectedDate,journal.transactionCurrency,
+          journal.foreignTotalMinor,journal.exchangeRate,journal.fxRateSource,journal.fxRateDate]);
     }
     for(const [index,line] of journal.lines.entries()) {
       await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
@@ -337,8 +342,11 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       await client.query('INSERT INTO ledger_movements(id,company_id,source_type,party_key,external_reference,amount_minor,tax_minor,journal_entry_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
         [crypto.randomUUID(),companyId,journal.sourceType,party,reference,amountMinor,taxMinor,journalId]);
     }
-    if(settlementSource)await client.query('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES($1,$2,$3,$4,$5)',
-      [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType]);
+    if(settlementSource)await client.query(`INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type,
+        transaction_currency,foreign_amount_minor,carrying_amount_minor,settlement_exchange_rate,fx_rate_source,fx_rate_date)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType,journal.transactionCurrency,
+        journal.foreignTotalMinor,journal.totalDebitMinor,journal.exchangeRate,journal.fxRateSource,journal.fxRateDate]);
 
     if(recurringContext){
       await client.query('INSERT INTO recurring_finance_document_runs(id,company_id,schedule_id,scheduled_date,generated_journal_id) VALUES($1,$2,$3,$4,$5)',
