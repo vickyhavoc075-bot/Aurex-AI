@@ -1677,7 +1677,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const date=from.toISOString().slice(0,10);
       const [employees,attendance,leaves,shifts]=await Promise.all([
         db.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
-        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2",[req.user.company_id,date]),
+        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date BETWEEN $2::date AND $3::date",[req.user.company_id,date,to.toISOString().slice(0,10)]),
         db.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,date,to.toISOString().slice(0,10)]),
         db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3 AND shift_end>$2",[req.user.company_id,from.toISOString(),to.toISOString()])
       ]);
@@ -2024,7 +2024,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           signalStillActive=Boolean(check?.active);
         }
         if(!signalStillActive)return {status:409,error:'The source dependency is no longer active. Refresh intelligence and propose a new workflow.'};
-        await enforceCompanyPolicy(client,req,{department:'sales',action:'workflow.approve',payload:{workflowType:workflow.workflow_type,status:'approved'},evidence:parseJsonArray(workflow.evidence_json)});
+        for(const department of template.departments)await enforceCompanyPolicy(client,req,{department,action:'workflow.approve',payload:{workflowType:workflow.workflow_type,status:'approved'},evidence:parseJsonArray(workflow.evidence_json)});
         const steps=(await client.query('SELECT * FROM business_workflow_steps WHERE workflow_id=$1 AND company_id=$2 ORDER BY sequence_no FOR UPDATE',[workflow.id,req.user.company_id])).rows;
         if(steps.length!==template.steps.length||steps.some((step,index)=>step.department!==template.steps[index].department))throw new Error('Workflow step integrity check failed.');
         const created=[];
