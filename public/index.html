@@ -597,7 +597,19 @@ html,body{overflow-x:auto}
     <input id="ai-question" type="text" required maxlength="1500" placeholder="e.g. Why is my cash position at risk?" style="flex:1;min-width:220px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
     <button class="btn" id="ai-send" type="submit">Ask BUSINEST</button>
   </form>
-  <p class="sub" id="ai-status" style="margin-top:8px">AI responses are advisory. Verify figures and approve all real-world actions separately.</p>
+  <p class="sub" id="ai-status" style="margin-top:8px">AI uses verified server-side company records. Recommendations are advisory; real-world actions require approval.</p>
+  <div id="ai-action-panel" class="ins" hidden style="margin-top:14px">
+    <h3 style="margin-top:0">Approval queue · Sales</h3>
+    <p class="sub">BUSINEST can prepare a Sales follow-up update. Nothing changes until an authorised user approves it.</p>
+    <form id="ai-action-form" style="display:grid;gap:8px">
+      <select id="ai-action-opportunity" required style="padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"><option value="">Choose a sales opportunity</option></select>
+      <input id="ai-action-next" required maxlength="500" placeholder="Proposed next action" style="padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
+      <textarea id="ai-action-rationale" required maxlength="1200" placeholder="Evidence and reason for this recommendation" style="padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)"></textarea>
+      <button class="btn" type="submit">Submit for approval</button>
+    </form>
+    <p class="sub" id="ai-action-status" aria-live="polite"></p>
+    <div id="ai-action-list" style="display:grid;gap:8px"></div>
+  </div>
 </section>
 
 </main>
@@ -1633,6 +1645,72 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
     }catch(err){ add('assistant','I could not complete that request: '+err.message); status.textContent='Check server setup and API configuration.'; }
     finally{send.disabled=false;question.focus();}
   });
+})();
+</script>
+
+<script>
+(function(){
+  const panel=document.getElementById('ai-action-panel');
+  const form=document.getElementById('ai-action-form');
+  if(!panel||!form)return;
+  const employee=window.aurexEmployee||{};
+  const allowed=['admin','developer'].includes(employee.role)||(Array.isArray(employee.departments)&&employee.departments.includes('sales'));
+  if(!allowed)return;
+  panel.hidden=false;
+  const opportunitySelect=document.getElementById('ai-action-opportunity');
+  const nextInput=document.getElementById('ai-action-next');
+  const rationaleInput=document.getElementById('ai-action-rationale');
+  const status=document.getElementById('ai-action-status');
+  const list=document.getElementById('ai-action-list');
+  async function load(){
+    try{
+      const [salesRes,actionsRes]=await Promise.all([fetch('/api/departments/sales/opportunities'),fetch('/api/ai/actions')]);
+      const sales=await salesRes.json(),actions=await actionsRes.json();
+      if(!salesRes.ok)throw new Error(sales.error||'Sales opportunities unavailable');
+      if(!actionsRes.ok)throw new Error(actions.error||'Approval queue unavailable');
+      const previous=opportunitySelect.value;
+      opportunitySelect.replaceChildren(new Option('Choose a sales opportunity',''));
+      (sales.opportunities||[]).forEach(item=>opportunitySelect.add(new Option(item.name+' · '+item.customer_name+' · '+item.stage,item.id)));
+      if(previous)opportunitySelect.value=previous;
+      list.replaceChildren();
+      (actions.actions||[]).forEach(item=>{
+        const card=document.createElement('div');card.className='ins';
+        const title=document.createElement('b');title.textContent=item.action_type+' · '+item.status;
+        const detail=document.createElement('p');detail.textContent=(item.rationale||'')+' · '+((item.payload_json||{}).nextAction||'');
+        card.append(title,detail);
+        if(item.status==='pending'){
+          const approve=document.createElement('button');approve.type='button';approve.className='btn';approve.textContent='Approve & execute';
+          approve.addEventListener('click',()=>decide(item.id,'approve'));
+          const reject=document.createElement('button');reject.type='button';reject.className='btn secondary';reject.textContent='Reject';
+          reject.addEventListener('click',()=>decide(item.id,'reject'));
+          card.append(approve,reject);
+        }
+        if(item.outcome_json&&item.outcome_json.verified){const verified=document.createElement('p');verified.textContent='Outcome verified: '+item.outcome_json.value;card.append(verified);}
+        list.append(card);
+      });
+    }catch(error){status.textContent=error.message;}
+  }
+  async function decide(id,decision){
+    try{
+      const response=await fetch('/api/ai/actions/'+encodeURIComponent(id)+'/'+decision,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Approval update failed');
+      status.textContent=decision==='approve'?'Action executed and outcome verified.':'Action rejected.';
+      await load();
+    }catch(error){status.textContent=error.message;}
+  }
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    try{
+      const response=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        actionType:'sales.set_next_action',payload:{opportunityId:opportunitySelect.value,nextAction:nextInput.value.trim()},
+        rationale:rationaleInput.value.trim(),evidenceIds:['sales']
+      })});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Proposal could not be submitted');
+      status.textContent='Proposal saved. It has not been executed; approval is required.';
+      nextInput.value='';rationaleInput.value='';await load();
+    }catch(error){status.textContent=error.message;}
+  });
+  load();
 })();
 </script>
 
