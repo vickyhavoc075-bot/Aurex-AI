@@ -55,7 +55,7 @@ export function detectThreeDepartmentDependencies({finance={},sales={},workforce
   const signals=[];
   if(Number(sales.pendingDeliveryCommitments||0)>0&&Number(workforce.availableHeadcount||0)<Number(sales.requiredHeadcount||0))signals.push({id:'sales_workforce_capacity',severity:'high',departments:['sales','workforce'],evidence:['sales_delivery_commitments','workforce_capacity'],interpretation:'Known delivery demand exceeds currently available workforce headcount.'});
   if(Number(workforce.openRequisitionHeadcount||0)>0&&Number(finance.approvedHiringBudgetMinor||0)===0)signals.push({id:'finance_workforce_hiring',severity:'medium',departments:['finance','workforce'],evidence:['workforce_requisitions','finance_approved_budget'],interpretation:'Open hiring demand exists but no approved hiring budget evidence was supplied.'});
-  if(Number(sales.overdueReceivablesMinor||0)>0&&Number(finance.cashForecastMinimumMinor||0)<Number(finance.minimumCashBufferMinor||0))signals.push({id:'finance_sales_cash_collection',severity:'high',departments:['finance','sales'],evidence:['sales_receivables','finance_cash_forecast'],interpretation:'Overdue customer balances coincide with a forecast cash-buffer shortfall; this is correlation, not proven causation.'});
+  if(Number(finance.overdueReceivablesMinor||0)>0&&Number(finance.cashForecastMinimumMinor||0)<Number(finance.minimumCashBufferMinor||0))signals.push({id:'finance_sales_cash_collection',severity:'high',departments:['finance','sales'],evidence:['sales_receivables','finance_cash_forecast'],interpretation:'Overdue customer balances coincide with a forecast cash-buffer shortfall; this is correlation, not proven causation.'});
   return signals;
 }
 
