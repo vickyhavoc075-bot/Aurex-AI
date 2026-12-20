@@ -30,7 +30,7 @@ test('AI actions validate Sales Finance HR and all nine department work-item act
 test('seasonal anomaly detector uses seasonal median and robust MAD baseline',()=>{
   const history=[{period:'2024-12-01',value:100000},{period:'2025-12-01',value:105000},{period:'2026-10-01',value:99000},{period:'2026-11-01',value:101000}];
   const result=detectRobustSeasonalAnomaly({currentValue:220000,elapsedDays:20,month:12,history,direction:'increase'});
-  assert.equal(result.detected,true);assert.equal(result.seasonal,true);assert.equal(result.sampleSize,2);
+  assert.equal(result.detected,true,'detection result: '+JSON.stringify(result));assert.equal(result.seasonal,true,'seasonal result: '+JSON.stringify(result));assert.equal(result.sampleSize,2,'sample size result: '+JSON.stringify(result));
 });
 
 test('predictive scan creates tenant-scoped robust seasonal expense anomaly',async()=>{
