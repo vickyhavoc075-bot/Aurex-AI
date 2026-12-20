@@ -120,3 +120,31 @@ export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>
   timer.unref?.();
   return {tick,stop(){stopped=true;clearInterval(timer);}};
 }
+
+export async function runReliableAiAnalysis(openai,context,question,{model=process.env.OPENAI_MODEL||'gpt-6.2-astra'}={}){
+  const fallback=()=>{
+    const findings=(context.crossDepartment?.openMonitorFindings||[]).slice(0,8)
+      .map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\\n');
+    return {
+      answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\\n\\n'+
+        'Company: '+context.company.name+' [ledger]. Date: '+context.company.asOf+'.\\n'+
+        'Open sales opportunities: '+(context.sales?context.sales.openOpportunities:'restricted')+
+        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+' [sales].\\n'+
+        'Active employees: '+(context.workforce?context.workforce.activeEmployees:'restricted')+
+        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+' [workforce].\\n'+
+        (findings?'Monitor findings:\\n'+findings:'No open monitor findings [monitor].')+'\\nNo action was taken.',
+      provider:'rules_fallback',model:null
+    };
+  };
+  if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  try{
+    const response=await openai.responses.create({model,instructions,
+      input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\\n'+JSON.stringify(context)+'\\nQUESTION:\\n'+question}],store:false});
+    const answer=String(response.output_text||'').trim();
+    if(!answer)throw new Error('The AI provider returned an empty response.');
+    return {answer,provider:'openai',model};
+  }catch(error){
+    return {...fallback(),failureReason:'provider_request_failed'};
+  }
+}
