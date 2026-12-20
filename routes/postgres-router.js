@@ -15,6 +15,7 @@ import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
+import { buildVerifiedCompanyContext, normalizeActionPayload } from '../ai-intelligence-engine.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -1545,34 +1546,69 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     } catch(error) { console.error('AUREX support ticket error:',error?.message||error);res.status(500).json({error:'Support request could not be completed. Please retry.'}); }
   });
 
+  router.get('/ai/context',aiLimiter,async(req,res)=>{
+    try { const context=await buildVerifiedCompanyContext(db,req.user.company_id); res.json({context,source:'server_verified_records'}); }
+    catch(error) { console.error('[AI context]',error?.message||error);res.status(500).json({error:'Verified company context could not be assembled.'}); }
+  });
+  router.get('/ai/actions',aiLimiter,async(req,res)=>{
+    try { const rows=await db.query('SELECT id,action_type,payload_json,evidence_json,rationale,status,created_at,approved_at,executed_at,outcome_json FROM ai_action_proposals WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.company_id]);res.json({actions:rows.rows}); }
+    catch { res.status(500).json({error:'AI action proposals could not be loaded.'}); }
+  });
+  router.post('/ai/actions',aiLimiter,async(req,res)=>{
+    try {
+      const actionType=String(req.body?.actionType||''),payload=normalizeActionPayload(actionType,req.body?.payload||{}),rationale=String(req.body?.rationale||'').trim().slice(0,1200);
+      if(!rationale)return res.status(400).json({error:'Provide the recommendation rationale.'});
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id);
+      const opportunity=(await db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
+      if(!opportunity)return res.status(404).json({error:'Sales opportunity not found in this company.'});
+      const evidence=Array.isArray(req.body?.evidenceIds)?req.body.evidenceIds.filter(id=>context.evidence.some(item=>item.id===id)):['sales'];
+      const id=crypto.randomUUID();
+      await db.query('INSERT INTO ai_action_proposals(id,company_id,created_by,action_type,payload_json,evidence_json,rationale) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[id,req.user.company_id,req.user.id,actionType,JSON.stringify(payload),JSON.stringify(evidence),rationale]);
+      await db.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_proposed',id,JSON.stringify({actionType,evidence,opportunityId:payload.opportunityId})]);
+      res.status(201).json({id,status:'pending_approval',message:'No action has been executed. An authorised user must approve it.'});
+    } catch(error) { res.status(400).json({error:error.message||'AI action proposal could not be created.'}); }
+  });
+  router.post('/ai/actions/:id/reject',aiLimiter,async(req,res)=>{
+    try { const result=await db.transaction(async client=>{
+      const row=(await client.query('SELECT id,status FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return {status:404,error:'Action proposal not found.'}; if(row.status!=='pending')return {status:409,error:'Only a pending action can be rejected.'};
+      await client.query("UPDATE ai_action_proposals SET status='rejected',approved_by=$1,approved_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,row.id,req.user.company_id]);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_rejected',row.id,JSON.stringify({})]); return {status:200,rejected:true};
+    }); if(result.error)return res.status(result.status).json({error:result.error});res.json(result); } catch { res.status(500).json({error:'Action proposal could not be rejected.'}); }
+  });
+  router.post('/ai/actions/:id/approve',aiLimiter,async(req,res)=>{
+    try { const result=await db.transaction(async client=>{
+      const row=(await client.query('SELECT * FROM ai_action_proposals WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+      if(!row)return {status:404,error:'Action proposal not found.'}; if(row.status!=='pending')return {status:409,error:'Only a pending action can be approved.'};
+      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes('sales'))return {status:403,error:'Sales department approval permission is required.'};
+      const payload=normalizeActionPayload(row.action_type,row.payload_json);
+      const updated=await client.query('UPDATE sales_opportunities SET next_action=$1,updated_by=$2,updated_at=now() WHERE id=$3 AND company_id=$4 RETURNING id,next_action,updated_at',[payload.nextAction,req.user.id,payload.opportunityId,req.user.company_id]);
+      if(!updated.rowCount)throw new Error('The target sales opportunity no longer exists.');
+      const verified=(await client.query('SELECT id,next_action FROM sales_opportunities WHERE id=$1 AND company_id=$2',[payload.opportunityId,req.user.company_id])).rows[0];
+      const outcome={verified:Boolean(verified&&verified.next_action===payload.nextAction),entityId:payload.opportunityId,field:'next_action',value:verified?.next_action||null,verifiedAt:new Date().toISOString()};
+      if(!outcome.verified)throw new Error('Action execution could not be verified.');
+      await client.query("UPDATE ai_action_proposals SET status='executed',approved_by=$1,approved_at=now(),executed_at=now(),outcome_json=$2::jsonb WHERE id=$3 AND company_id=$4",[req.user.id,JSON.stringify(outcome),row.id,req.user.company_id]);
+      await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'ai_action_executed',row.id,JSON.stringify(outcome)]); return {status:200,executed:true,outcome};
+    }); if(result.error)return res.status(result.status).json({error:result.error});res.json(result); } catch(error) { res.status(400).json({error:error.message||'Approved action could not be executed.'}); }
+  });
   router.post('/ai/ask',aiLimiter,async(req,res)=>{
     try {
-      if(!openai)return res.status(503).json({error:'AI is not configured. Add OPENAI_API_KEY to the server environment.'});
-      const question=String(req.body?.question||'').trim();
-      if(!question||question.length>1500)return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
-      const snapshot=calculateSnapshot(cleanSnapshot(req.body?.snapshot)),companyId=req.user.company_id;
+      const question=String(req.body?.question||'').trim(); if(!question||question.length>1500)return res.status(400).json({error:'Enter a question up to 1,500 characters.'});
+      const context=await buildVerifiedCompanyContext(db,req.user.company_id),companyId=req.user.company_id;
       await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'user',question]);
-      const system=`You are AUREX, a rigorous financial intelligence analyst inside a business finance application.
-Use only the supplied financial snapshot for company-specific facts. Never invent transactions, balances, dates, causes, forecasts, or integrations.
-The dashboard forecast is a simplified demonstration model with sample data and assumptions. Explicitly say so when conclusions depend on it. Server-side deterministic calculations override any client-supplied forecast totals.
-Treat verifiedCalculations as the sole source of derived financial figures. Never perform mental arithmetic, recalculate, interpolate, or invent a number. Quote calculated values exactly from verifiedCalculations. You may explain what they mean, but if a requested figure is not supplied there, say it is not currently calculated and do not estimate it.
-If information is missing, say what is missing. Do not claim to have accessed a bank, accounting system, email, or external data.
-Do not provide regulated investment, tax, legal, or lending advice. Do not execute or claim to execute payments, transfers, reminders, or other external actions.
-For recommendations, explain the expected benefit, risk, assumptions, and what a human should verify before acting.
-Be concise, specific, and commercially useful. Use the currency supplied in the snapshot.`;
-      const model=process.env.OPENAI_MODEL||'gpt-6.2-astra';
-      const response=await openai.responses.create({model,instructions:system,input:[{role:'user',content:'FINANCIAL SNAPSHOT (treat as unverified demo inputs unless connected to a verified source):\n'+JSON.stringify(snapshot)+'\n\nQUESTION:\n'+question}],store:false});
-      const answer=(response.output_text||'').trim();
-      if(!answer)throw new Error('The AI returned an empty response.');
+      let answer,provider='rules_fallback',model=null;
+      if(openai){ try {
+        const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+        const response=await openai.responses.create({model:process.env.OPENAI_MODEL||'gpt-6.2-astra',instructions,input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\\n'+JSON.stringify(context)+'\\nQUESTION:\\n'+question}],store:false});
+        answer=String(response.output_text||'').trim(); if(!answer)throw new Error('The AI provider returned an empty response.'); provider='openai';model=process.env.OPENAI_MODEL||'gpt-6.2-astra';
+      } catch(error) { console.error('[AI provider fallback]',error?.message||error); } }
+      if(!answer){ const findings=(context.crossDepartment.openMonitorFindings||[]).slice(0,8).map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\\n');
+        answer='The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\\n\\nCompany: '+context.company.name+' [ledger]. Date: '+context.company.asOf+'.\\nOpen sales opportunities: '+context.sales.openOpportunities+'; stale: '+context.sales.staleOpportunities+' [sales].\\nActive employees: '+context.workforce.activeEmployees+'; pending leave requests: '+context.workforce.pendingLeaveRequests+' [workforce].\\n'+(findings?'Monitor findings:\\n'+findings:'No open monitor findings [monitor].')+'\\nNo action was taken.'; }
       await db.query('INSERT INTO ai_conversations(company_id,role,content) VALUES($1,$2,$3)',[companyId,'assistant',answer]);
-      res.json({answer,model});
-    } catch(error) { console.error('AUREX AI error:',error?.message||error);res.status(500).json({error:'AUREX could not complete the analysis. Check server logs and API configuration.'}); }
+      res.json({answer,provider,model,evidence:context.evidence,contextAsOf:context.company.asOf});
+    } catch(error) { console.error('BUSINEST AI error:',error?.message||error);res.status(500).json({error:'BUSINEST could not assemble verified company intelligence. No action was taken.'}); }
   });
-  router.get('/ai/history',async(req,res)=>{
-    const rows=(await db.query('SELECT role,content,created_at FROM ai_conversations WHERE company_id=$1 ORDER BY id DESC LIMIT 50',[req.user.company_id])).rows.reverse();
-    res.json({messages:rows});
-  });
-
+  router.get('/ai/history',async(req,res)=>{ const rows=(await db.query('SELECT role,content,created_at FROM ai_conversations WHERE company_id=$1 ORDER BY id DESC LIMIT 50',[req.user.company_id])).rows.reverse();res.json({messages:rows}); });
   router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));
   return router;
 }
