@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeActionPayload, actionDepartment, detectRobustSeasonalAnomaly, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { normalizeActionPayload, actionDepartment, hasDepartmentAccess, detectRobustSeasonalAnomaly, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 
 test('AI actions validate Sales Finance HR and all nine department work-item actions',()=>{
   assert.deepEqual(normalizeActionPayload('sales.set_next_action',{opportunityId:'opp-1',nextAction:'Call customer'}),{opportunityId:'opp-1',nextAction:'Call customer'});
@@ -16,6 +16,16 @@ test('AI actions validate Sales Finance HR and all nine department work-item act
   assert.throws(()=>normalizeActionPayload('finance.make_payment',{amount:500}),/not supported/);
   assert.throws(()=>normalizeActionPayload('sales.set_next_action',{opportunityId:'',nextAction:'Call'}),/required/);
   assert.throws(()=>normalizeActionPayload('department.create_work_item',{department:'unknown',title:'Bad'}),/supported department/);
+  const recordTypes={inventory:'stock_item',procurement:'purchase_request',customer_success:'service_case',operations:'incident',risk:'control',strategy:'initiative'};
+  for(const [department,recordType] of Object.entries(recordTypes)){
+    const record=normalizeActionPayload('department.create_record',{department,recordType,title:'Example record',status:'open',details:{source:'test'}});
+    assert.equal(record.department,department);
+    assert.equal(actionDepartment('department.create_record',record),department);
+  }
+  assert.equal(hasDepartmentAccess('user',['finance'],'finance'),true);
+  assert.equal(hasDepartmentAccess('user',['finance'],'workforce'),false);
+  assert.equal(hasDepartmentAccess('admin',[],'risk'),true);
+
 });
 test('seasonal anomaly detector uses seasonal median and robust MAD baseline',()=>{
   const history=[{period:'2024-12-01',value:100000},{period:'2025-12-01',value:105000},{period:'2026-10-01',value:99000},{period:'2026-11-01',value:101000}];
