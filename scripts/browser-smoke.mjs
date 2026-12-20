@@ -370,7 +370,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
     assert.equal(horizontalOverflow, false, `${label}: page has horizontal viewport overflow`);
     assert.deepEqual(pageErrors, [], `${label}: uncaught browser errors`);
 
-    process.stdout.write(`PASS ${label}: login, department entry, allowed Finance tab access, account menu, settings, visible button hit targets, and viewport width.\n`);
+    process.stdout.write(`PASS ${label}: login, Finance permissions, Sales pipeline, Workforce employee editing and leave approval, account settings, button hit targets, and phone viewport.\n`);
   } finally {
     await context.close();
     await browser.close();
