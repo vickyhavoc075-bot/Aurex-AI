@@ -1746,7 +1746,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const [opportunity,employees,attendance,leaves,shifts]=await Promise.all([
         db.query('SELECT id FROM sales_opportunities WHERE id=$1 AND company_id=$2',[opportunityId,req.user.company_id]),
         db.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
-        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2",[req.user.company_id,from.toISOString().slice(0,10)]),
+        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date BETWEEN $2::date AND $3::date",[req.user.company_id,from.toISOString().slice(0,10),to.toISOString().slice(0,10)]),
         db.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,from.toISOString().slice(0,10),to.toISOString().slice(0,10)]),
         db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3 AND shift_end>$2",[req.user.company_id,from.toISOString(),to.toISOString()])
       ]);
@@ -1846,6 +1846,34 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.setHeader('Content-Disposition','attachment; filename="'+String(row.file_name).replace(/["\\\\\\r\\n]/g,'_')+'"');
       res.send(bytes);
     }catch{res.status(500).json({error:'Employee document could not be downloaded.'});}
+  });
+
+  router.get('/departments/workforce/capacity-forecasts',workforceAccess,salesAccess,userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,forecast_period_start,forecast_period_end,department_label,required_headcount,available_headcount,demand_evidence_json,assumptions_json,confidence,created_at FROM hr_capacity_forecasts WHERE company_id=$1 ORDER BY forecast_period_start DESC LIMIT 200',[req.user.company_id]);
+      res.json({forecasts:rows.rows});
+    }catch{res.status(500).json({error:'Workforce capacity forecasts could not be loaded.'});}
+  });
+  router.post('/departments/workforce/capacity-forecasts',workforceAccess,salesAccess,userLimiter,async(req,res)=>{
+    try{
+      const start=String(req.body?.periodStart||''),end=String(req.body?.periodEnd||''),department=String(req.body?.departmentLabel||'Delivery');
+      if(!validDate(start)||!validDate(end)||end<start||!department.trim()||department.length>120)return res.status(400).json({error:'Provide a valid forecast period and department label.'});
+      const [employees,attendance,leaves,shifts,commitments]=await Promise.all([
+        db.query("SELECT id,status FROM hr_employees WHERE company_id=$1 AND status='active'",[req.user.company_id]),
+        db.query("SELECT employee_id,status FROM hr_attendance WHERE company_id=$1 AND attendance_date BETWEEN $2::date AND $3::date",[req.user.company_id,start,end]),
+        db.query("SELECT employee_id,start_date,end_date FROM hr_leave_requests WHERE company_id=$1 AND status='approved' AND start_date<=$3::date AND end_date>=$2::date",[req.user.company_id,start,end]),
+        db.query("SELECT employee_id,shift_start,shift_end,status FROM hr_shift_assignments WHERE company_id=$1 AND status IN ('scheduled','confirmed') AND shift_start<$3::timestamptz AND shift_end>=$2::timestamptz",[req.user.company_id,end+'T23:59:59Z',start+'T00:00:00Z']),
+        db.query("SELECT id,required_headcount,commitment_title,delivery_start,delivery_end FROM sales_delivery_commitments WHERE company_id=$1 AND status NOT IN ('rejected','cancelled','fulfilled') AND delivery_start<=$3::timestamptz AND delivery_end>=$2::timestamptz",[req.user.company_id,end+'T23:59:59Z',start+'T00:00:00Z'])
+      ]);
+      const capacity=calculateWorkforceCapacity({employees:employees.rows,attendance:attendance.rows,approvedLeaves:leaves.rows,shifts:shifts.rows,start:start+'T00:00:00Z',end:end+'T23:59:59Z'});
+      const required=commitments.rows.reduce((sum,row)=>sum+Number(row.required_headcount||0),0);
+      if(!Number.isSafeInteger(required))return res.status(409).json({error:'Recorded delivery demand exceeds safe calculation limits.'});
+      const id=crypto.randomUUID(),evidence=commitments.rows.map(row=>({id:row.id,title:row.commitment_title,requiredHeadcount:Number(row.required_headcount),deliveryStart:row.delivery_start,deliveryEnd:row.delivery_end}));
+      const assumptions=['Only recorded, active delivery commitments are included; uncommitted pipeline demand is excluded.','Headcount is an aggregate and does not certify skill fit, productivity or employee consent.','Availability is conservative across the entire selected period.'];
+      await db.query('INSERT INTO hr_capacity_forecasts(id,company_id,forecast_period_start,forecast_period_end,department_label,required_headcount,available_headcount,demand_evidence_json,assumptions_json,confidence,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,1,$10)',[id,req.user.company_id,start,end,department.trim(),required,capacity.availableHeadcount,JSON.stringify(evidence),JSON.stringify(assumptions),req.user.id]);
+      await db.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,'workforce_capacity_forecast_created',$3,$4::jsonb)",[req.user.company_id,req.user.id,id,JSON.stringify({periodStart:start,periodEnd:end,requiredHeadcount:required,availableHeadcount:capacity.availableHeadcount,evidence:commitments.rows.map(row=>row.id)})]);
+      res.status(201).json({id,requiredHeadcount:required,availableHeadcount:capacity.availableHeadcount,shortfall:Math.max(0,required-capacity.availableHeadcount),evidence,assumptions});
+    }catch(error){res.status(400).json({error:error.message||'Workforce capacity forecast could not be created.'});}
   });
 
   router.get('/departments/workforce/shifts',workforceAccess,userLimiter,async(req,res)=>{
