@@ -2570,6 +2570,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       const id=crypto.randomUUID();values.push(id,req.user.company_id);
       for(const [key,column] of fields){
         let value=body[key];
+        // Empty optional datetime inputs must be stored as SQL NULL, not an invalid empty timestamp.
+        if(['dueAt','checkIn','checkOut'].includes(key)&&value==='')value=null;
         if(['email','billingEmail','ownerEmail','hiringManagerEmail','reviewerEmail'].includes(key)&&value&&!validEmail(String(value)))return res.status(400).json({error:'Enter a valid email address.'});
         if(['dueAt','checkIn','checkOut'].includes(key)&&value&&!Number.isFinite(Date.parse(String(value))))return res.status(400).json({error:'Enter a valid date and time.'});
         if(key==='employmentType'&&!employmentTypes.has(String(value)))return res.status(400).json({error:'Choose a valid employment type.'});
