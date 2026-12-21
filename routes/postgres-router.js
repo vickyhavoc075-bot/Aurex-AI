@@ -2576,7 +2576,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     if(!resourceConfigs[department]?.[resource])return next();
     return (department==='sales'?salesAccess:workforceAccess)(req,res,async()=>{
       try{const rows=await resourceSelect(department,resource,req,res);res.json({[resource]:rows});}
-      catch{res.status(500).json({error:'Department records could not be loaded.'});}
+      catch(error){console.error('[department-resource-list]',department,resource,error?.code||'UNKNOWN',error?.message||'Unknown database error');res.status(500).json({error:'Department records could not be loaded.',...(process.env.NODE_ENV==='test'?{detail:String(error?.message||'Unknown database error').slice(0,500)}:{})});}
     });
   });
   router.post('/departments/:department/:resource',userLimiter,async(req,res,next)=>{
