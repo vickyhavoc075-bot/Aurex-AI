@@ -499,7 +499,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-hr-requisition] input[name="department"]').fill('Engineering');
       await page.locator('form[data-hr-requisition] button[type="submit"]').click();
       await page.locator('[data-hr-requisitions]').getByText('Browser Smoke Engineer').waitFor({state:'visible'});
-      await page.locator('form[data-hr-candidate] select[name="requisitionId"]').selectOption({label:'Browser Smoke Engineer · open'});
+      await page.locator('form[data-hr-candidate] select[name="requisitionId"]').selectOption({label:'Browser Smoke Engineer · draft'});
       await page.locator('form[data-hr-candidate] input[name="fullName"]').fill('Browser Smoke Candidate');
       await page.locator('form[data-hr-candidate] input[name="email"]').fill('candidate@example.test');
       await page.locator('form[data-hr-candidate] button[type="submit"]').click();
