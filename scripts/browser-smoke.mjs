@@ -118,6 +118,7 @@ async function auditVisibleButtonHitTargets(page, label) {
 }
 
 async function runDevice({ label, engine, contextOptions, accessType = 'developer' }) {
+  const smokeEmployeeEmail=accessType==='user'?testAccounts.user.email:'browser.smoke.employee@example.test';
   process.stdout.write(`START ${label}\n`);
   process.stdout.write('STEP browser launch\\n');
   const browser = await engine.launch({ headless: true, timeout: 30000 });
@@ -438,7 +439,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-employee-form').waitFor({ state: 'visible' });
       await auditVisibleButtonHitTargets(page, label + ' Workforce workspace');
       await page.locator('#hr-employee-form input[name="fullName"]').fill('Browser Smoke Employee');
-      await page.locator('#hr-employee-form input[name="workEmail"]').fill('browser.smoke.employee@example.test');
+      await page.locator('#hr-employee-form input[name="workEmail"]').fill(smokeEmployeeEmail);
       await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Analyst');
       await page.locator('#hr-employee-form input[name="department"]').fill('Finance');
       await page.locator('#hr-employee-form select[name="employmentType"]').selectOption('full_time');
@@ -466,7 +467,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       assert.equal((await page.locator('#hr-employee-form h2').textContent()).trim(), 'Add employee');
       await auditVisibleButtonHitTargets(page, label + ' Workforce actions');
 
-      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: 'Browser Smoke Employee · browser.smoke.employee@example.test' });
+      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: `Browser Smoke Employee · ${smokeEmployeeEmail}` });
       await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
       await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
       await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
@@ -476,7 +477,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
       await auditVisibleButtonHitTargets(page, label + ' Leave actions');
       // Exercise HR attendance, leave entitlement, hiring, candidate, onboarding and review workflows.
-      await page.locator('form[data-hr-attendance] select[name="employeeId"]').selectOption({label:'Browser Smoke Employee · browser.smoke.employee@example.test'});
+      await page.locator('form[data-hr-attendance] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
       await page.locator('form[data-hr-attendance] input[name="attendanceDate"]').fill('2027-01-05');
       await page.locator('form[data-hr-attendance] select[name="status"]').selectOption('present');
       await page.locator('form[data-hr-attendance] input[name="hours"]').fill('8');
