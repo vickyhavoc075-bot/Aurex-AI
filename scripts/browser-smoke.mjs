@@ -409,7 +409,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
           const response=await responsePromise;
           const body=await response.json().catch(()=>({body:'non-json'}));
           if(!response.ok())throw new Error('Sales quote '+buttonName+' failed HTTP '+response.status()+': '+JSON.stringify(body));
-          if(nextButtonName)await quoteRow.getByRole('button',{name:nextButtonName}).waitFor({state:'visible',timeout:15000});
+          if(nextButtonName){try{await quoteRow.getByRole('button',{name:nextButtonName}).waitFor({state:'visible',timeout:15000});}catch(error){const refreshed=await page.locator('[data-sales-quotes]').textContent().catch(()=>'<quote list unavailable>');throw new Error('Sales quote refresh after '+buttonName+' did not show '+nextButtonName+'. Current quote list: '+String(refreshed||'').slice(0,1000)+'. '+error.message);}}
         };
         await advanceQuote('Approve quote','Mark sent');
         await advanceQuote('Mark sent','Mark accepted');
