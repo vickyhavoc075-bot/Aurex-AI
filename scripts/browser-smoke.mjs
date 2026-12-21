@@ -425,7 +425,8 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       const targetResponsePromise=page.waitForResponse(response=>response.url().includes('/api/departments/sales/targets')&&response.request().method()==='POST');
       await page.locator('form[data-sales-target] button[type="submit"]').click();
       const targetResponse=await targetResponsePromise;
-      const targetBody=await targetResponse.json().catch(()=>({body:'non-json'}));
+      const targetText=await targetResponse.text();
+      let targetBody;try{targetBody=JSON.parse(targetText)}catch{targetBody={body:targetText.slice(0,1200)}}
       if(!targetResponse.ok())throw new Error('Sales target creation failed HTTP '+targetResponse.status()+': '+JSON.stringify(targetBody));
       await page.locator('[data-sales-targets]').getByText('20000000').waitFor({state:'visible'});
       await auditVisibleButtonHitTargets(page, label + ' Sales CRM actions');
