@@ -2541,6 +2541,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }
     if(department==='workforce'&&resource==='onboarding'){
       const rows=await db.query('SELECT t.*,e.full_name,e.work_email FROM hr_onboarding_tasks t JOIN hr_employees e ON e.id=t.employee_id AND e.company_id=t.company_id WHERE t.company_id=$1 ORDER BY t.created_at DESC LIMIT 1000',[req.user.company_id]);
+      if(process.env.NODE_ENV==='test')console.log('[workforce-onboarding-list]',req.user.company_id,rows.rowCount,rows.rows.map(row=>row.title));
       return rows.rows;
     }
     if(department==='workforce'&&resource==='reviews'){
