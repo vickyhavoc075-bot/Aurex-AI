@@ -484,7 +484,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-hr-attendance] button[type="submit"]').click();
       await page.locator('[data-hr-attendance-list]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
 
-      await page.locator('form[data-hr-leave-balance] select[name="employeeId"]').selectOption({label:'Browser Smoke Employee · browser.smoke.employee@example.test'});
+      await page.locator('form[data-hr-leave-balance] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
       await page.locator('form[data-hr-leave-balance] input[name="leaveYear"]').fill('2027');
       await page.locator('form[data-hr-leave-balance] select[name="leaveType"]').selectOption('annual');
       await page.locator('form[data-hr-leave-balance] input[name="entitledDays"]').fill('12');
@@ -510,14 +510,14 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       assert.equal(await candidateRow.locator('select').inputValue(),'interview',`${label}: candidate stage did not update`);
 
       await page.locator('[data-hr-onboarding-list]').getByText('Complete employee documentation').waitFor({state:'visible'});
-      await page.locator('form[data-hr-onboarding] select[name="employeeId"]').selectOption({label:'Browser Smoke Employee · browser.smoke.employee@example.test'});
+      await page.locator('form[data-hr-onboarding] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
       await page.locator('form[data-hr-onboarding] input[name="title"]').fill('Browser Smoke Onboarding Task');
       await page.locator('form[data-hr-onboarding] button[type="submit"]').click();
       const onboardingRow=page.locator('.hr-pipeline-row').filter({hasText:'Browser Smoke Onboarding Task'});
       await onboardingRow.waitFor({state:'visible'});
       await onboardingRow.locator('select').selectOption('completed');
 
-      await page.locator('form[data-hr-review] select[name="employeeId"]').selectOption({label:'Browser Smoke Employee · browser.smoke.employee@example.test'});
+      await page.locator('form[data-hr-review] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
       await page.locator('form[data-hr-review] input[name="periodStart"]').fill('2027-01-01');
       await page.locator('form[data-hr-review] input[name="periodEnd"]').fill('2027-06-30');
       await page.locator('form[data-hr-review] select[name="rating"]').selectOption('4');
@@ -525,7 +525,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('form[data-hr-review] button[type="submit"]').click();
       await page.locator('[data-hr-reviews]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
 
-      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({label:'Browser Smoke Employee · browser.smoke.employee@example.test'});
+      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
       await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
       await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
       await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
