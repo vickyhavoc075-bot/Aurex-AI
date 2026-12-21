@@ -403,9 +403,17 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await quoteRow.waitFor({state:'visible'});
       await quoteRow.getByRole('button',{name:'Request approval'}).click();
       if(accessType!=='user'){
-        await quoteRow.getByRole('button',{name:'Approve quote'}).click();
-        await quoteRow.getByRole('button',{name:'Mark sent'}).click();
-        await quoteRow.getByRole('button',{name:'Mark accepted'}).click();
+        const advanceQuote=async(buttonName,nextButtonName)=>{
+          const responsePromise=page.waitForResponse(response=>response.url().includes('/api/departments/sales/quotes/')&&response.request().method()==='PATCH');
+          await quoteRow.getByRole('button',{name:buttonName}).click();
+          const response=await responsePromise;
+          const body=await response.json().catch(()=>({body:'non-json'}));
+          if(!response.ok())throw new Error('Sales quote '+buttonName+' failed HTTP '+response.status()+': '+JSON.stringify(body));
+          if(nextButtonName)await quoteRow.getByRole('button',{name:nextButtonName}).waitFor({state:'visible',timeout:15000});
+        };
+        await advanceQuote('Approve quote','Mark sent');
+        await advanceQuote('Mark sent','Mark accepted');
+        await advanceQuote('Mark accepted',null);
         await quoteRow.getByText('accepted').waitFor({state:'visible'});
       }else{
         await quoteRow.getByText('pending_approval').waitFor({state:'visible'});
