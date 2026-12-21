@@ -444,7 +444,11 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-employee-form select[name="employmentType"]').selectOption('full_time');
       await page.locator('#hr-employee-form select[name="status"]').selectOption('active');
       await page.locator('#hr-employee-form input[name="startDate"]').fill('2027-01-05');
+      const employeeResponsePromise=page.waitForResponse(response=>response.url().endsWith('/api/departments/workforce/employees')&&response.request().method()==='POST');
       await page.locator('#hr-employee-form button[type="submit"]').click();
+      const employeeResponse=await employeeResponsePromise;
+      const employeeText=await employeeResponse.text();let employeeBody;try{employeeBody=JSON.parse(employeeText)}catch{employeeBody={body:employeeText.slice(0,1200)}}
+      if(!employeeResponse.ok())throw new Error('Workforce employee creation failed HTTP '+employeeResponse.status()+': '+JSON.stringify(employeeBody));
       await page.locator('#hr-employee-list').getByText('Browser Smoke Employee').waitFor({ state: 'visible' });
 
       await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
