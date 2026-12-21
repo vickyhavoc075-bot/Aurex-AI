@@ -2613,7 +2613,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
             payload:{resource,recordId:savedId,event:config.event}});
         });
         res.status(201).json({id,created:true});
-      }catch(error){console.error('[department-resource-save]',department,resource,error?.code||'UNKNOWN',error?.message||'Unknown database error');res.status(error.code==='23505'?409: error.code==='23503'?404:500).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.'});}
+      }catch(error){console.error('[department-resource-save]',department,resource,error?.code||'UNKNOWN',error?.message||'Unknown database error');const status=error.code==='23505'?409:error.code==='23503'?404:500;res.status(status).json({error:error.code==='23505'?'This record already exists.':error.code==='23503'?'A linked record was not found in this company.':'Department record could not be saved.',...(process.env.NODE_ENV==='test'?{detail:String(error?.message||'Unknown database error').slice(0,500)}:{})});}
     });
   });
   router.patch('/departments/:department/:resource/:id',userLimiter,async(req,res,next)=>{
