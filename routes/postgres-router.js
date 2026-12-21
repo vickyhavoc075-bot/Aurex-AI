@@ -524,7 +524,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:'workforce',eventType:'employee_created',sourceId:id,payload:{employeeId:id,jobTitle:title,department,employmentType,status,startDate:req.body?.startDate||null}});
       });
       res.status(201).json({id,created:true});
-    } catch(error) { res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be saved.'}); }
+    } catch(error) { console.error('[workforce-employee-create]',error?.code||'UNKNOWN',error?.message||'Unknown error'); res.status(error.code==='23505'?409:500).json({error:error.code==='23505'?'An employee with that work email already exists.':'Employee record could not be saved.',...(process.env.NODE_ENV==='test'?{detail:String(error?.message||'Unknown error').slice(0,500)}:{})}); }
   });
   router.put('/departments/workforce/employees/:id',workforceAccess,userLimiter,async(req,res)=>{
     try {
