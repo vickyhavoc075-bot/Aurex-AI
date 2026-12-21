@@ -53,6 +53,7 @@ async function hashAccountPassword(password,salt=crypto.randomBytes(16).toString
   return {salt,hash:hash.toString('hex')};
 }
 function validEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<=180; }
+function validDate(value) { const date=String(value??''); return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date; }
 function requireAdmin(req,res,next) {
   if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   next();
