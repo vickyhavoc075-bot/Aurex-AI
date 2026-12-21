@@ -376,7 +376,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       const conversionResponse=await conversionResponsePromise;
       const conversionBody=await conversionResponse.json().catch(()=>({body:'non-json'}));
       if(!conversionResponse.ok())throw new Error('Sales lead conversion HTTP '+conversionResponse.status()+': '+JSON.stringify(conversionBody));
-      await page.locator('#sales-opportunity-list').getByText('Browser Smoke Lead Co').waitFor({state:'visible'});
+      await page.locator('#sales-opportunity-list').getByText('Browser Smoke Lead Co').first().waitFor({state:'visible',timeout:15000});
 
       await page.locator('form[data-sales-account] input[name="name"]').fill('Browser Smoke Account');
       await page.locator('form[data-sales-account] input[name="industry"]').fill('Technology');
