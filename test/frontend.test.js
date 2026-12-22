@@ -882,6 +882,8 @@ test('new customer invoices require a persisted customer profile before recordin
   assert.match(html,/id="tx-client-select"/);
   assert.match(html,/Create customer profile first/);
   assert.match(html,/id="tx-new-client-gstin"/);
+  assert.match(html,/<div id="tx-new-client-form"/);
+  assert.doesNotMatch(html,/<form id="tx-new-client-form"/);
   assert.match(html,/id="tx-new-client-address"/);
   assert.match(html,/await saveCompanyProfiles\(true\)/);
   assert.match(html,/Select an existing customer profile or create and save a new customer profile before recording this invoice/);
