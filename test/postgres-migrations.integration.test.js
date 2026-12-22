@@ -61,6 +61,7 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       'company_budgets','autonomy_insights','autonomy_runtime','company_documents',
       'bank_statement_imports','bank_statement_import_lines','exchange_rates',
       'business_event_outbox','business_event_deliveries','business_memory_entries','company_operating_policies',
+      'payroll_runs','payroll_run_lines','payroll_statutory_liabilities','payroll_statutory_payments','payroll_net_payments','fixed_asset_depreciation_runs','finance_loans','finance_loan_installments','finance_fx_revaluations','finance_credit_debit_notes','recurring_finance_documents','recurring_finance_document_runs','accounting_periods','finance_idempotency_keys','finance_recovery_operations','finance_backup_restore_drills',
       'business_decision_simulations','department_agent_runs','hr_employee_documents','hr_shift_assignments',
       'hr_capacity_forecasts','hr_payroll_runs','hr_payroll_items','sales_delivery_commitments','business_workflow_step_attempts'
     ];
@@ -75,6 +76,9 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       WHERE constraint_schema='public' AND constraint_type='FOREIGN KEY'
     `);
     assert.ok(fk.rows[0].count >= 15, 'expected tenant and ledger foreign keys');
+    const lifecycleColumns=await client.query(`SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' AND ((table_name='finance_fx_revaluations' AND column_name='evidence_reference') OR (table_name='payroll_statutory_payments' AND column_name IN ('employee_amount_minor','employer_amount_minor','request_hash')) OR (table_name='payroll_net_payments' AND column_name IN ('payroll_run_id','idempotency_key','request_hash')))`);
+    const lifecycleColumnSet=new Set(lifecycleColumns.rows.map(row=>row.table_name+'.'+row.column_name));
+    for(const column of ['finance_fx_revaluations.evidence_reference','payroll_statutory_payments.employee_amount_minor','payroll_statutory_payments.employer_amount_minor','payroll_statutory_payments.request_hash','payroll_net_payments.payroll_run_id','payroll_net_payments.idempotency_key','payroll_net_payments.request_hash'])assert.ok(lifecycleColumnSet.has(column),'missing lifecycle column: '+column);
     const financeIntegrity = await client.query(`
       SELECT constraint_name FROM information_schema.table_constraints
       WHERE constraint_schema='public' AND constraint_name IN (

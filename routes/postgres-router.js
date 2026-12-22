@@ -14,6 +14,7 @@ import { postOpeningBalancesPostgres, reconcileBankPostgres, applyAdvancePostgre
 import { sanitizeFinanceWorkspaceState } from '../finance-workspace-state.js';
 import { setuAaConfig, setuAaRequest, buildBankConsent } from '../banking-setu-aa.js';
 import { calculateGst, calculateTds, prepareGstr1, prepareGstr3b, prepareTdsReturn, validateIndianGstin } from '../india-tax-engine.js';
+import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization, calculateFxRevaluation, validatePeriodClose, hashIdempotencyPayload } from '../finance-lifecycle.js';
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, assertDepartmentScope } from '../business-intelligence-service.js';
@@ -54,6 +55,9 @@ async function hashAccountPassword(password,salt=crypto.randomBytes(16).toString
 }
 function validEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<=180; }
 function validDate(value) { const date=String(value??''); return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date; }
+
+function validFinanceDate(value) { const date=String(value??''); return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date; }
+
 function requireAdmin(req,res,next) {
   if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
   next();
@@ -2670,6 +2674,608 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         res.json({updated:true});
       }catch(error){res.status(error.status||500).json({error:error.status?error.message:'Department record could not be updated.'});}
     });
+  });
+
+
+
+    router.get('/finance/notes',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query(`SELECT n.*,o.entry_date AS original_date,j.entry_date AS note_date
+        FROM finance_credit_debit_notes n
+        JOIN journal_entries o ON o.id=n.original_journal_id AND o.company_id=n.company_id
+        JOIN journal_entries j ON j.id=n.note_journal_id AND j.company_id=n.company_id
+        WHERE n.company_id=$1 ORDER BY n.created_at DESC LIMIT 300`,[req.user.company_id]);
+      res.json({notes:rows.rows});
+    }catch{res.status(500).json({error:'Credit and debit notes could not be loaded.'});}
+  });
+
+    router.post('/finance/notes',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},noteType=String(body.noteType||''),direction=String(body.direction||''),noteNumber=String(body.noteNumber||'').trim().slice(0,100);
+      const originalJournalId=String(body.originalJournalId||''),noteDate=String(body.noteDate||new Date().toISOString().slice(0,10));
+      const partyKey=String(body.partyKey||'').trim().slice(0,160),reason=String(body.reason||'').trim().slice(0,500);
+      const amountMinor=Number(body.amountMinor),taxMinor=Number(body.taxMinor||0);
+      if(!['credit','debit'].includes(noteType)||!['customer','supplier'].includes(direction)||!noteNumber||!originalJournalId||!partyKey||!reason||!validFinanceDate(noteDate)||!Number.isSafeInteger(amountMinor)||amountMinor<=0||!Number.isSafeInteger(taxMinor)||taxMinor<0||taxMinor>=amountMinor)return res.status(400).json({error:'Provide a valid note type, party direction, note number, original journal, date, reason and integer minor-unit amounts.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company ledger was not found.'});
+      const noteId=crypto.randomUUID(),sourceType=direction==='customer'?'customer_invoice':'supplier_bill';
+      const isReduction=(direction==='customer'&&noteType==='credit')||(direction==='supplier'&&noteType==='debit');
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const original=(await client.query('SELECT id,source_type,currency FROM journal_entries WHERE id=$1 AND company_id=$2 FOR UPDATE',[originalJournalId,req.user.company_id])).rows[0];
+        if(!original||original.source_type!==sourceType||original.currency!==company.base_currency)return {status:409,error:'The original journal is not a matching posted invoice or supplier bill in this company.'};
+        const reference=(await client.query('SELECT journal_entry_id FROM ledger_references WHERE company_id=$1 AND journal_entry_id=$2 AND party_key=$3',[req.user.company_id,originalJournalId,partyKey.toLowerCase()])).rows[0];
+        if(!reference)return {status:409,error:'The original invoice or bill does not match the supplied counterparty.'};
+        const originalLines=(await client.query('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,originalJournalId])).rows;
+        const receivable=direction==='customer',gross=originalLines.filter(line=>line.account_code===(receivable?'1100':'2000')).reduce((n,line)=>n+Number(receivable?line.debit_minor:line.credit_minor),0);
+        const taxCodes=receivable?['2110','2120','2130','2140']:['1410','1420','1430','1440'];
+        const originalTaxLines=originalLines.filter(line=>taxCodes.includes(line.account_code)&&(receivable?Number(line.credit_minor)>0:Number(line.debit_minor)>0));
+        const originalTax=originalTaxLines.reduce((n,line)=>n+Number(receivable?line.credit_minor:line.debit_minor),0);
+        const prior=(await client.query(`SELECT note_type,direction,amount_minor,tax_minor FROM finance_credit_debit_notes
+          WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')`,[req.user.company_id,originalJournalId])).rows;
+        const priorReduction=prior.filter(n=>(n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit')).reduce((n,x)=>n+Number(x.amount_minor),0);
+        const priorIncrease=prior.filter(n=>!((n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit'))).reduce((n,x)=>n+Number(x.amount_minor),0);
+        const remaining=gross-priorReduction+priorIncrease;
+        if(amountMinor>remaining)return {status:409,error:'The note exceeds the remaining original invoice or bill value after earlier notes.'};
+        const priorTaxReduction=prior.filter(n=>(n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit')).reduce((n,x)=>n+Number(x.tax_minor),0);
+        const priorTaxIncrease=prior.filter(n=>!((n.direction==='customer'&&n.note_type==='credit')||(n.direction==='supplier'&&n.note_type==='debit'))).reduce((n,x)=>n+Number(x.tax_minor),0);
+        if(taxMinor>Math.max(0,originalTax-priorTaxReduction+priorTaxIncrease))return {status:409,error:'The note tax exceeds the remaining original tax balance after earlier notes.'};
+        const purchaseAccount=String(body.purchaseAccountCode||originalLines.find(line=>['5100','1200','1500'].includes(line.account_code)&&Number(line.debit_minor)>0)?.account_code||'');
+        const revenueAccount=originalLines.find(line=>['4000','4100'].includes(line.account_code)&&Number(line.credit_minor)>0)?.account_code;
+        if(receivable&&!revenueAccount)return {status:409,error:'The original invoice has no supported revenue account for a credit/debit note.'};
+        if(!receivable&&!originalLines.some(line=>line.account_code===purchaseAccount&&Number(line.debit_minor)>0))return {status:409,error:'Select a purchase, inventory or asset account present on the original supplier bill.'};
+        let remainingTax=taxMinor;
+        const taxAllocations=originalTaxLines.map((line,index)=>{
+          const sourceAmount=Number(receivable?line.credit_minor:line.debit_minor);
+          const amount=index===originalTaxLines.length-1?remainingTax:Math.floor(taxMinor*sourceAmount/Math.max(1,originalTax));
+          remainingTax-=amount;return {code:line.account_code,amount};
+        }).filter(x=>x.amount>0);
+        if(taxMinor>0&&taxAllocations.reduce((n,x)=>n+x.amount,0)!==taxMinor)return {status:409,error:'Original GST lines cannot support the requested tax allocation.'};
+        const netMinor=amountMinor-taxMinor,journalId=crypto.randomUUID(),lines=[];
+        if(receivable){
+          if(isReduction){lines.push({code:'4050',debit:netMinor,credit:0});for(const t of taxAllocations)lines.push({code:t.code,debit:t.amount,credit:0});lines.push({code:'1100',debit:0,credit:amountMinor});}
+          else{lines.push({code:'1100',debit:amountMinor,credit:0},{code:revenueAccount,debit:0,credit:netMinor});for(const t of taxAllocations)lines.push({code:t.code,debit:0,credit:t.amount});}
+        }else{
+          if(isReduction){lines.push({code:'2000',debit:amountMinor,credit:0},{code:purchaseAccount,debit:0,credit:netMinor});for(const t of taxAllocations)lines.push({code:t.code,debit:0,credit:t.amount});}
+          else{lines.push({code:purchaseAccount,debit:netMinor,credit:0});for(const t of taxAllocations)lines.push({code:t.code,debit:t.amount,credit:0});lines.push({code:'2000',debit:0,credit:amountMinor});}
+        }
+        const journalAccounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,[...new Set(lines.map(x=>x.code))]]);
+        if(journalAccounts.rowCount!==new Set(lines.map(x=>x.code)).size)return {status:409,error:'One or more ledger accounts required by the original note are missing.'};
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,noteDate]);
+        if(blocked.rowCount)return {status:409,error:'Credit/debit note posting is blocked because its accounting period is closing or closed.'};
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+          [journalId,req.user.company_id,noteDate,company.base_currency,direction+'_'+noteType+'_note',noteId,noteType.toUpperCase()+' note '+noteNumber+' · '+partyKey,amountMinor]);
+        for(const [index,line] of lines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,reason]);
+        await client.query(`INSERT INTO finance_credit_debit_notes(id,company_id,note_type,direction,party_key,note_number,original_journal_id,note_journal_id,currency,amount_minor,tax_minor,reason,status)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'posted')`,
+          [noteId,req.user.company_id,noteType,direction,partyKey.toLowerCase(),noteNumber,originalJournalId,journalId,company.base_currency,amountMinor,taxMinor,reason]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'credit_debit_note_posted',noteId,JSON.stringify({noteType,direction,noteNumber,originalJournalId,journalId,amountMinor,taxMinor,reason})]);
+        return {status:201,posted:true,noteId,journalId,originalJournalId,amountMinor,taxMinor,currency:company.base_currency};
+      });
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note could not be posted.'});}
+  });
+
+  
+
+  
+
+    router.post('/finance/periods',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const name=String(req.body?.periodName||'').trim().slice(0,80),start=String(req.body?.startDate||''),end=String(req.body?.endDate||'');
+      if(!name||!validFinanceDate(start)||!validFinanceDate(end)||end<start)return res.status(400).json({error:'Provide a period name and valid start/end dates.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const overlap=await client.query('SELECT id FROM accounting_periods WHERE company_id=$1 AND NOT(end_date<$2 OR start_date>$3) FOR UPDATE',[req.user.company_id,start,end]);
+        if(overlap.rowCount)throw Object.assign(new Error('Accounting periods cannot overlap.'),{status:409});
+        await client.query("INSERT INTO accounting_periods(id,company_id,period_name,start_date,end_date,status) VALUES($1,$2,$3,$4,$5,'open')",
+          [id,req.user.company_id,name,start,end]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'accounting_period_created',id,JSON.stringify({name,start,end})]);
+      });
+      res.status(201).json({created:true,id,periodName:name,startDate:start,endDate:end,status:'open'});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Accounting period could not be created.'});}
+  });
+
+    router.post('/finance/periods/:id/close',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const period=(await client.query('SELECT * FROM accounting_periods WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!period)return {status:404,error:'Accounting period not found.'};
+        if(!['open','reopened'].includes(period.status))return {status:409,error:'Only an open or reopened accounting period can be closed.'};
+        const [documents,bankLines,statutory,journals,payroll,bankReconciliations]=await Promise.all([
+          client.query("SELECT COUNT(*)::int AS count FROM company_documents WHERE company_id=$1 AND created_at::date BETWEEN $2 AND $3 AND review_status<>'rejected' AND posted_journal_id IS NULL",[req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM bank_statement_import_lines WHERE company_id=$1 AND line_date BETWEEN $2 AND $3 AND status='pending_review'",[req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM payroll_statutory_liabilities WHERE company_id=$1 AND due_date<=$2 AND paid_minor<assessed_minor AND status<>'disputed'",[req.user.company_id,period.end_date]),
+          client.query(`SELECT COUNT(*)::int AS count FROM journal_entries e
+            WHERE e.company_id=$1 AND e.entry_date BETWEEN $2 AND $3 AND
+            (e.total_debit_minor<>e.total_credit_minor OR
+             e.total_debit_minor<>(SELECT COALESCE(SUM(l.debit_minor),0) FROM journal_lines l WHERE l.company_id=e.company_id AND l.journal_entry_id=e.id) OR
+             e.total_credit_minor<>(SELECT COALESCE(SUM(l.credit_minor),0) FROM journal_lines l WHERE l.company_id=e.company_id AND l.journal_entry_id=e.id))`,
+            [req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM payroll_runs WHERE company_id=$1 AND period_start<=$3 AND period_end>=$2 AND status IN ('draft','approved')",[req.user.company_id,period.start_date,period.end_date]),
+          client.query("SELECT COUNT(*)::int AS count FROM bank_reconciliations WHERE company_id=$1 AND statement_end BETWEEN $2 AND $3 AND status<>'reconciled'",[req.user.company_id,period.start_date,period.end_date])
+        ]);
+        const blockers=validatePeriodClose({periodStart:period.start_date,periodEnd:period.end_date,
+          unpostedDocuments:Number(documents.rows[0]?.count||0)+Number(payroll.rows[0]?.count||0),
+          unreconciledBankLines:Number(bankLines.rows[0]?.count||0)+Number(bankReconciliations.rows[0]?.count||0),
+          unpaidStatutoryLiabilities:Number(statutory.rows[0]?.count||0),unbalancedJournalCount:Number(journals.rows[0]?.count||0)});
+        if(!blockers.canClose)return {status:409,error:'Accounting period has unresolved close blockers.',blockers:blockers.blockers};
+        let closingJournalId=null;
+        if(req.body?.yearEndClose===true){
+          const accounts=(await client.query(`SELECT a.code,a.account_type,a.normal_balance,
+            COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.debit_minor ELSE 0 END),0) AS debits,COALESCE(SUM(CASE WHEN e.id IS NOT NULL THEN l.credit_minor ELSE 0 END),0) AS credits
+            FROM ledger_accounts a LEFT JOIN journal_lines l ON l.company_id=a.company_id AND l.account_code=a.code
+            LEFT JOIN journal_entries e ON e.id=l.journal_entry_id AND e.company_id=l.company_id AND e.entry_date BETWEEN $2 AND $3
+            WHERE a.company_id=$1 AND a.account_type IN ('income','contra_income','expense')
+            GROUP BY a.code,a.account_type,a.normal_balance ORDER BY a.code`,
+            [req.user.company_id,period.start_date,period.end_date])).rows;
+          const closingLines=[];let totalRevenue=0,totalExpense=0;
+          for(const account of accounts){
+            const debits=Number(account.debits||0),credits=Number(account.credits||0);
+            const balance=account.account_type==='income'?credits-debits:debits-credits;
+            if(account.account_type==='income')totalRevenue+=balance;else if(account.account_type==='contra_income')totalRevenue-=balance;else totalExpense+=balance;
+            if(balance>0)closingLines.push(account.account_type==='income'?{code:account.code,debit:balance,credit:0}:{code:account.code,debit:0,credit:balance});
+            else if(balance<0)closingLines.push(account.account_type==='income'?{code:account.code,debit:0,credit:-balance}:{code:account.code,debit:-balance,credit:0});
+          }
+          const netIncome=totalRevenue-totalExpense;
+          if(netIncome>0)closingLines.push({code:'3100',debit:0,credit:netIncome});
+          else if(netIncome<0)closingLines.push({code:'3100',debit:-netIncome,credit:0});
+          const debits=closingLines.reduce((n,line)=>n+line.debit,0),credits=closingLines.reduce((n,line)=>n+line.credit,0);
+          if(debits!==credits)throw new Error('Year-end closing journal did not balance. Period remains open.');
+          if(closingLines.length){
+            const retained=await client.query("SELECT code FROM ledger_accounts WHERE company_id=$1 AND code='3100'",[req.user.company_id]);
+            if(!retained.rowCount)throw new Error('Retained earnings account 3100 is missing.');
+            closingJournalId=crypto.randomUUID();
+            const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+            await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+              VALUES($1,$2,$3,$4,'year_end_close',$5,$6,$7,$8)`,
+              [closingJournalId,req.user.company_id,period.end_date,company.base_currency,period.id,'Year-end close · '+period.period_name,debits,credits]);
+            for(const [index,line] of closingLines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+              [closingJournalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'Year-end profit and loss closing']);
+          }
+        }
+        await client.query("UPDATE accounting_periods SET status='closed',closed_by=$1,closed_at=now(),closing_journal_id=$2 WHERE id=$3 AND company_id=$4",
+          [req.user.id,closingJournalId,period.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'accounting_period_closed',period.id,JSON.stringify({periodName:period.period_name,yearEndClose:req.body?.yearEndClose===true,closingJournalId})]);
+        return {status:200,closed:true,id:period.id,closingJournalId,yearEndClose:req.body?.yearEndClose===true};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error,blockers:result.blockers});
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Accounting period could not be closed.'});}
+  });
+
+    router.get('/finance/recurring',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,document_type,party_key,currency,frequency,interval_count,next_run_date,end_date,last_generated_date,status,created_at,updated_at FROM recurring_finance_documents WHERE company_id=$1 ORDER BY next_run_date',[req.user.company_id]);
+      res.json({schedules:rows.rows});
+    }catch{res.status(500).json({error:'Recurring Finance schedules could not be loaded.'});}
+  });
+
+    router.post('/finance/recurring',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},documentType=String(body.documentType||''),partyKey=String(body.partyKey||'').trim().slice(0,160);
+      const frequency=String(body.frequency||''),intervalCount=Number(body.intervalCount||1),nextRunDate=String(body.nextRunDate||''),endDate=body.endDate?String(body.endDate):null;
+      const template=body.template&&typeof body.template==='object'&&!Array.isArray(body.template)?body.template:{};
+      const amountMinor=Number(template.amountMinor),taxMinor=Number(template.taxMinor||0);
+      if(!['customer_invoice','supplier_bill'].includes(documentType)||!partyKey||!['weekly','monthly','quarterly','yearly'].includes(frequency)||!Number.isSafeInteger(intervalCount)||intervalCount<1||intervalCount>120||!validFinanceDate(nextRunDate)||(endDate&&(!validFinanceDate(endDate)||endDate<nextRunDate)))return res.status(400).json({error:'Provide a valid document type, party, frequency, interval and schedule date.'});
+      if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||!Number.isSafeInteger(taxMinor)||taxMinor<0||taxMinor>amountMinor)return res.status(400).json({error:'Recurring template must contain a positive integer-minor-unit amount and valid tax amount.'});
+      const currency=validateCurrencyCode(body.currency||'INR');
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company||currency!==company.base_currency)return res.status(409).json({error:'Recurring documents must use the company base currency.'});
+      const dueOffset=Number(template.dueDateOffsetDays??0),expectedOffset=Number(template.expectedDateOffsetDays??dueOffset);
+      if(!Number.isSafeInteger(dueOffset)||dueOffset<0||dueOffset>365||!Number.isSafeInteger(expectedOffset)||expectedOffset<0||expectedOffset>365)return res.status(400).json({error:'Due and expected payment offsets must be between 0 and 365 days.'});
+      if(documentType==='supplier_bill'&&(!['5100','1200','1500'].includes(String(template.purchaseAccountCode||'5100'))||!['recoverable','nonrecoverable'].includes(String(template.taxTreatment||'nonrecoverable'))))return res.status(400).json({error:'Supplier bill template needs a valid purchase account and tax treatment.'});
+      const id=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        await client.query(`INSERT INTO recurring_finance_documents(id,company_id,document_type,party_key,template_json,currency,frequency,interval_count,next_run_date,end_date,created_by)
+          VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11)`,
+          [id,req.user.company_id,documentType,partyKey,JSON.stringify({...template,amountMinor,taxMinor,dueDateOffsetDays:dueOffset,expectedDateOffsetDays:expectedOffset}),currency,frequency,intervalCount,nextRunDate,endDate,req.user.id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'recurring_finance_schedule_created',id,JSON.stringify({documentType,partyKey,currency,frequency,intervalCount,nextRunDate,endDate})]);
+      });
+      res.status(201).json({created:true,id,status:'active',nextRunDate});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Recurring Finance schedule could not be created.'});}
+  });
+
+    router.post('/finance/recurring/:id/pause',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT id,status FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Recurring schedule not found.'};
+        if(row.status!=='active')return {status:409,error:'Only an active recurring schedule can be paused.'};
+        await client.query("UPDATE recurring_finance_documents SET status='paused',updated_at=now() WHERE id=$1 AND company_id=$2",[row.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'recurring_finance_schedule_paused',row.id,'{}']);
+        return {status:200,paused:true,id:row.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch{res.status(500).json({error:'Recurring schedule could not be paused.'});}
+  });
+
+    router.post('/finance/recurring/:id/resume',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const row=(await client.query('SELECT id,status,end_date,next_run_date FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!row)return {status:404,error:'Recurring schedule not found.'};
+        if(row.status!=='paused')return {status:409,error:'Only a paused recurring schedule can be resumed.'};
+        if(row.end_date&&String(row.end_date).slice(0,10)<String(row.next_run_date).slice(0,10))return {status:409,error:'Recurring schedule has passed its end date.'};
+        await client.query("UPDATE recurring_finance_documents SET status='active',updated_at=now() WHERE id=$1 AND company_id=$2",[row.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',[req.user.company_id,req.user.id,'recurring_finance_schedule_resumed',row.id,'{}']);
+        return {status:200,resumed:true,id:row.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch{res.status(500).json({error:'Recurring schedule could not be resumed.'});}
+  });
+
+    router.get('/finance/loans',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const loans=(await db.query(`SELECT l.*,COALESCE(SUM(i.principal_due_minor-i.principal_paid_minor),0) AS scheduled_principal_remaining_minor,
+        COUNT(i.id)::int AS installment_count FROM finance_loans l LEFT JOIN finance_loan_installments i ON i.loan_id=l.id AND i.company_id=l.company_id
+        WHERE l.company_id=$1 GROUP BY l.id ORDER BY l.maturity_date`,[req.user.company_id])).rows;
+      res.json({loans:loans.map(loan=>({...loan,principal_minor:Number(loan.principal_minor),outstanding_principal_minor:Number(loan.outstanding_principal_minor),scheduled_principal_remaining_minor:Number(loan.scheduled_principal_remaining_minor)}))});
+    }catch{res.status(500).json({error:'Loan register could not be loaded.'});}
+  });
+
+    router.post('/finance/loans',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},lender=String(body.lenderName||'').trim().slice(0,160),reference=String(body.reference||'').trim().slice(0,120);
+      const start=String(body.startDate||''),principal=Number(body.principalMinor),bps=Number(body.annualInterestBps),term=Number(body.termMonths);
+      if(!lender||!reference||!validFinanceDate(start)||!Number.isSafeInteger(principal)||principal<=0||!Number.isSafeInteger(bps)||bps<0||bps>100000||!Number.isSafeInteger(term)||term<1||term>1200)return res.status(400).json({error:'Provide a lender, unique reference, valid start date, principal in minor units, annual rate in basis points and term in months.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company||company.base_currency!==String(body.currency||company.base_currency))return res.status(409).json({error:'Loan currency must match the company base currency until foreign-currency loan settlement is enabled.'});
+      const disbursement=(await db.query(`SELECT m.journal_entry_id,m.amount_minor,e.currency FROM ledger_movements m
+        JOIN journal_entries e ON e.id=m.journal_entry_id AND e.company_id=m.company_id
+        WHERE m.company_id=$1 AND m.source_type='loan_received' AND m.party_key=$2 AND m.external_reference=$3`,
+        [req.user.company_id,lender.toLowerCase(),reference.toLowerCase()])).rows;
+      if(disbursement.length!==1||Number(disbursement[0].amount_minor)!==principal||disbursement[0].currency!==company.base_currency)return res.status(409).json({error:'Loan principal must exactly match one verified, posted loan-receipt journal for this lender and reference.'});
+      const schedule=buildLoanAmortization({principalMinor:principal,annualInterestBps:bps,termMonths:term,startDate:start});
+      if(!schedule.length)return res.status(400).json({error:'A valid repayment schedule could not be calculated.'});
+      const id=crypto.randomUUID(),maturity=schedule.at(-1).dueDate;
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const duplicate=await client.query('SELECT id FROM finance_loans WHERE company_id=$1 AND reference=$2 FOR UPDATE',[req.user.company_id,reference]);
+        if(duplicate.rowCount)throw Object.assign(new Error('A loan with this reference already exists.'),{status:409});
+        await client.query(`INSERT INTO finance_loans(id,company_id,lender_name,reference,currency,principal_minor,outstanding_principal_minor,annual_interest_bps,compounding,start_date,maturity_date,disbursement_journal_id)
+          VALUES($1,$2,$3,$4,$5,$6,$6,$7,'monthly',$8,$9,$10)`,
+          [id,req.user.company_id,lender,reference,company.base_currency,principal,bps,start,maturity,disbursement[0].journal_entry_id]);
+        for(const installment of schedule)await client.query(`INSERT INTO finance_loan_installments(id,company_id,loan_id,installment_number,due_date,opening_principal_minor,principal_due_minor,interest_due_minor)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [crypto.randomUUID(),req.user.company_id,id,installment.installmentNumber,installment.dueDate,installment.openingPrincipalMinor,installment.principalDueMinor,installment.interestDueMinor]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'loan_schedule_created',id,JSON.stringify({lender,reference,principalMinor:principal,annualInterestBps:bps,termMonths:term,installmentCount:schedule.length,disbursementJournalId:disbursement[0].journal_entry_id})]);
+      });
+      res.status(201).json({created:true,loanId:id,installmentCount:schedule.length,maturityDate:maturity,schedule});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Loan schedule could not be created.'});}
+  });
+
+    router.get('/finance/loans/:id/installments',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const loan=(await db.query('SELECT id,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!loan)return res.status(404).json({error:'Loan was not found.'});
+      const rows=await db.query('SELECT id,installment_number,due_date,opening_principal_minor,principal_due_minor,interest_due_minor,principal_paid_minor,interest_paid_minor,status,payment_journal_id FROM finance_loan_installments WHERE company_id=$1 AND loan_id=$2 ORDER BY installment_number',[req.user.company_id,loan.id]);
+      res.json({currency:loan.currency,installments:rows.rows});
+    }catch{res.status(500).json({error:'Loan repayment schedule could not be loaded.'});}
+  });
+
+    router.post('/finance/loans/:id/installments/:number/settle',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const loan=(await db.query('SELECT id,lender_name,reference,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
+      if(!loan)return res.status(404).json({error:'Loan was not found.'});
+      const installmentNumber=Number(req.params.number);
+      if(!Number.isSafeInteger(installmentNumber)||installmentNumber<1)return res.status(400).json({error:'Installment number is invalid.'});
+      const installment=(await db.query('SELECT principal_due_minor,interest_due_minor,principal_paid_minor,interest_paid_minor,status,due_date FROM finance_loan_installments WHERE company_id=$1 AND loan_id=$2 AND installment_number=$3',[req.user.company_id,loan.id,installmentNumber])).rows[0];
+      if(!installment)return res.status(404).json({error:'Loan installment was not found.'});
+      if(!['scheduled','part_paid'].includes(installment.status))return res.status(409).json({error:'This installment has already been settled.'});
+      const principalMinor=Number(installment.principal_due_minor)-Number(installment.principal_paid_minor),interestMinor=Number(installment.interest_due_minor)-Number(installment.interest_paid_minor);
+      if(principalMinor<=0||interestMinor<0)return res.status(409).json({error:'Installment balances are inconsistent; settlement is blocked.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(company?.base_currency!==loan.currency)return res.status(409).json({error:'Loan settlement currency no longer matches the company base currency.'});
+      const scale=10**new Intl.NumberFormat('en',{style:'currency',currency:loan.currency}).resolvedOptions().maximumFractionDigits;
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,idempotencyKey:req.get('Idempotency-Key')||null,
+        transaction:{id:'loan-installment-'+loan.id+'-'+installmentNumber,type:'loan-out',status:'completed',date:String(req.body?.paymentDate||new Date().toISOString().slice(0,10)),
+          party:loan.lender_name,reference:loan.reference,amount:(principalMinor+interestMinor)/scale,interestAmount:interestMinor/scale,
+          currency:loan.currency,cashAccountCode:req.body?.cashAccountCode||'1000',loanInstallment:{loanId:loan.id,installmentNumber}}});
+      res.status(201).json({...result,installmentNumber,principalPaidMinor:principalMinor,interestPaidMinor:interestMinor});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Loan installment could not be settled.'});}
+  });
+
+    router.get('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT r.id,r.period_start,r.period_end,r.payment_date,r.currency,r.status,r.gross_pay_minor,r.employee_deductions_minor,r.employer_contributions_minor,r.net_pay_minor,r.journal_entry_id,r.created_at,r.approved_by,r.posted_at,COALESCE((SELECT SUM(p.amount_minor) FROM payroll_net_payments p WHERE p.company_id=r.company_id AND p.payroll_run_id=r.id),0) AS net_paid_minor FROM payroll_runs r WHERE r.company_id=$1 ORDER BY r.period_start DESC LIMIT 100',[req.user.company_id]);
+      res.json({runs:rows.rows});
+    }catch{res.status(500).json({error:'Payroll runs could not be loaded.'});}
+  });
+
+    router.post('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const body=req.body||{},start=String(body.periodStart||''),end=String(body.periodEnd||''),employees=Array.isArray(body.employees)?body.employees:[];
+      if(!validFinanceDate(start)||!validFinanceDate(end)||end<start||start.slice(0,7)!==end.slice(0,7))return res.status(400).json({error:'Payroll must cover one valid calendar month.'});
+      if(start.slice(8,10)!=='01')return res.status(400).json({error:'Payroll period must start on the first day of the month.'});
+      if(!employees.length||employees.length>500)return res.status(400).json({error:'Provide between 1 and 500 employee payroll rows.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company||String(company.base_currency).trim()!=='INR')return res.status(409).json({error:'India statutory payroll currently requires an INR base-currency company.'});
+      const employeeIds=employees.map(row=>String(row?.employeeId||'')).filter(Boolean);
+      if(employeeIds.length!==employees.length||new Set(employeeIds).size!==employeeIds.length)return res.status(400).json({error:'Every payroll row must reference a distinct employee ID.'});
+      const registered=await db.query('SELECT id FROM hr_employees WHERE company_id=$1 AND id=ANY($2::text[])',[req.user.company_id,employeeIds]);
+      if(registered.rowCount!==employeeIds.length)return res.status(400).json({error:'One or more employees do not belong to this company.'});
+      const month=Number(start.slice(5,7)),allLines=[],liabilityTotals=new Map();
+      let grossTotal=0,deductionsTotal=0,employerTotal=0,netTotal=0;
+      for(const employee of employees){
+        const employeeId=String(employee.employeeId);
+        const earnings=payrollComponents(employee.earnings,'earning',employeeId);
+        const manualDeductions=payrollComponents(employee.employeeDeductions,'employee_deduction',employeeId);
+        const manualEmployer=payrollComponents(employee.employerContributions,'employer_contribution',employeeId);
+        const gross=earnings.reduce((n,x)=>n+x.amountMinor,0);
+        const statutory=calculateIndiaPayrollStatutory({
+          pfWagesMinor:employee.pfWagesMinor||0,esiWagesMinor:employee.esiWagesMinor||0,
+          grossMonthlyWagesMinor:gross,month,payrollPeriodStart:start,payrollPeriodEnd:end,stateCode:employee.stateCode||'IN',
+          pfCovered:employee.pfCovered===true,esiCovered:employee.esiCovered===true,
+          esiCoverageContinues:employee.esiCoverageContinues===true,dailyWageMinor:employee.dailyWageMinor==null?null:employee.dailyWageMinor,
+          employeeWithDisability:employee.employeeWithDisability===true,
+          incomeTaxTdsMinor:employee.incomeTaxTdsMinor||0
+        });
+        const statutoryEmployee=[
+          ['statutory_pf_employee',statutory.employee.providentFundMinor],
+          ['statutory_esi_employee',statutory.employee.esiMinor],
+          ['statutory_professional_tax',statutory.employee.professionalTaxMinor],
+          ['statutory_income_tax_tds',statutory.employee.incomeTaxTdsMinor]
+        ].filter(([,amount])=>amount>0).map(([componentCode,amountMinor])=>({id:crypto.randomUUID(),employeeId,componentCode,componentType:'employee_deduction',amountMinor,metadata:{ruleset:statutory.ruleset}}));
+        const statutoryEmployer=[
+          ['statutory_pf_employer',statutory.employer.providentFundMinor],
+          ['statutory_esi_employer',statutory.employer.esiMinor]
+        ].filter(([,amount])=>amount>0).map(([componentCode,amountMinor])=>({id:crypto.randomUUID(),employeeId,componentCode,componentType:'employer_contribution',amountMinor,metadata:{ruleset:statutory.ruleset}}));
+        const employeeDeductions=[...manualDeductions,...statutoryEmployee];
+        const employerContributions=[...manualEmployer,...statutoryEmployer];
+        const totals=calculatePayroll({earnings,employeeDeductions,employerContributions});
+        grossTotal+=totals.grossPayMinor;deductionsTotal+=totals.employeeDeductionsMinor;
+        employerTotal+=totals.employerContributionsMinor;netTotal+=totals.netPayMinor;
+        allLines.push(...earnings,...employeeDeductions,...employerContributions);
+        for(const liability of statutory.liabilities){
+          const key=liability.authorityCode+'|'+liability.liabilityType;
+          const item=liabilityTotals.get(key)||{authorityCode:liability.authorityCode,liabilityType:liability.liabilityType,amountMinor:0};
+          item.amountMinor+=liability.amountMinor;liabilityTotals.set(key,item);
+        }
+      }
+      for(const liability of liabilityTotals.values()){
+        const due=String(body.statutoryDueDates?.[liability.authorityCode]||'');
+        if(!validFinanceDate(due))return res.status(400).json({error:'Provide a valid statutory due date for '+liability.authorityCode+'.'});
+      }
+      const runId=crypto.randomUUID();
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const duplicate=await client.query('SELECT id FROM payroll_runs WHERE company_id=$1 AND period_start=$2 AND period_end=$3 FOR UPDATE',[req.user.company_id,start,end]);
+        if(duplicate.rowCount)throw Object.assign(new Error('A payroll run already exists for this period.'),{status:409});
+        await client.query(`INSERT INTO payroll_runs(id,company_id,period_start,period_end,payment_date,currency,status,gross_pay_minor,employee_deductions_minor,employer_contributions_minor,net_pay_minor,created_by)
+          VALUES($1,$2,$3,$4,$5,'INR','draft',$6,$7,$8,$9,$10)`,
+          [runId,req.user.company_id,start,end,validFinanceDate(body.paymentDate)?body.paymentDate:null,grossTotal,deductionsTotal,employerTotal,netTotal,req.user.id]);
+        for(const line of allLines){
+          await client.query('INSERT INTO payroll_run_lines(id,company_id,payroll_run_id,employee_reference,component_code,component_type,amount_minor,metadata_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',
+            [line.id,req.user.company_id,runId,line.employeeId,line.componentCode,line.componentType,line.amountMinor,JSON.stringify(line.metadata||{})]);
+        }
+        for(const liability of liabilityTotals.values()){
+          await client.query(`INSERT INTO payroll_statutory_liabilities(id,company_id,payroll_run_id,authority_code,liability_type,due_date,currency,assessed_minor)
+            VALUES($1,$2,$3,$4,$5,$6,'INR',$7)`,
+            [crypto.randomUUID(),req.user.company_id,runId,liability.authorityCode,liability.liabilityType,body.statutoryDueDates[liability.authorityCode],liability.amountMinor]);
+        }
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_run_created',runId,JSON.stringify({periodStart:start,periodEnd:end,employeeCount:employees.length,grossTotal,netTotal,employerTotal,ruleset:'IN_2026_27_EFFECTIVE_2026_11_21'})]);
+      });
+      res.status(201).json({id:runId,status:'draft',currency:'INR',employeeCount:employees.length,grossPayMinor:grossTotal,employeeDeductionsMinor:deductionsTotal,employerContributionsMinor:employerTotal,netPayMinor:netTotal,statutoryLiabilities:[...liabilityTotals.values()]});
+    }catch(error){res.status(error.status||400).json({error:error.message||'Payroll draft could not be created.'});}
+  });
+
+    router.post('/finance/payroll/runs/:id/approve',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const run=(await client.query('SELECT id,status FROM payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!run)return {status:404,error:'Payroll run not found.'};
+        if(run.status!=='draft')return {status:409,error:'Only a draft payroll run can be approved.'};
+        await client.query("UPDATE payroll_runs SET status='approved',approved_by=$1,updated_at=now() WHERE id=$2 AND company_id=$3",[req.user.id,run.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_run_approved',run.id,JSON.stringify({approvedBy:req.user.id})]);
+        return {status:200,approved:true,id:run.id};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.json(result);
+    }catch{res.status(500).json({error:'Payroll approval could not be saved.'});}
+  });
+
+    router.post('/finance/payroll/runs/:id/post',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const run=(await client.query('SELECT * FROM payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!run)return {status:404,error:'Payroll run not found.'};
+        if(run.status!=='approved')return {status:409,error:'Only an approved payroll run can be posted.'};
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,run.period_end]);
+        if(blocked.rowCount)return {status:409,error:'Payroll posting is blocked because its accounting period is closing or closed.'};
+        const lines=(await client.query('SELECT employee_reference,component_code,component_type,amount_minor FROM payroll_run_lines WHERE company_id=$1 AND payroll_run_id=$2',[req.user.company_id,run.id])).rows;
+        const sum=(predicate)=>lines.filter(predicate).reduce((n,line)=>n+Number(line.amount_minor),0);
+        const gross=sum(line=>line.component_type==='earning');
+        const employeePfEsi=sum(line=>line.component_type==='employee_deduction'&&['statutory_pf_employee','statutory_esi_employee'].includes(line.component_code));
+        const pt=sum(line=>line.component_code==='statutory_professional_tax');
+        const tds=sum(line=>line.component_code==='statutory_income_tax_tds');
+        const otherEmployee=sum(line=>line.component_type==='employee_deduction'&&!['statutory_pf_employee','statutory_esi_employee','statutory_professional_tax','statutory_income_tax_tds'].includes(line.component_code));
+        const employer=sum(line=>line.component_type==='employer_contribution');
+        const net=Number(run.net_pay_minor);
+        const debitTotal=gross+employer,creditTotal=net+employeePfEsi+otherEmployee+pt+tds+employer;
+        if(debitTotal<=0||debitTotal!==creditTotal||gross!==Number(run.gross_pay_minor)||employer!==Number(run.employer_contributions_minor)||net!==Number(run.net_pay_minor))throw new Error('Payroll ledger totals do not reconcile. Posting was stopped.');
+        const accountCodes=['5600','5610','2180',...(employeePfEsi+otherEmployee?['2160']:[]),...(employer?['2170']:[]),...(pt?['2100']:[]),...(tds?['2150']:[])];
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,accountCodes]);
+        if(accounts.rowCount!==new Set(accountCodes).size)throw new Error('One or more required payroll ledger accounts are missing. Add the approved chart-of-accounts mapping before posting.');
+        const journalId=crypto.randomUUID(),periodReference=String(run.period_start).slice(0,10)+'/'+String(run.period_end).slice(0,10);
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,'INR','payroll_run',$4,$5,$6,$6)`,
+          [journalId,req.user.company_id,run.period_end,run.id,'Payroll accrual · '+periodReference,debitTotal]);
+        const journalLines=[
+          ['5600',gross,0,'Gross salaries and wages'],
+          ['5610',employer,0,'Employer statutory and other contributions'],
+          ['2180',0,net,'Net salaries payable'],
+          ['2160',0,employeePfEsi+otherEmployee,'Employee payroll deductions payable'],
+          ['2170',0,employer,'Employer payroll contributions payable'],
+          ['2100',0,pt,'Karnataka professional tax payable'],
+          ['2150',0,tds,'Salary TDS payable']
+        ].filter(([,debit,credit])=>debit>0||credit>0);
+        for(const [index,line] of journalLines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line[0],line[1],line[2],line[3]]);
+        await client.query('INSERT INTO ledger_references(company_id,source_type,party_key,external_reference,journal_entry_id,due_date,expected_date) VALUES($1,$2,$3,$4,$5,$6,$6)',
+          [req.user.company_id,'payroll_run','payroll',periodReference,journalId,run.payment_date||run.period_end]);
+        await client.query("UPDATE payroll_statutory_liabilities SET liability_journal_id=$1 WHERE company_id=$2 AND payroll_run_id=$3",[journalId,req.user.company_id,run.id]);
+        await client.query("UPDATE payroll_runs SET status='posted',journal_entry_id=$1,posted_at=now(),updated_at=now() WHERE id=$2 AND company_id=$3",
+          [journalId,run.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_run_posted',run.id,JSON.stringify({journalId,debitTotal,creditTotal,employeeCount:new Set(lines.map(line=>line.employee_reference)).size})]);
+        return {status:200,posted:true,id:run.id,journalId,totalDebitMinor:debitTotal,totalCreditMinor:creditTotal,currency:'INR'};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Payroll run could not be posted.'});}
+  });
+
+  
+  router.get('/finance/payroll/liabilities',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query(`SELECT l.id,l.payroll_run_id,l.authority_code,l.liability_type,l.due_date,l.currency,l.assessed_minor,l.paid_minor,l.status,r.period_start,r.period_end,r.status AS payroll_status,
+        COALESCE((SELECT SUM(p.employee_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employee_paid_minor,
+        COALESCE((SELECT SUM(p.employer_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employer_paid_minor,
+        COALESCE((SELECT SUM(x.amount_minor) FROM payroll_run_lines x WHERE x.company_id=l.company_id AND x.payroll_run_id=l.payroll_run_id AND x.component_code=CASE WHEN l.liability_type='provident_fund' THEN 'statutory_pf_employee' WHEN l.liability_type='esi' THEN 'statutory_esi_employee' WHEN l.liability_type='professional_tax' THEN 'statutory_professional_tax' WHEN l.liability_type='income_tax' THEN 'statutory_income_tax_tds' ELSE '' END),0) AS employee_assessed_minor,
+        COALESCE((SELECT SUM(x.amount_minor) FROM payroll_run_lines x WHERE x.company_id=l.company_id AND x.payroll_run_id=l.payroll_run_id AND x.component_code=CASE WHEN l.liability_type='provident_fund' THEN 'statutory_pf_employer' WHEN l.liability_type='esi' THEN 'statutory_esi_employer' ELSE '' END),0) AS employer_assessed_minor
+        FROM payroll_statutory_liabilities l JOIN payroll_runs r ON r.id=l.payroll_run_id AND r.company_id=l.company_id
+        WHERE l.company_id=$1 ORDER BY l.due_date DESC LIMIT 500`,[req.user.company_id]);
+      res.json({liabilities:rows.rows.map(row=>({...row,assessed_minor:Number(row.assessed_minor),paid_minor:Number(row.paid_minor),outstanding_minor:Number(row.assessed_minor)-Number(row.paid_minor),employee_paid_minor:Number(row.employee_paid_minor),employer_paid_minor:Number(row.employer_paid_minor),employee_assessed_minor:Number(row.employee_assessed_minor),employer_assessed_minor:Number(row.employer_assessed_minor)}))});
+    }catch{res.status(500).json({error:'Payroll statutory liabilities could not be loaded.'});}
+  });
+
+    router.post('/finance/payroll/liabilities/:id/pay',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const key=String(req.get('Idempotency-Key')||'').trim();
+      if(!key||key.length>160)return res.status(400).json({error:'A unique Idempotency-Key is required for every statutory remittance.'});
+      const paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
+      const cashCode=String(req.body?.cashAccountCode||'1010');
+      const paymentReference=String(req.body?.paymentReference||('PAY-'+key.slice(0,32))).trim().slice(0,120);
+      if(!validFinanceDate(paymentDate)||!['1000','1010','1020'].includes(cashCode)||!paymentReference)return res.status(400).json({error:'Provide a valid payment date, cash/bank account and remittance reference.'});
+      const employeeAmount=Number(req.body?.employeeAmountMinor??req.body?.amountMinor),employerAmount=Number(req.body?.employerAmountMinor||0);
+      if(!Number.isSafeInteger(employeeAmount)||employeeAmount<0||!Number.isSafeInteger(employerAmount)||employerAmount<0||employeeAmount+employerAmount<=0)return res.status(400).json({error:'Remittance amounts must be positive integer minor units.'});
+      const requestHash=hashIdempotencyPayload({liabilityId:req.params.id,paymentDate,cashCode,paymentReference,employeeAmount,employerAmount});
+      const outcome=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const existing=(await client.query('SELECT id,request_hash,journal_entry_id,amount_minor FROM payroll_statutory_payments WHERE company_id=$1 AND idempotency_key=$2 FOR UPDATE',[req.user.company_id,key])).rows[0];
+        if(existing){
+          if(existing.request_hash!==requestHash)return {status:409,error:'This Idempotency-Key was already used for a different statutory payment.'};
+          return {status:200,posted:true,idempotentReplay:true,paymentId:existing.id,journalId:existing.journal_entry_id,amountMinor:Number(existing.amount_minor)};
+        }
+        const liability=(await client.query(`SELECT l.*,r.period_start,r.period_end,r.status AS payroll_status
+          FROM payroll_statutory_liabilities l JOIN payroll_runs r ON r.id=l.payroll_run_id AND r.company_id=l.company_id
+          WHERE l.id=$1 AND l.company_id=$2 FOR UPDATE OF l,r`,[req.params.id,req.user.company_id])).rows[0];
+        if(!liability)return {status:404,error:'Payroll statutory liability not found.'};
+        if(liability.payroll_status!=='posted'&&liability.payroll_status!=='paid')return {status:409,error:'The payroll run must be posted before its statutory liability can be paid.'};
+        if(liability.status==='disputed'||liability.status==='paid')return {status:409,error:'This statutory liability is disputed or already fully paid.'};
+        const outstanding=Number(liability.assessed_minor)-Number(liability.paid_minor);
+        if(outstanding<=0||employeeAmount+employerAmount>outstanding)return {status:409,error:'Remittance exceeds the remaining statutory liability.'};
+        let employeePart=employeeAmount,employerPart=employerAmount,employeeCode=null,employerCode=null;
+        if(liability.liability_type==='provident_fund'){employeeCode='2160';employerCode='2170';}
+        else if(liability.liability_type==='esi'){employeeCode='2160';employerCode='2170';}
+        else if(liability.liability_type==='professional_tax'){employeeCode='2100';if(employerAmount!==0)return {status:400,error:'Professional tax remittance must be recorded as an employee deduction.'};}
+        else if(liability.liability_type==='income_tax'){employeeCode='2150';if(employerAmount!==0)return {status:400,error:'Salary TDS remittance must be recorded as an employee deduction.'};}
+        else return {status:409,error:'This liability type needs a configured statutory ledger mapping before payment.'};
+        if(['provident_fund','esi'].includes(liability.liability_type)){
+          const componentCodes=liability.liability_type==='provident_fund'?['statutory_pf_employee','statutory_pf_employer']:['statutory_esi_employee','statutory_esi_employer'];
+          const original=(await client.query('SELECT component_code,component_type,COALESCE(SUM(amount_minor),0) AS amount_minor FROM payroll_run_lines WHERE company_id=$1 AND payroll_run_id=$2 AND component_code=ANY($3::text[]) GROUP BY component_code,component_type',[req.user.company_id,liability.payroll_run_id,componentCodes])).rows;
+          const paid=(await client.query('SELECT COALESCE(SUM(employee_amount_minor),0) AS employee_paid,COALESCE(SUM(employer_amount_minor),0) AS employer_paid FROM payroll_statutory_payments WHERE company_id=$1 AND liability_id=$2',[req.user.company_id,liability.id])).rows[0];
+          const employeeDue=Number(original.find(x=>x.component_code===componentCodes[0])?.amount_minor||0)-Number(paid?.employee_paid||0);
+          const employerDue=Number(original.find(x=>x.component_code===componentCodes[1])?.amount_minor||0)-Number(paid?.employer_paid||0);
+          if(employeePart>employeeDue||employerPart>employerDue||employeePart+employerPart!==employeeAmount+employerAmount)return {status:409,error:'Employee/employer remittance split exceeds the remaining PF/ESI component balances.'};
+        }else{
+          const componentCode=liability.liability_type==='professional_tax'?'statutory_professional_tax':'statutory_income_tax_tds';
+          const original=(await client.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM payroll_run_lines WHERE company_id=$1 AND payroll_run_id=$2 AND component_code=$3',[req.user.company_id,liability.payroll_run_id,componentCode])).rows[0];
+          if(employeePart>Number(original?.amount||0)-Number(liability.paid_minor))return {status:409,error:'Payment exceeds the original statutory deduction.'};
+        }
+        const amountMinor=employeePart+employerPart,accountCodes=[employeeCode,...(employerPart>0&&employerCode?[employerCode]:[]),cashCode];
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,[...new Set(accountCodes)]]);
+        if(accounts.rowCount!==new Set(accountCodes).size)return {status:409,error:'Required statutory or cash ledger accounts are missing.'};
+        const cash=(await client.query('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[req.user.company_id,cashCode])).rows[0];
+        if(Number(cash?.balance_minor||0)<amountMinor)return {status:409,error:'The selected cash/bank ledger balance is insufficient for this remittance.'};
+        const journalId=crypto.randomUUID(),paymentId=crypto.randomUUID(),periodReference=String(liability.period_start).slice(0,10)+'/'+String(liability.period_end).slice(0,10);
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,'INR','payroll_statutory_payment',$4,$5,$6,$6)`,
+          [journalId,req.user.company_id,paymentDate,paymentId,'Statutory remittance · '+liability.authority_code+' · '+periodReference,amountMinor]);
+        const lines=[];
+        if(employeePart>0)lines.push({code:employeeCode,debit:employeePart,credit:0});
+        if(employerPart>0&&employerCode)lines.push({code:employerCode,debit:employerPart,credit:0});
+        lines.push({code:cashCode,debit:0,credit:amountMinor});
+        for(const [index,line] of lines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',[journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'Verified statutory remittance · '+liability.authority_code]);
+        await client.query(`INSERT INTO payroll_statutory_payments(id,company_id,liability_id,amount_minor,employee_amount_minor,employer_amount_minor,payment_date,payment_reference,journal_entry_id,idempotency_key,request_hash)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [paymentId,req.user.company_id,liability.id,amountMinor,employeePart,employerPart,paymentDate,paymentReference,journalId,key,requestHash]);
+        const paidTotal=Number(liability.paid_minor)+amountMinor,status=paidTotal===Number(liability.assessed_minor)?'paid':'part_paid';
+        await client.query('UPDATE payroll_statutory_liabilities SET paid_minor=$1,status=$2 WHERE id=$3 AND company_id=$4',[paidTotal,status,liability.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_movements(id,company_id,source_type,party_key,external_reference,amount_minor,tax_minor,journal_entry_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+          [crypto.randomUUID(),req.user.company_id,'payroll_statutory_payment','payroll',periodReference,amountMinor,employeePart,journalId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_statutory_liability_paid',liability.id,JSON.stringify({paymentId,journalId,amountMinor,employeePart,employerPart,paymentReference,authorityCode:liability.authority_code})]);
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'bank_payment',$3,$4,'verified',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,paymentId,key,JSON.stringify({verified:true,journalId,amountMinor,liabilityId:liability.id,bankTransferExecuted:false})]);
+        return {status:201,posted:true,paymentId,journalId,amountMinor,employeeAmountMinor:employeePart,employerAmountMinor:employerPart,status};
+      });
+      if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
+      res.status(outcome.status).json(outcome);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Statutory remittance could not be posted.'});}
+  });
+
+    router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const key=String(req.get('Idempotency-Key')||'').trim(),amountMinor=Number(req.body?.amountMinor),paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
+      const cashCode=String(req.body?.cashAccountCode||'1010'),paymentReference=String(req.body?.paymentReference||('NET-'+key.slice(0,32))).trim().slice(0,120);
+      if(!key||key.length>160||!Number.isSafeInteger(amountMinor)||amountMinor<=0||!validFinanceDate(paymentDate)||!['1000','1010','1020'].includes(cashCode)||!paymentReference)return res.status(400).json({error:'Provide an Idempotency-Key, positive integer amount, valid payment date, cash/bank account and payment reference.'});
+      const requestHash=hashIdempotencyPayload({payrollRunId:req.params.id,amountMinor,paymentDate,cashCode,paymentReference});
+      const outcome=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const existing=(await client.query('SELECT id,request_hash,journal_entry_id,amount_minor FROM payroll_net_payments WHERE company_id=$1 AND idempotency_key=$2 FOR UPDATE',[req.user.company_id,key])).rows[0];
+        if(existing){
+          if(existing.request_hash!==requestHash)return {status:409,error:'This Idempotency-Key was already used for a different payroll payment.'};
+          return {status:200,posted:true,idempotentReplay:true,paymentId:existing.id,journalId:existing.journal_entry_id,amountMinor:Number(existing.amount_minor)};
+        }
+        const run=(await client.query('SELECT * FROM payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!run)return {status:404,error:'Payroll run not found.'};
+        if(!['posted','paid'].includes(run.status))return {status:409,error:'Only a posted payroll run can be paid.'};
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,paymentDate]);
+        if(blocked.rowCount)return {status:409,error:'Salary payment is blocked because its accounting period is closing or closed.'};
+        const paid=(await client.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM payroll_net_payments WHERE company_id=$1 AND payroll_run_id=$2',[req.user.company_id,run.id])).rows[0];
+        const outstanding=Number(run.net_pay_minor)-Number(paid?.amount||0);
+        if(amountMinor>outstanding||outstanding<=0)return {status:409,error:'Salary payment exceeds the remaining net payroll payable.'};
+        const cash=(await client.query('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[req.user.company_id,cashCode])).rows[0];
+        if(Number(cash?.balance_minor||0)<amountMinor)return {status:409,error:'The selected cash/bank ledger balance is insufficient for this salary payment.'};
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,['2180',cashCode]]);
+        if(accounts.rowCount!==new Set(['2180',cashCode]).size)return {status:409,error:'Net payroll payable or cash ledger account is missing.'};
+        const paymentId=crypto.randomUUID(),journalId=crypto.randomUUID();
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,'INR','payroll_net_payment',$4,$5,$6,$6)`,[journalId,req.user.company_id,paymentDate,paymentId,'Net salary payment · '+run.period_start+' / '+run.period_end,amountMinor]);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,1,$3,$4,0,$5)',[journalId,req.user.company_id,'2180',amountMinor,'Net salaries payable settlement']);
+        await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',[journalId,req.user.company_id,cashCode,amountMinor,'Verified salary bank payment']);
+        await client.query(`INSERT INTO payroll_net_payments(id,company_id,payroll_run_id,amount_minor,payment_date,payment_reference,journal_entry_id,idempotency_key,request_hash)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[paymentId,req.user.company_id,run.id,amountMinor,paymentDate,paymentReference,journalId,key,requestHash]);
+        const totalPaid=Number(paid?.amount||0)+amountMinor,status=totalPaid===Number(run.net_pay_minor)?'paid':'posted';
+        await client.query('UPDATE payroll_runs SET status=$1,updated_at=now() WHERE id=$2 AND company_id=$3',[status,run.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'payroll_net_salary_paid',run.id,JSON.stringify({paymentId,journalId,amountMinor,paymentReference,totalPaid,status})]);
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'bank_payment',$3,$4,'verified',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,paymentId,key,JSON.stringify({verified:true,journalId,amountMinor,payrollRunId:run.id,bankTransferExecuted:false})]);
+        return {status:201,posted:true,paymentId,journalId,amountMinor,totalPaidMinor:totalPaid,status};
+      });
+      if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
+      res.status(outcome.status).json(outcome);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Net salary payment could not be posted.'});}
   });
 
   router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));

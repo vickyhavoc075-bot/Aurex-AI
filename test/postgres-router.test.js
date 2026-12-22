@@ -13,6 +13,21 @@ test('PostgreSQL router registers its async Finance and account routes', () => {
   const paths=router.stack.filter(layer=>layer.route).map(layer=>layer.route.path);
   assert.ok(paths.includes('/auth/login'));
   assert.ok(paths.includes('/ledger/post-transaction'));
+  assert.ok(paths.includes('/finance/payroll/runs'));
+  assert.ok(paths.includes('/finance/payroll/runs/:id/approve'));
+  assert.ok(paths.includes('/finance/payroll/runs/:id/post'));
+      assert.ok(paths.includes('/finance/payroll/runs/:id/pay-net'));
+  assert.ok(paths.includes('/finance/payroll/liabilities'));
+  assert.ok(paths.includes('/finance/payroll/liabilities/:id/pay'));
+  assert.ok(paths.includes('/finance/loans'));
+  assert.ok(paths.includes('/finance/loans/:id/installments'));
+  assert.ok(paths.includes('/finance/loans/:id/installments/:number/settle'));
+  assert.ok(paths.includes('/finance/recurring'));
+  assert.ok(paths.includes('/finance/periods'));
+  assert.ok(paths.includes('/finance/periods/:id/close'));
+  assert.ok(paths.includes('/finance/notes'));
+  assert.ok(paths.includes('/finance/notes/:id/refund'));
+  assert.ok(paths.includes('/finance/fx/revalue'));
   assert.ok(paths.includes('/finance/reports'));
   assert.ok(paths.includes('/company-documents'));
   assert.ok(paths.includes('/budgets'));
@@ -570,6 +585,54 @@ test('AI action and operational-record endpoints enforce department permissions 
   const payables=await fetch(base+'/finance/open-payables');
   assert.equal(payables.status,403);
   assert.equal(queryCount,0,'unauthorised department requests must be rejected before querying tenant records');
+});
+
+
+test('Finance payroll API creates, approves and transactionally posts an India statutory payroll run',async t=>{
+ const express=(await import('express')).default;
+ let run=null,runLines=[],journal=null;
+ const client={async query(sql,values=[]){
+  if(sql.includes('SELECT id FROM payroll_runs WHERE company_id=$1 AND period_start=$2'))return {rows:[],rowCount:0};
+  if(sql.includes('SELECT id,status FROM payroll_runs WHERE id=$1'))return {rows:run?[{id:run.id,status:run.status}]:[],rowCount:run?1:0};
+  if(sql.includes('SELECT * FROM payroll_runs WHERE id=$1'))return {rows:run?[run]:[],rowCount:run?1:0};
+  if(sql.includes('SELECT id FROM accounting_periods'))return {rows:[],rowCount:0};
+  if(sql.includes('SELECT employee_reference,component_code,component_type,amount_minor FROM payroll_run_lines'))return {rows:runLines,rowCount:runLines.length};
+  if(sql.includes('SELECT code FROM ledger_accounts'))return {rows:(values[1]||[]).map(code=>({code})),rowCount:(values[1]||[]).length};
+  if(sql.includes('INSERT INTO payroll_runs')){run={id:values[0],company_id:values[1],period_start:values[2],period_end:values[3],payment_date:values[4],currency:'INR',status:'draft',gross_pay_minor:values[5],employee_deductions_minor:values[6],employer_contributions_minor:values[7],net_pay_minor:values[8]};return {rows:[],rowCount:1};}
+  if(sql.includes('INSERT INTO payroll_run_lines')){runLines.push({employee_reference:values[3],component_code:values[4],component_type:values[5],amount_minor:values[6]});return {rows:[],rowCount:1};}
+  if(sql.includes("UPDATE payroll_runs SET status='approved'")){run.status='approved';return {rows:[],rowCount:1};}
+  if(sql.includes('INSERT INTO journal_entries')){journal={id:values[0],debits:Number(values[6]),credits:Number(values[7])};return {rows:[],rowCount:1};}
+  if(sql.includes("UPDATE payroll_runs SET status='posted'")){run.status='posted';run.journal_entry_id=values[0];return {rows:[],rowCount:1};}
+  return {rows:[],rowCount:1};
+ }};
+ const db={
+  async query(sql,values=[]){
+   if(sql.includes('SELECT base_currency FROM companies'))return {rows:[{base_currency:'INR'}],rowCount:1};
+   if(sql.includes('SELECT id FROM hr_employees'))return {rows:(values[1]||[]).map(id=>({id})),rowCount:(values[1]||[]).length};
+   return {rows:[],rowCount:0};
+  },
+  async transaction(work){return work(client);}
+ };
+ const app=express();app.use(express.json());
+ app.use('/api',(req,_res,next)=>{req.user={id:'admin-1',company_id:'company-1',role:'admin',departments:['finance']};next();});
+ app.use('/api',createPostgresRouter({db,accessGateEnabled:false}));
+ const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port+'/api/finance/payroll/runs';
+ const created=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+  periodStart:'2026-12-01',periodEnd:'2026-12-31',paymentDate:'2027-01-05',
+  statutoryDueDates:{EPFO:'2027-01-15',ESIC:'2027-01-15',KARNATAKA_COMMERCIAL_TAXES:'2027-01-20',INCOME_TAX:'2027-01-07'},
+  employees:[{employeeId:'employee-1',earnings:[{code:'basic',amountMinor:3000000}],pfWagesMinor:2000000,esiWagesMinor:2000000,pfCovered:true,esiCovered:true,stateCode:'KA',incomeTaxTdsMinor:10000}]
+ })});
+ assert.equal(created.status,201,await created.clone().text());
+ const draft=await created.json();assert.equal(draft.status,'draft');assert.equal(draft.grossPayMinor,3000000);
+ assert.equal(draft.netPayMinor,2715000);assert.equal(draft.employerContributionsMinor,305000);
+ const approved=await fetch(base+'/'+draft.id+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ assert.equal(approved.status,200,await approved.clone().text());
+ const posted=await fetch(base+'/'+draft.id+'/post',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ assert.equal(posted.status,200,await posted.clone().text());
+ const result=await posted.json();assert.equal(result.posted,true);assert.equal(result.totalDebitMinor,result.totalCreditMinor);
+ assert.equal(run.status,'posted');assert.ok(journal);assert.ok(runLines.length>=5);
 });
 
 
