@@ -183,6 +183,7 @@ test('PostgreSQL foreign-currency customer receipt posts realized FX gain and ca
     async transaction(work){return work({async query(sql,values=[]){
       writes.push({sql,values});
       if(sql.includes('FROM accounting_periods'))return {rows:[],rowCount:0};
+      if(sql.includes('INSERT INTO journal_entries'))return {rows:[{id:'receipt-usd-1'}],rowCount:1};
       if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
       return {rows:[],rowCount:1};
     }});}
