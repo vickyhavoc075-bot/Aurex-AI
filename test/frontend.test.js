@@ -880,6 +880,11 @@ test('new customer invoices require a persisted customer profile before recordin
   const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
   assert.match(html,/id="tx-client-picker-wrap"/);
   assert.match(html,/id="tx-client-select"/);
+  assert.match(html,/function showInvoiceCustomerCreate\(show\)/);
+  assert.match(html,/\$\('tx-client-picker-wrap'\)\.hidden=show\|\|\$\('tx-type'\)\.value!=='sales'/);
+  assert.match(html,/\$\('tx-new-client-wrap'\)\.hidden=!show/);
+  assert.match(html,/if\(this\.value==='__create__'\)\{this\.value='';showInvoiceCustomerCreate\(true\);return;\}/);
+  assert.match(html,/showInvoiceCustomerCreate\(false\);\$\('tx-client-select'\)\.value=name/);
   assert.match(html,/Create customer profile first/);
   assert.match(html,/id="tx-new-client-gstin"/);
   assert.match(html,/<div id="tx-new-client-form"/);
