@@ -15,7 +15,7 @@ test('Migration Centre exposes tenant-scoped batch review and approval endpoints
 
 test('Migration Centre approval uses company filters and writes an audit event',async()=>{
   const {readFile}=await import('node:fs/promises');
-  const [router,migration,ui]=await Promise.all([
+  const [router,migration,ui,rollbackMigration]=await Promise.all([
     readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8'),
     readFile(new URL('../db/migrations/0030_self_service_migration_centre.sql',import.meta.url),'utf8'),
     readFile(new URL('../public/migration-centre.js',import.meta.url),'utf8'),
