@@ -110,16 +110,13 @@ export function detectNineDepartmentDependencies({
 
   const strategyExposure=find('strategy',['strategic_goal','initiative','milestone'])
     .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
-  if(strategyExposure&&(visible.has('operations')||visible.has('finance'))){
-    const linkedDepartments=['strategy',...(visible.has('operations')?['operations']:[]),...(visible.has('finance')?['finance']:[])];
-    add(
-      'strategy_execution_alignment_review','warning',
-      'Strategy milestones need execution alignment',
-      'A strategic goal, initiative or milestone is blocked, at risk or overdue. Review the linked operational owners, milestone dates and approved budget evidence before revising commitments.',
-      linkedDepartments,
-      ['department_records',...(visible.has('finance')?['ledger']:[])]
-    );
-  }
+  const operationsExecution=find('operations',['operational_task','incident','process']).some(row=>active(row));
+  if(strategyExposure&&visible.has('operations')&&operationsExecution)add(
+    'strategy_execution_alignment_review','warning',
+    'Strategy milestones need execution alignment',
+    'A strategic goal, initiative or milestone is blocked, at risk or overdue while an Operations task, process or incident remains active. Review ownership and dates before revising commitments.',
+    ['strategy','operations']
+  );
 
   const rank={critical:0,high:1,warning:2,info:3};
   return signals.sort((a,b)=>(rank[a.severity]??9)-(rank[b.severity]??9)||a.id.localeCompare(b.id));
@@ -196,7 +193,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     workforceOperations:workforceOperations.rows[0]||{},
     evidenceIds:evidence.map(item=>item.id)
   });
-  const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance']};
+  const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance'],inventory_procurement_replenishment_review:['inventory','procurement'],customer_success_sales_followup_review:['customer_success','sales'],operations_workforce_capacity_review:['operations','workforce'],risk_finance_control_review:['risk','finance'],strategy_execution_alignment_review:['strategy','operations']};
   const activeWorkflows=workflowRows.rows.filter(item=>(workflowDepartments[item.workflow_type]||[]).every(department=>hasDepartmentAccess(role,departments,department))).map(item=>({
     id:item.id,type:item.workflow_type,title:item.title,status:item.status,sourceSignal:item.source_signal,
     totalSteps:Number(item.total_steps||0),verifiedSteps:Number(item.verified_steps||0),
