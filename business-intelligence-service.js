@@ -1,4 +1,4 @@
-const ACTIVE_DEPARTMENTS=new Set(['finance','sales','workforce']);
+const ACTIVE_DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
 const parse=value=>{if(value&&typeof value==='object')return value;try{return JSON.parse(String(value||'{}'));}catch{return {};}};
 const iso=value=>new Date(value).toISOString();
 
@@ -61,6 +61,6 @@ export function detectThreeDepartmentDependencies({finance={},sales={},workforce
 
 export function assertDepartmentScope(departments=[]){
   const normalized=[...new Set(departments)];
-  if(!normalized.length||normalized.some(item=>!ACTIVE_DEPARTMENTS.has(item)))throw new Error('Only Finance, Sales and Workforce scopes are supported.');
+  if(!normalized.length||normalized.some(item=>!ACTIVE_DEPARTMENTS.has(item)))throw new Error('Only the nine supported business department scopes are allowed.');
   return normalized;
 }
