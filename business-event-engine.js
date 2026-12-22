@@ -20,7 +20,6 @@ function eventTargets(sourceType, transaction = {}) {
     fixed_asset_purchase:['operations','risk'],
     fixed_asset_registered:['operations','risk'],
     fixed_asset_disposal:['operations','risk'],
-    bank_statement_line:['risk','operations'],
     cash_to_bank_transfer:['risk']
   };
   const targets=new Set(routes[type]||[]);
