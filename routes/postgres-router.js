@@ -2276,28 +2276,32 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           const check=(await client.query("SELECT EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) AS active",[req.user.company_id])).rows[0];
           signalStillActive=Boolean(check?.active);
         }else if(workflow.source_signal==='inventory_procurement_replenishment_review'){
-          const check=(await client.query(`SELECT
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
             EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='inventory' AND record_type IN ('stock_item','stock_movement','replenishment') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS inventory_active,
-            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='procurement' AND record_type IN ('purchase_request','supplier_order') AND status NOT IN ('completed','cancelled')) AS procurement_active`,[req.user.company_id,new Date().toISOString().slice(0,10)])).rows[0];
-          signalStillActive=Boolean(check?.inventory_active&&check?.procurement_active);
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='procurement' AND record_type IN ('purchase_request','supplier_order') AND status NOT IN ('completed','cancelled')) AS procurement_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.inventory_active&&check.rows[0]?.procurement_active);
         }else if(workflow.source_signal==='customer_success_sales_followup_review'){
-          const check=(await client.query(`SELECT
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
             EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='customer_success' AND record_type IN ('service_case','renewal') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS customer_active,
-            (EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at<now()) OR EXISTS(SELECT 1 FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost') AND updated_at<now()-interval '30 days')) AS sales_active`,[req.user.company_id,new Date().toISOString().slice(0,10])).rows[0];
-          signalStillActive=Boolean(check?.customer_active&&check?.sales_active);
+            (EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at<now()) OR EXISTS(SELECT 1 FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost') AND updated_at<now()-interval '30 days')) AS sales_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.customer_active&&check.rows[0]?.sales_active);
         }else if(workflow.source_signal==='operations_workforce_capacity_review'){
-          const check=(await client.query(`SELECT
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
             EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS operations_active,
-            (EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) OR EXISTS(SELECT 1 FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2::date AND status IN ('absent','half_day')) OR EXISTS(SELECT 1 FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked')) AS workforce_active`,[req.user.company_id,new Date().toISOString().slice(0,10)])).rows[0];
-          signalStillActive=Boolean(check?.operations_active&&check?.workforce_active);
+            (EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) OR EXISTS(SELECT 1 FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2::date AND status IN ('absent','half_day')) OR EXISTS(SELECT 1 FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked')) AS workforce_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.operations_active&&check.rows[0]?.workforce_active);
         }else if(workflow.source_signal==='risk_finance_control_review'){
-          const check=(await client.query(`SELECT EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='risk' AND record_type IN ('risk_register','exception','control') AND status NOT IN ('completed','cancelled')) AS active`,[req.user.company_id])).rows[0];
-          signalStillActive=Boolean(check?.active);
+          const check=await client.query(`SELECT EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='risk' AND record_type IN ('risk_register','exception','control') AND status NOT IN ('completed','cancelled')) AS active`,[req.user.company_id]);
+          signalStillActive=Boolean(check.rows[0]?.active);
         }else if(workflow.source_signal==='strategy_execution_alignment_review'){
-          const check=(await client.query(`SELECT
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
             EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='strategy' AND record_type IN ('strategic_goal','initiative','milestone') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS strategy_active,
-            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND status NOT IN ('completed','cancelled')) AS operations_active`,[req.user.company_id,new Date().toISOString().slice(0,10])).rows[0];
-          signalStillActive=Boolean(check?.strategy_active&&check?.operations_active);
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND status NOT IN ('completed','cancelled')) AS operations_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.strategy_active&&check.rows[0]?.operations_active);
         }
         if(!signalStillActive)return {status:409,error:'The source dependency is no longer active. Refresh intelligence and propose a new workflow.'};
         for(const department of template.departments)await enforceCompanyPolicy(client,req,{department,action:'workflow.approve',payload:{workflowType:workflow.workflow_type,status:'approved'},evidence:parseJsonArray(workflow.evidence_json)});
