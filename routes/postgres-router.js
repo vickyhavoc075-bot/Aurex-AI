@@ -748,9 +748,17 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.post('/ledger/post-transaction',async(req,res)=>{
     try {
-      const tx=req.body?.transaction||{};
+      const tx={...(req.body?.transaction||{})};
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)throw Object.assign(new Error('Company ledger was not found.'),{status:404});
+      const requestedCurrency=String(tx.currency||company.base_currency).toUpperCase();
+      if(requestedCurrency!==String(company.base_currency).toUpperCase()){
+        const fx=await fetchFxRate(db,requestedCurrency,company.base_currency,{date:String(tx.date||'')});
+        if(fx.stale)throw Object.assign(new Error('The exchange-rate provider returned only a stale cached rate. Foreign-currency posting is paused until a fresh rate is available.'),{status:503});
+        tx.fxRate=fx;
+      }
       await enforceCompanyPolicy(db,req,{department:'finance',action:'finance.ledger.post',payload:{amountMinor:Math.round(Number(tx.amount||0)*100),type:String(tx.type||''),status:String(tx.status||'')},evidence:req.body?.documentId?['company_documents']:['ledger']});
-      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:tx,documentId:req.body?.documentId||null});
+      const result=await postTransactionPostgres(db,{companyId:req.user.company_id,actorUserId:req.user.id,transaction:tx,documentId:req.body?.documentId||null,idempotencyKey:req.get('Idempotency-Key')||null});
       res.status(201).json(result);
     } catch(error) {
       if(error?.code==='23505')return res.status(409).json({error:'This journal conflicts with an existing record or account. No duplicate posting was created.'});
@@ -1231,7 +1239,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({saved:true});
     } catch(error) { res.status(400).json({error:error.message||'Finance forecast settings could not be saved.'}); }
   });
-  router.get('/finance/open-items',async(req,res)=>{
+  router.get('/finance/open-items',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try {
       const companyId=req.user.company_id,company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
       const type=String(req.query.type||'all');
@@ -1253,17 +1261,18 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
           const settled=(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2 AND settlement_type=$3',[companyId,row.journal_entry_id,def.settlement])).rows[0]?.amount||0;
           const advanced=def.table?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM '+def.table+' WHERE company_id=$1 AND '+def.column+'=$2',[companyId,row.journal_entry_id])).rows[0]?.amount||0:0;
           const refunded=def.refund?(await db.query('SELECT COALESCE(SUM(amount_minor),0) AS amount FROM ledger_movements WHERE company_id=$1 AND source_type=$2 AND party_key=$3 AND external_reference=$4',[companyId,def.refund,row.party_key,row.external_reference])).rows[0]?.amount||0:0;
-          const gross=Number(row.gross_minor),paid=Number(settled)+Number(advanced)+Number(refunded),balance=Math.max(0,gross-paid);
+          const notes=(await db.query(`SELECT COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN amount_minor ELSE -amount_minor END),0) AS adjustment_minor FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')`,[companyId,row.journal_entry_id])).rows[0]?.adjustment_minor||0;
+          const gross=Number(row.gross_minor),noteAdjustment=Number(notes),paid=Number(settled)+Number(advanced)+Number(refunded)+noteAdjustment,balance=Math.max(0,gross-Number(settled)-Number(advanced)-Number(refunded)-noteAdjustment);
           if(balance>0)items.push({type:def.kind,journalId:row.journal_entry_id,party:row.party_key,reference:row.external_reference,date:row.entry_date,
             dueDate:row.due_date||row.entry_date,expectedDate:row.expected_date||row.due_date||row.entry_date,description:row.description,
-            grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),balanceMinor:balance,status:paid>0?'part-paid':'open'});
+            grossMinor:gross,settledMinor:Number(settled),advanceAppliedMinor:Number(advanced),refundedMinor:Number(refunded),noteAdjustmentMinor:noteAdjustment,balanceMinor:balance,status:paid>0?'part-paid':'open'});
         }
       }
       res.json({currency:company?.base_currency||'INR',items:items.sort((a,b)=>String(b.date).localeCompare(String(a.date)))});
     } catch { res.status(500).json({error:'Outstanding invoices and supplier bills could not be loaded.'}); }
   });
 
-  router.get('/ledger/fixed-assets',async(req,res)=>{
+  router.get('/ledger/fixed-assets',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try {
       const rows=(await db.query(`SELECT a.*,e.description AS acquisition_description FROM fixed_assets a
         JOIN journal_entries e ON e.id=a.acquisition_journal_id AND e.company_id=a.company_id
@@ -1271,7 +1280,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.json({assets:rows.map(row=>({...row,cost_minor:Number(row.cost_minor||0),residual_minor:Number(row.residual_minor||0),accumulated_depreciation_minor:Number(row.accumulated_depreciation_minor||0)}))});
     } catch { res.status(500).json({error:'Fixed asset register could not be loaded.'}); }
   });
-  router.post('/ledger/fixed-assets',async(req,res)=>{
+  router.post('/ledger/fixed-assets',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     const companyId=req.user.company_id;
     try {
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
@@ -1302,7 +1311,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       res.status(400).json({error:error?.message||'Fixed asset could not be registered.'});
     }
   });
-  router.post('/ledger/fixed-assets/:id/depreciate',async(req,res)=>{
+  router.post('/ledger/fixed-assets/:id/depreciate',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     const companyId=req.user.company_id;
     try {
       const row=(await db.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2',[String(req.params.id||''),companyId])).rows[0];
@@ -1322,7 +1331,10 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       await db.transaction(async client=>{
         const locked=(await client.query('SELECT * FROM fixed_assets WHERE id=$1 AND company_id=$2 FOR UPDATE',[row.id,companyId])).rows[0];
         if(!locked||locked.status!=='active')throw new Error('The asset status changed before depreciation was posted.');
+        const closedPeriod=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[companyId,throughDate]);
+        if(closedPeriod.rowCount)throw Object.assign(new Error('Depreciation posting is blocked because its accounting period is closing or closed.'),{status:409});
         const currentAccumulated=amount(locked.accumulated_depreciation_minor);
+        const openingAccumulatedMinor=Number(locked.accumulated_depreciation_minor||0);
         const recalculated=calculateStraightLineDepreciation(asset,{throughDate,accumulatedDepreciation:currentAccumulated});
         if(recalculated.depreciationMinor<=0)throw new Error('No additional depreciation is due for this date.');
         await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
@@ -1333,6 +1345,9 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,2,$3,0,$4,$5)',
           [journalId,companyId,'1590',recalculated.depreciationMinor,'Accumulated depreciation']);
         postedCalc=recalculated;
+        await client.query(`INSERT INTO fixed_asset_depreciation_runs(id,company_id,asset_id,period_start,period_end,depreciation_minor,opening_accumulated_minor,closing_accumulated_minor,journal_entry_id,status)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'posted')`,
+          [crypto.randomUUID(),companyId,row.id,lastDate||asset.inServiceDate,throughDate,recalculated.depreciationMinor,openingAccumulatedMinor,recalculated.accumulatedAfterMinor,journalId]);
         await client.query('UPDATE fixed_assets SET accumulated_depreciation_minor=$1,last_depreciation_date=$2 WHERE id=$3 AND company_id=$4',
           [recalculated.accumulatedAfterMinor,throughDate,row.id,companyId]);
         await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
@@ -1430,7 +1445,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     res.json({documents:rows.map(row=>({...row,size_bytes:Number(row.size_bytes||0),extracted:row.extraction_json||null,extraction_json:undefined}))});
   });
   router.post('/company-documents',documentUploadLimiter,requirePrivateDocumentStorage,async(req,res)=>{
-    let uploadedKey=null;
+    let uploadedKey=null,uploadedDocumentId=null,uploadHash=null,uploadIdempotencyKey=null,uploadRequestHash=null;
     try {
       const clientName=String(req.body?.clientName||'').trim().slice(0,120);
       const category=String(req.body?.category||'other').trim().slice(0,60);
@@ -1451,18 +1466,56 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)&&bytes.subarray(0,2).toString()!=='PK')return res.status(415).json({error:'The Office file signature is invalid.'});
       if(mimeType==='text/csv'&&bytes.includes(0))return res.status(415).json({error:'CSV file contains binary data.'});
       const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+      uploadHash=hash;uploadIdempotencyKey=String(req.get('Idempotency-Key')||hash).trim().slice(0,160);
+      uploadRequestHash=hashIdempotencyPayload({clientName,category,fileName,mimeType,sha256:hash,sizeBytes:bytes.length});
+      const reservation=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const inserted=await client.query(`INSERT INTO finance_idempotency_keys(company_id,operation,idempotency_key,request_hash,status)
+          VALUES($1,'document.upload',$2,$3,'processing') ON CONFLICT(company_id,operation,idempotency_key) DO NOTHING RETURNING idempotency_key`,
+          [req.user.company_id,uploadIdempotencyKey,uploadRequestHash]);
+        const existingKey=(await client.query(`SELECT request_hash,status,response_json FROM finance_idempotency_keys
+          WHERE company_id=$1 AND operation='document.upload' AND idempotency_key=$2 FOR UPDATE`,[req.user.company_id,uploadIdempotencyKey])).rows[0];
+        if(!existingKey||existingKey.request_hash!==uploadRequestHash)return {conflict:'This Idempotency-Key was already used for a different document upload.'};
+        if(!inserted.rowCount){
+          if(existingKey.status==='completed'&&existingKey.response_json){const cached=typeof existingKey.response_json==='string'?JSON.parse(existingKey.response_json):existingKey.response_json;return {replay:cached};}
+          if(existingKey.status==='failed')await client.query(`UPDATE finance_idempotency_keys SET status='processing',response_json=NULL,completed_at=NULL WHERE company_id=$1 AND operation='document.upload' AND idempotency_key=$2`,[req.user.company_id,uploadIdempotencyKey]);
+          else return {conflict:'A document upload with this Idempotency-Key is already processing.'};
+        }
+        return {reserved:true};
+      });
+      if(reservation.conflict)return res.status(409).json({error:reservation.conflict});
+      if(reservation.replay)return res.status(200).json({...reservation.replay,idempotentReplay:true});
       const existing=(await db.query('SELECT id,extraction_status FROM company_documents WHERE company_id=$1 AND client_name=$2 AND sha256=$3',[req.user.company_id,clientName,hash])).rows[0];
-      if(existing)return res.status(200).json({duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status});
-      const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';
+      if(existing){
+        const response={duplicate:true,documentId:existing.id,extractionStatus:existing.extraction_status};
+        await db.query(`UPDATE finance_idempotency_keys SET status='completed',response_json=$1::jsonb,resource_id=$2,completed_at=now()
+          WHERE company_id=$3 AND operation='document.upload' AND idempotency_key=$4`,[JSON.stringify(response),existing.id,req.user.company_id,uploadIdempotencyKey]);
+        return res.status(200).json(response);
+      }
+      const id=crypto.randomUUID(),status=supportedDocumentTypes.has(mimeType)?'queued':'unsupported';uploadedDocumentId=id;
       const stored=await documentStorage.upload({companyId:req.user.company_id,documentId:id,fileName,mimeType,bytes});
       uploadedKey=stored.key;
-      await db.query(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,
-        storage_provider,storage_bucket,storage_key,extraction_status)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,stored.provider,stored.bucket,stored.key,status]);
+      await db.transaction(async client=>{
+        await client.query(`INSERT INTO company_documents(id,company_id,client_name,category,file_name,mime_type,size_bytes,sha256,
+          storage_provider,storage_bucket,storage_key,extraction_status)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [id,req.user.company_id,clientName,category,fileName,mimeType,bytes.length,hash,stored.provider,stored.bucket,stored.key,status]);
+        await client.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,verification_json,started_at,finished_at)
+          VALUES($1,$2,'upload',$3,$4,'succeeded',1,$5::jsonb,now(),now())`,
+          [crypto.randomUUID(),req.user.company_id,id,uploadIdempotencyKey,JSON.stringify({verified:true,sha256:hash,sizeBytes:bytes.length,storageProvider:stored.provider})]);
+        await client.query(`UPDATE finance_idempotency_keys SET status='completed',response_json=$1::jsonb,resource_id=$2,completed_at=now()
+          WHERE company_id=$3 AND operation='document.upload' AND idempotency_key=$4 AND request_hash=$5`,
+          [JSON.stringify({documentId:id,extractionStatus:status,stored:true}),id,req.user.company_id,uploadIdempotencyKey,uploadRequestHash]);
+      });
       res.status(201).json({documentId:id,extractionStatus:status,stored:true});
     } catch(error) {
-      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
+      if(uploadIdempotencyKey&&uploadRequestHash)try{await db.query(`UPDATE finance_idempotency_keys SET status='failed',completed_at=now() WHERE company_id=$1 AND operation='document.upload' AND idempotency_key=$2 AND request_hash=$3 AND status='processing'`,[req.user.company_id,uploadIdempotencyKey,uploadRequestHash]);}catch(idempotencyError){console.error('[Finance upload idempotency recovery]',idempotencyError?.message||idempotencyError)}
+      let rolledBack=Boolean(uploadedKey);
+      if(uploadedKey)try{await documentStorage.remove(uploadedKey)}catch(cleanupError){rolledBack=false;console.error('AUREX document object cleanup failed:',cleanupError?.message||cleanupError)}
+      try{await db.query(`INSERT INTO finance_recovery_operations(id,company_id,operation_type,resource_id,idempotency_key,status,attempt,error_code,error_summary,verification_json,started_at,finished_at)
+        VALUES($1,$2,'upload',$3,$4,$5,1,$6,$7,$8::jsonb,now(),now())`,
+        [crypto.randomUUID(),req.user.company_id,uploadedDocumentId,uploadIdempotencyKey,rolledBack?'rolled_back':'failed',String(error?.code||'UPLOAD_FAILED').slice(0,80),String(error?.message||'Document upload failed.').slice(0,500),JSON.stringify({objectCleanupSucceeded:rolledBack,sha256:uploadHash})]);}
+      catch(recoveryError){console.error('[Finance upload recovery record]',recoveryError?.message||recoveryError)}
       if(error?.code==='23505')return res.status(409).json({error:'This document was uploaded by another request. Refresh the document list.'});
       console.error('AUREX company document upload failed:',error?.message||error);
       res.status(500).json({error:'The document could not be stored.'});
@@ -1649,11 +1702,12 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
         COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
         COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor,
-        COALESCE((SELECT SUM(p.amount_minor) FROM finance_payment_intents p WHERE p.company_id=e.company_id AND p.bill_journal_entry_id=e.id AND p.status IN ('awaiting_bank_execution','payment_sent')),0) AS reserved_minor
+        COALESCE((SELECT SUM(p.amount_minor) FROM finance_payment_intents p WHERE p.company_id=e.company_id AND p.bill_journal_entry_id=e.id AND p.status IN ('awaiting_bank_execution','payment_sent')),0) AS reserved_minor,
+        COALESCE((SELECT SUM(CASE WHEN n.note_type='debit' THEN n.amount_minor ELSE -n.amount_minor END) FROM finance_credit_debit_notes n WHERE n.company_id=e.company_id AND n.original_journal_id=e.id AND n.direction='supplier' AND n.status IN ('posted','refunded')),0) AS note_adjustment_minor
         FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
         WHERE r.company_id=$1 AND r.source_type='supplier_bill' ORDER BY e.entry_date DESC LIMIT 500`,[req.user.company_id]);
       const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
-      res.json({currency:company?.base_currency||'INR',bills:rows.rows.map(row=>({...row,outstanding_minor:Math.max(0,Number(row.original_minor)-Number(row.settled_minor)-Number(row.advance_minor)-Number(row.reserved_minor))})).filter(row=>row.outstanding_minor>0)});
+      res.json({currency:company?.base_currency||'INR',bills:rows.rows.map(row=>({...row,note_adjustment_minor:Number(row.note_adjustment_minor||0),outstanding_minor:Math.max(0,Number(row.original_minor)-Number(row.settled_minor)-Number(row.advance_minor)-Number(row.reserved_minor)-Number(row.note_adjustment_minor||0))})).filter(row=>row.outstanding_minor>0)});
     }catch(error){res.status(500).json({error:'Open supplier bills could not be loaded.'});}
   });
   router.get('/departments/:department/operational-records',userLimiter,async(req,res)=>{
