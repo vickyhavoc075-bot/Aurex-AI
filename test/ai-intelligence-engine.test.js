@@ -110,7 +110,7 @@ test('deterministic fallback still reports three-department integration signals 
   assert.match(result.answer,/Sales and HR queues are both delayed/);
   assert.match(result.answer,/Review Sales and HR capacity/);
   assert.match(result.answer,/Inventory and Procurement need a joint review/);
-  assert.match(result.answer,/Inventory and Procurement replenishment review across inventory \\+ procurement/);
+  assert.match(result.answer,/Inventory and Procurement replenishment review across inventory \+ procurement/);
   assert.match(result.answer,/No action was taken/);
 });
 
