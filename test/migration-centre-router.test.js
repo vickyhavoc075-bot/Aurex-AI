@@ -9,7 +9,7 @@ test('Migration Centre exposes tenant-scoped batch review and approval endpoints
   for(const [path,method] of [
     ['/migration/batches','get'],['/migration/batches','post'],
     ['/migration/batches/:id','get'],['/migration/batches/:id/approve','post'],
-    ['/migration/batches/:id/cancel','post']
+    ['/migration/batches/:id/cancel','post'],['/migration/batches/:id/rollback','post']
   ])assert.ok(routes.some(route=>route.path===path&&route.methods[method]),path+' '+method+' route is registered');
 });
 
@@ -18,7 +18,8 @@ test('Migration Centre approval uses company filters and writes an audit event',
   const [router,migration,ui]=await Promise.all([
     readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8'),
     readFile(new URL('../db/migrations/0030_self_service_migration_centre.sql',import.meta.url),'utf8'),
-    readFile(new URL('../public/migration-centre.js',import.meta.url),'utf8')
+    readFile(new URL('../public/migration-centre.js',import.meta.url),'utf8'),
+    readFile(new URL('../db/migrations/0031_migration_centre_rollback.sql',import.meta.url),'utf8')
   ]);
   assert.match(migration,/FOREIGN KEY\(batch_id,company_id\) REFERENCES migration_batches\(id,company_id\)/);
   assert.match(migration,/UNIQUE\(batch_id,row_number\)/);
@@ -27,4 +28,7 @@ test('Migration Centre approval uses company filters and writes an audit event',
   assert.match(router,/migration_batch_imported/);
   assert.match(ui,/Approve & import valid rows/);
   assert.match(ui,/Existing records are never overwritten/);
+  assert.match(ui,/Rollback imported records/);
+  assert.match(router,/migration_batch_rolled_back/);
+  assert.match(router,/updated_at=created_at/);
 });
