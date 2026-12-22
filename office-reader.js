@@ -1,4 +1,4 @@
-import readXlsxFile from 'read-excel-file/node';
+import readXlsxFile, { readSheet } from 'read-excel-file/node';
 import mammoth from 'mammoth';
 function cellText(value){
  if(value==null)return '';
@@ -24,8 +24,8 @@ function csvToText(buffer){
 }
 export async function listOfficeSheets(buffer,mimeType){
  assertXlsx(buffer,mimeType);
- const workbook=await readXlsxFile(buffer,{getSheets:true});
- const names=Array.isArray(workbook?.sheets)?workbook.sheets.map(sheet=>sheet.name):[];
+ const workbook=await readXlsxFile(buffer);
+ const names=Array.isArray(workbook)?workbook.map(sheet=>sheet.sheet):[];
  if(!names.length)throw new Error('No readable worksheets were found in this Excel workbook.');
  if(names.length>100)throw new Error('Excel workbooks can contain at most 100 worksheets for migration.');
  return names.map((name,index)=>({name:String(name).slice(0,120),index}));
@@ -35,7 +35,7 @@ export async function extractOfficeRows(buffer,mimeType,sheetName){
  const selected=String(sheetName??'');
  if(!selected)throw new Error('Choose a worksheet to import.');
  if(!sheets.some(sheet=>sheet.name===selected))throw new Error('The selected worksheet does not exist in this workbook.');
- const rows=await readXlsxFile(buffer,{sheet:selected});
+ const rows=await readSheet(buffer,{sheet:selected});
  if(!Array.isArray(rows)||rows.length<2)throw new Error('The selected worksheet must contain a header row and at least one data row.');
  if(rows.length>5001)throw new Error('A single import can contain at most 5,000 data rows.');
  const headers=rows[0].map((value,index)=>cellText(value).trim()||'column_'+(index+1));
