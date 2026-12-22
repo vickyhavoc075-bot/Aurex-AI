@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { buildTransactionJournal } from './ledger-engine.js';
+import { buildTransactionJournal, calculateSettlementFx } from './ledger-engine.js';
 import { publishBusinessEvent } from './business-event-engine.js';
 import { hashIdempotencyPayload, nextRecurringDate } from './finance-lifecycle.js';
 
@@ -142,18 +142,49 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
     supplier_payment:{sourceType:'supplier_bill',accountCode:'2000',side:'credit',settlementSide:'debit'},
     tax_payment:{sourceType:'tax_liability',accountCode:'2100',side:'credit',settlementSide:'debit'}
   }[journal.sourceType];
-  let settlementSource=null,settlementAmountMinor=0;
+  let settlementSource=null,settlementAmountMinor=0,settlementFx=null;
   if(settlementConfig) {
     if(!reference)reject('Enter the exact original invoice, bill or tax-liability reference. Settlement without a source reference is not permitted.',400);
-    settlementSource=await one(db,`SELECT r.journal_entry_id,COALESCE(SUM(l.${settlementConfig.side}_minor),0) AS original_minor
+    settlementSource=await one(db,`SELECT r.journal_entry_id,r.transaction_currency,r.foreign_amount_minor,
+        COALESCE(SUM(l.${settlementConfig.side}_minor),0) AS original_minor
       FROM ledger_references r JOIN journal_lines l ON l.journal_entry_id=r.journal_entry_id AND l.company_id=r.company_id AND l.account_code=$1
       WHERE r.company_id=$2 AND r.source_type=$3 AND r.party_key=$4 AND r.external_reference=$5
-      GROUP BY r.journal_entry_id`,[settlementConfig.accountCode,companyId,settlementConfig.sourceType,party,reference]);
+      GROUP BY r.journal_entry_id,r.transaction_currency,r.foreign_amount_minor`,[settlementConfig.accountCode,companyId,settlementConfig.sourceType,party,reference]);
     if(!settlementSource)reject('No matching posted original invoice, bill or tax liability was found for this party and reference.');
     settlementSource.original_minor=num(settlementSource.original_minor);
     settlementAmountMinor=journal.lines.filter(line=>line.accountCode===settlementConfig.accountCode).reduce((sum,line)=>sum+line[settlementConfig.settlementSide+'Minor'],0);
-    const settled=await one(db,'SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2',[companyId,settlementSource.journal_entry_id]);
-    if(settlementAmountMinor<=0||num(settled?.amount_minor)+settlementAmountMinor>settlementSource.original_minor)reject('This settlement exceeds the remaining balance of the referenced original record.');
+    const prior=await one(db,`SELECT COALESCE(SUM(amount_minor),0) AS base_settled_minor,
+        COALESCE(SUM(foreign_amount_minor),0) AS foreign_settled_minor,
+        COALESCE(SUM(carrying_amount_minor),0) AS carrying_settled_minor,
+        COUNT(*) FILTER (WHERE realized_fx_direction='legacy_unverified') AS legacy_settlement_count
+      FROM ledger_settlements WHERE company_id=$1 AND source_journal_entry_id=$2`,[companyId,settlementSource.journal_entry_id]);
+    const sourceCurrency=String(settlementSource.transaction_currency||journal.currency).toUpperCase();
+    try{
+      settlementFx=calculateSettlementFx({
+        settlementType:journal.sourceType,baseCurrency:journal.currency,sourceCurrency,
+        settlementCurrency:journal.transactionCurrency,
+        sourceForeignAmountMinor:settlementSource.foreign_amount_minor,
+        sourceCarryingAmountMinor:settlementSource.original_minor,
+        priorForeignSettledMinor:num(prior?.foreign_settled_minor),
+        priorBaseSettledMinor:num(prior?.base_settled_minor),
+        priorCarryingSettledMinor:num(prior?.carrying_settled_minor),
+        priorLegacySettlementCount:num(prior?.legacy_settlement_count),
+        settlementForeignAmountMinor:journal.foreignTotalMinor,
+        settlementBaseAmountMinor:settlementAmountMinor
+      });
+    }catch(error){reject(error.message,409);}
+    const settlementLine=journal.lines.find(line=>line.accountCode===settlementConfig.accountCode&&line[settlementConfig.settlementSide+'Minor']>0);
+    if(!settlementLine)reject('The settlement journal does not contain the expected receivable or payable control line.');
+    settlementLine[settlementConfig.settlementSide+'Minor']=settlementFx.carryingAmountMinor;
+    if(settlementFx.realizedFxMinor>0)journal.lines.push({
+      accountCode:settlementFx.fxAccountCode,
+      debitMinor:settlementFx.fxDebitMinor,
+      creditMinor:settlementFx.fxCreditMinor,
+      memo:'Realized FX '+settlementFx.realizedFxDirection+' · '+sourceCurrency+' settlement'
+    });
+    journal.totalDebitMinor=journal.lines.reduce((sum,line)=>sum+line.debitMinor,0);
+    journal.totalCreditMinor=journal.lines.reduce((sum,line)=>sum+line.creditMinor,0);
+    if(journal.totalDebitMinor<=0||journal.totalDebitMinor!==journal.totalCreditMinor)reject('The realized FX settlement journal could not be balanced safely.',500);
   }
 
   const journalId=crypto.randomUUID();
@@ -343,10 +374,11 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
         [crypto.randomUUID(),companyId,journal.sourceType,party,reference,amountMinor,taxMinor,journalId]);
     }
     if(settlementSource)await client.query(`INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type,
-        transaction_currency,foreign_amount_minor,carrying_amount_minor,settlement_exchange_rate,fx_rate_source,fx_rate_date)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        transaction_currency,foreign_amount_minor,carrying_amount_minor,settlement_exchange_rate,fx_rate_source,fx_rate_date,realized_fx_minor,realized_fx_direction)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType,journal.transactionCurrency,
-        journal.foreignTotalMinor,journal.totalDebitMinor,journal.exchangeRate,journal.fxRateSource,journal.fxRateDate]);
+        journal.transactionCurrency===journal.currency?null:settlementFx.foreignAmountMinor,settlementFx.carryingAmountMinor,
+        journal.exchangeRate,journal.fxRateSource,journal.fxRateDate,settlementFx.realizedFxMinor,settlementFx.realizedFxDirection]);
 
     if(recurringContext){
       await client.query('INSERT INTO recurring_finance_document_runs(id,company_id,schedule_id,scheduled_date,generated_journal_id) VALUES($1,$2,$3,$4,$5)',
