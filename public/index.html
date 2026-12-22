@@ -1926,7 +1926,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   document.getElementById('ai-simulation-run').addEventListener('click',async()=>{
     const toMinor=id=>{const v=Number(document.getElementById(id).value||0);if(!Number.isSafeInteger(v))throw new Error('Scenario values must be whole minor-unit amounts.');return v;};
     try{
-      const result=await intelligenceRequest('/api/ai/decision-simulations',{title:document.getElementById('ai-simulation-title').value.trim(),question:document.getElementById('ai-simulation-question').value.trim(),departments:allDepartmentScopes,scenarios:[{id:'user-scenario',label:'Proposed scenario',cashDeltaMinor:toMinor('ai-simulation-cash-delta'),additionalReceiptsMinor:toMinor('ai-simulation-receipts'),additionalCostMinor:toMinor('ai-simulation-cost')}]});
+      const result=await intelligenceRequest('/api/ai/decision-simulations',{title:document.getElementById('ai-simulation-title').value.trim(),question:document.getElementById('ai-simulation-question').value.trim(),departments:intelligenceDepartments,scenarios:[{id:'user-scenario',label:'Proposed scenario',cashDeltaMinor:toMinor('ai-simulation-cash-delta'),additionalReceiptsMinor:toMinor('ai-simulation-receipts'),additionalCostMinor:toMinor('ai-simulation-cost')}]});
       document.getElementById('ai-simulation-result').textContent=JSON.stringify({baseline:result.baseline,results:result.results,evidence:result.evidence},null,2);
     }catch(error){document.getElementById('ai-simulation-result').textContent=error.message;}
   });
