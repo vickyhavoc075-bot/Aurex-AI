@@ -200,11 +200,11 @@ test('reports validate date ranges and include company/date filters in CSV expor
 
 
 test('settlements require exact source references in the transaction form', () => {
-  assert.match(html, /\['received','paid','tax-paid'\]\.includes\(type\)&&!reference/);
-  assert.match(html, /New invoice \/ bill \/ tax reference \(optional\)/);
+  assert.match(html, /\['sales','purchase','tax','received','paid','tax-paid'\]\.includes\(type\)&&!reference/);
+  assert.match(html, /new customer invoice/);
+  assert.match(html, /original customer invoice reference being paid/);
+  assert.match(html, /New invoice \/ supplier bill \/ tax reference \(required\)/);
   assert.match(html, /Exact original invoice \/ bill \/ tax-liability reference \(required\)/);
-  assert.match(html, /unlinked settlement/);
-});
 
 test('server records invoice-level settlement allocations and blocks over-settlement', () => {
   assert.match(server, /CREATE TABLE IF NOT EXISTS ledger_settlements/);
