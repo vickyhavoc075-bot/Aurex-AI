@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const migration = await readFile(new URL('../db/migrations/0022_hr_sales_operational_suite.sql', import.meta.url), 'utf8');
+const scopeMigration = await readFile(new URL('../db/migrations/0027_nine_department_intelligence_scope.sql', import.meta.url), 'utf8');
 const router = await readFile(new URL('../routes/postgres-router.js', import.meta.url), 'utf8');
 const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
 const intelligence = await readFile(new URL('../ai-intelligence-engine.js', import.meta.url), 'utf8');
@@ -73,8 +74,22 @@ test('Sales and HR writes publish cross-department events', () => {
   assert.ok(eventEngine.includes('sales_(lead|account|contact|activity|quote|target)_created'));
   assert.ok(eventEngine.includes('workforce_(attendance_recorded|leave_balance_created|requisition_created'));
   assert.ok(eventEngine.includes('const DEPARTMENT_EVENT_ROUTES'));
-  for (const department of ['finance','sales','workforce']) {
+  for (const department of ['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']) {
     assert.ok(eventEngine.includes(department+':'), 'missing department route '+department);
   }
-  assert.ok(eventEngine.includes("finance:['sales','workforce']"));
+  assert.ok(eventEngine.includes("finance:['sales','workforce','procurement','risk','strategy']"));
+  assert.ok(eventEngine.includes("inventory:['finance','procurement','sales','operations','risk']"));
+});
+
+
+test('shared intelligence scopes and operational event routing cover all nine departments', () => {
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  for(const department of departments)assert.ok(scopeMigration.includes("'"+department+"'"),'missing widened scope '+department);
+  assert.ok(scopeMigration.includes('business_memory_entries'));
+  assert.ok(scopeMigration.includes('company_operating_policies'));
+  assert.ok(scopeMigration.includes('business_decision_simulations'));
+  assert.ok(intelligence.includes("departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
+  assert.ok(intelligence.includes("const visible=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
+  assert.ok(router.includes("const allowed=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
+  assert.ok(router.includes('recordType:verified.record_type'));
 });
