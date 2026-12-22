@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const migration = await readFile(new URL('../db/migrations/0024_business_intelligence_foundation.sql', import.meta.url), 'utf8');
+const expandedScopeMigration = await readFile(new URL('../db/migrations/0027_nine_department_intelligence_scope.sql', import.meta.url), 'utf8');
 
 test('shared business intelligence foundation is tenant-scoped and evidence-backed', () => {
   for (const table of ['business_memory_entries','company_operating_policies','business_decision_simulations','department_agent_runs']) {
