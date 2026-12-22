@@ -48,6 +48,7 @@ export async function extractOfficeRows(buffer,mimeType,sheetName){
 }
 export async function extractOfficeText(buffer,mimeType){
  if(!Buffer.isBuffer(buffer)||!buffer.length)throw new Error('Office document is empty.');
+ if(!['text/csv','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'].includes(mimeType))throw new Error('Supported office formats are CSV, XLSX, and DOCX.');
  if(mimeType==='text/csv')return csvToText(buffer);
  if(mimeType==='application/vnd.openxmlformats-officedocument.wordprocessingml.document'){
   if(buffer.subarray(0,2).toString()!=='PK')throw new Error('Office file signature is invalid.');
