@@ -6,6 +6,7 @@ const migration = await readFile(new URL('../db/migrations/0022_hr_sales_operati
 const scopeMigration = await readFile(new URL('../db/migrations/0027_nine_department_intelligence_scope.sql', import.meta.url), 'utf8');
 const router = await readFile(new URL('../routes/postgres-router.js', import.meta.url), 'utf8');
 const workspace = await readFile(new URL('../public/aurex-workspace.js', import.meta.url), 'utf8');
+const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 const intelligence = await readFile(new URL('../ai-intelligence-engine.js', import.meta.url), 'utf8');
 const eventEngine = await readFile(new URL('../business-event-engine.js', import.meta.url), 'utf8');
 
@@ -92,4 +93,14 @@ test('shared intelligence scopes and operational event routing cover all nine de
   assert.ok(intelligence.includes("const visible=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
   assert.ok(router.includes("const allowed=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
   assert.ok(router.includes('recordType:verified.record_type'));
+});
+
+
+test('memory, policy and simulation controls expose all permitted department scopes without expanding specialist-agent scope',()=>{
+  assert.ok(html.includes("const allDepartmentScopes=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
+  assert.ok(html.includes('scopeDepartments:allDepartmentScopes'));
+  assert.ok(html.includes('departments:allDepartmentScopes'));
+  assert.ok(html.includes("const intelligenceDepartments=['finance','sales','workforce']"));
+  assert.ok(html.includes('intelligenceDepartments.forEach(d=>{agentButtons.appendChild'));
+  assert.ok(html.includes('allDepartmentScopes.forEach(d=>memoryDepartment.add'));
 });
