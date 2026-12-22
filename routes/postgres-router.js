@@ -2145,6 +2145,51 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         {department:'workforce',title:'Validate open requisitions and hiring priorities',instructions:'Confirm the business need, approved headcount, requisition owner and target start dates. Update the source requisitions where required.',evidence:['workforce','workforce_operations']},
         {department:'finance',title:'Validate approved budget and payroll coverage',instructions:'Check approved budget targets and recorded payroll commitments. Do not estimate compensation from headcount or candidate counts.',evidence:['ledger','cash_forecast']}
       ]
+    },
+    inventory_procurement_replenishment_review:{
+      title:'Inventory and Procurement replenishment review',
+      sourceSignal:'inventory_procurement_replenishment_review',
+      departments:['inventory','procurement'],
+      steps:[
+        {department:'inventory',title:'Verify stock and replenishment exposure',instructions:'Review at-risk, blocked or overdue stock and replenishment records. Confirm item identity, quantity, current availability and required date against source records.',evidence:['department_records']},
+        {department:'procurement',title:'Confirm supplier order and delivery status',instructions:'Review active purchase requests and supplier orders, confirm supplier acknowledgement and expected delivery date, and update the underlying procurement record.',evidence:['department_records']}
+      ]
+    },
+    customer_success_sales_followup_review:{
+      title:'Customer Success and Sales follow-up review',
+      sourceSignal:'customer_success_sales_followup_review',
+      departments:['customer_success','sales'],
+      steps:[
+        {department:'customer_success',title:'Resolve overdue customer cases and renewals',instructions:'Review overdue or at-risk service cases and renewals. Confirm customer impact, owner, next contact and escalation status in the source record.',evidence:['department_records']},
+        {department:'sales',title:'Align account ownership and commercial follow-up',instructions:'Review overdue Sales activities and stale opportunities. Confirm the account owner and next action without treating pipeline values as booked revenue.',evidence:['sales_operations']}
+      ]
+    },
+    operations_workforce_capacity_review:{
+      title:'Operations and Workforce capacity review',
+      sourceSignal:'operations_workforce_capacity_review',
+      departments:['operations','workforce'],
+      steps:[
+        {department:'operations',title:'Triage operational blockers and incidents',instructions:'Review blocked, at-risk or overdue operational tasks, processes and incidents. Confirm severity, owner, required skills and delivery impact.',evidence:['department_records']},
+        {department:'workforce',title:'Validate workforce availability and staffing',instructions:'Review approved hiring demand, attendance exceptions and blocked onboarding. Confirm actual staffing and availability before any delivery commitment changes.',evidence:['workforce_operations']}
+      ]
+    },
+    risk_finance_control_review:{
+      title:'Risk and Finance control review',
+      sourceSignal:'risk_finance_control_review',
+      departments:['risk','finance'],
+      steps:[
+        {department:'risk',title:'Review active risks and exceptions',instructions:'Confirm the risk owner, mitigation, control evidence and next review date for active risk register and exception records.',evidence:['department_records']},
+        {department:'finance',title:'Review relevant ledger and cash controls',instructions:'Review supporting posted-ledger and cash evidence for relevant financial exposure. Do not infer a loss or change a financial record without separate approval.',evidence:['ledger','cash_forecast']}
+      ]
+    },
+    strategy_execution_alignment_review:{
+      title:'Strategy and Operations execution alignment',
+      sourceSignal:'strategy_execution_alignment_review',
+      departments:['strategy','operations'],
+      steps:[
+        {department:'strategy',title:'Validate strategic milestone and initiative status',instructions:'Review blocked, at-risk or overdue goals, initiatives and milestones. Confirm the target, owner, evidence and next review date.',evidence:['department_records']},
+        {department:'operations',title:'Confirm execution ownership and delivery plan',instructions:'Review linked operational tasks, processes and incidents. Confirm an accountable owner, dependencies and realistic completion date.',evidence:['department_records']}
+      ]
     }
   };
 
