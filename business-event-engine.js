@@ -90,7 +90,7 @@ export function departmentEventTargets(sourceDepartment,eventType,payload={}) {
     };
     return financeRoutes[type]||[];
   }
-  if(type==='work_item_created'||type==='work_item_status_changed')return [...(DEPARTMENT_EVENT_ROUTES[source]||[])];
+  if(type==='work_item_created'||type==='work_item_status_changed')return source==='sales'?['finance','workforce']:source==='workforce'?['finance','sales']:[...(DEPARTMENT_EVENT_ROUTES[source]||[])];
   if(type==='operational_record_created'||type==='operational_record_status_changed'){
     const recordType=String(payload.recordType||payload.record_type||'');
     return [...(OPERATIONAL_RECORD_ROUTES[source]?.[recordType]||[])];
@@ -98,7 +98,7 @@ export function departmentEventTargets(sourceDepartment,eventType,payload={}) {
   if(source==='sales'&&!/^(opportunity_(created|updated|deleted)|sales_(lead|account|contact|activity|quote|target)_created|sales_(lead|account|contact|activity|quote|target)_status_changed)$/.test(type))return [];
   if(source==='workforce'&&!/^(employee_(created|updated)|leave_(requested|approved|rejected)|workforce_(attendance_recorded|leave_balance_created|requisition_created|candidate_created|onboarding_task_created|performance_review_created|employee_created|leave_requested|leave_approved|leave_rejected)(?:_status_changed)?)$/.test(type))return [];
   if(source!=='sales'&&source!=='workforce')return [];
-  return [...(DEPARTMENT_EVENT_ROUTES[source]||[])];
+  return source==='sales'?['finance','workforce']:['finance','sales'];
 }
 
 export async function publishDepartmentEvent(client,{companyId,actorUserId,sourceDepartment,eventType,sourceId,payload={}}) {
