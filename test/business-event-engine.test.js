@@ -36,7 +36,7 @@ test('unknown event types do not broadcast to unrelated departments',()=>{
   assert.deepEqual(eventTargets('unmapped_transaction'),[]);
 });
 
-test('Sales and Workforce operational changes route only within the initial three departments',()=>{
+test('Sales and Workforce domain events remain targeted while all other departments support explicit routing',()=>{
   assert.deepEqual(departmentEventTargets('sales','opportunity_created'),['finance','workforce']);
   assert.deepEqual(departmentEventTargets('sales','opportunity_updated'),['finance','workforce']);
   assert.deepEqual(departmentEventTargets('sales','work_item_created'),['finance','workforce']);
@@ -45,12 +45,20 @@ test('Sales and Workforce operational changes route only within the initial thre
   assert.deepEqual(departmentEventTargets('workforce','leave_approved'),['finance','sales']);
   assert.deepEqual(departmentEventTargets('workforce','unknown'),[]);
 });
-test('the initial three-department connection matrix exposes only live department routes',()=>{
+test('the nine-department connection matrix exposes explicit partner routes',()=>{
   const matrix=departmentConnectionMatrix();
-  const departments=['finance','sales','workforce'];
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
   assert.deepEqual(Object.keys(matrix).sort(),[...departments].sort());
-  for(const department of departments)assert.equal(matrix[department].length,2,'unexpected partner coverage for '+department);
-  assert.deepEqual(departmentEventTargets('finance','budget_target_updated'),matrix.finance);
+  for(const department of departments){
+    assert.ok(matrix[department].length>0,'missing partner coverage for '+department);
+    assert.ok(matrix[department].every(target=>departments.includes(target)&&target!==department));
+  }
+  assert.deepEqual(departmentEventTargets('finance','budget_target_updated'),['sales','workforce','procurement','strategy']);
+  assert.deepEqual(departmentEventTargets('inventory','operational_record_created',{recordType:'stock_movement'}),['finance','sales','procurement','operations','risk']);
+  assert.deepEqual(departmentEventTargets('procurement','operational_record_status_changed',{recordType:'purchase_request'}),['finance','inventory','operations']);
+  assert.deepEqual(departmentEventTargets('risk','operational_record_created',{recordType:'exception'}),['finance','operations']);
+  assert.deepEqual(departmentEventTargets('strategy','operational_record_created',{recordType:'initiative'}),['finance','operations','sales']);
+  assert.deepEqual(departmentEventTargets('inventory','operational_record_created',{recordType:'unknown'}),[]);
   assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),[]);
   assert.deepEqual(departmentEventTargets('finance','unknown'),[]);
 });
