@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { buildLedgerFinancialReport } from './finance-reporting-engine.js';
 import { buildLedgerCashForecast } from './finance-cash-forecast.js';
+import { buildThreeDepartmentIntegration, runThreeDepartmentAnomalyScan } from './three-department-intelligence.js';
 
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
@@ -14,7 +15,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
   const canSeeWorkforce=hasDepartmentAccess(role,departments,'workforce');
   const startDate = new Date(asOf); startDate.setUTCDate(startDate.getUTCDate()-29);
   const from = startDate.toISOString().slice(0,10);
-  const [finance,cashForecast,sales,workforce,events,workItems,departmentRecords,insights] = await Promise.all([
+  const [finance,cashForecast,sales,workforce,salesOperations,workforceOperations,events,workItems,departmentRecords,insights,workflowRows] = await Promise.all([
     canSeeFinance?buildLedgerFinancialReport(db,companyId,{from,to:end,asOf:end}):Promise.resolve(null),
     canSeeFinance?buildLedgerCashForecast(db,companyId,{days:60,asOf:end}):Promise.resolve(null),
     canSeeSales ? db.query(`SELECT COUNT(*) FILTER(WHERE stage NOT IN ('won','lost'))::int AS open_count,
@@ -28,7 +29,23 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       COUNT(*) FILTER(WHERE status='inactive')::int AS inactive_count,
       (SELECT COUNT(*)::int FROM hr_leave_requests WHERE company_id=$1 AND status='pending') AS pending_leave_count
       FROM hr_employees WHERE company_id=$1`,[companyId]) : Promise.resolve({rows:[{}]}),
-    db.query(`SELECT target_department,status,COUNT(*)::int AS count
+    canSeeSales ? db.query(`SELECT
+      (SELECT COUNT(*)::int FROM sales_leads WHERE company_id=$1 AND status IN ('new','contacted','qualified')) AS active_leads,
+      (SELECT COUNT(*)::int FROM sales_leads WHERE company_id=$1 AND status='qualified' AND converted_opportunity_id IS NULL) AS qualified_unconverted_leads,
+      (SELECT COUNT(*)::int FROM sales_quotes WHERE company_id=$1 AND status='pending_approval') AS quotes_pending_approval,
+      (SELECT COUNT(*)::int FROM sales_quotes WHERE company_id=$1 AND status IN ('sent','accepted')) AS live_quotes,
+      (SELECT COALESCE(SUM(total_minor),0)::bigint FROM sales_quotes WHERE company_id=$1 AND status IN ('sent','accepted') AND currency=$2) AS live_quote_value_minor,
+      (SELECT COUNT(*)::int FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at < now()) AS overdue_activities,
+      (SELECT COUNT(*)::int FROM sales_targets WHERE company_id=$1 AND period_start<=$3::date AND period_end>=$3::date AND currency=$2) AS active_targets`,[companyId,company.base_currency,end]) : Promise.resolve({rows:[{}]}),
+    canSeeWorkforce ? db.query(`SELECT
+      (SELECT COUNT(*)::int FROM hr_requisitions WHERE company_id=$1 AND status='open') AS open_requisitions,
+      (SELECT COALESCE(SUM(headcount),0)::int FROM hr_requisitions WHERE company_id=$1 AND status='open') AS open_requisition_headcount,
+      (SELECT COUNT(*)::int FROM hr_candidates WHERE company_id=$1 AND stage IN ('applied','screening','interview','offer')) AS active_candidates,
+      (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status IN ('open','in_progress','blocked') AND due_date<$2::date) AS overdue_onboarding_tasks,
+      (SELECT COUNT(*)::int FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked') AS blocked_onboarding_tasks,
+      (SELECT COUNT(*)::int FROM hr_performance_reviews WHERE company_id=$1 AND status IN ('draft','submitted')) AS outstanding_reviews,
+      (SELECT COUNT(*)::int FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2::date AND status IN ('absent','half_day')) AS attendance_exceptions_today`,[companyId,end]) : Promise.resolve({rows:[{}]}),
+    db.query(`SELECT target_department,status,COUNT(*)::int AS count,MIN(created_at) AS oldest_created_at
       FROM business_event_deliveries WHERE company_id=$1 GROUP BY target_department,status ORDER BY target_department,status`,[companyId]),
     db.query(`SELECT department,COUNT(*)::int AS total,COUNT(*) FILTER(WHERE status IN ('open','in_progress','blocked'))::int AS open
       FROM department_work_items WHERE company_id=$1 GROUP BY department`,[companyId]),
@@ -37,17 +54,34 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       COALESCE(SUM(amount_minor),0) AS amount_minor
       FROM department_operational_records WHERE company_id=$1 GROUP BY department,record_type,status ORDER BY department,record_type,status`,[companyId,end]),
     db.query(`SELECT severity,category,title,detail,last_seen FROM autonomy_insights
-      WHERE company_id=$1 AND status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 30`,[companyId])
+      WHERE company_id=$1 AND status='open' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,last_seen DESC LIMIT 30`,[companyId]),
+    db.query(`SELECT w.id,w.workflow_type,w.title,w.status,w.source_signal,w.created_at,w.approved_at,w.completed_at,
+      COUNT(s.id)::int AS total_steps,COUNT(s.id) FILTER(WHERE s.status='verified')::int AS verified_steps
+      FROM business_workflows w LEFT JOIN business_workflow_steps s ON s.workflow_id=w.id AND s.company_id=w.company_id
+      WHERE w.company_id=$1 GROUP BY w.id ORDER BY w.created_at DESC LIMIT 30`,[companyId])
   ]);
   const s=sales.rows[0]||{}, h=workforce.rows[0]||{};
   const evidence = [
     ...(canSeeFinance?[{id:'ledger',source:'Posted general ledger',verified:true,asOf:end},{id:'cash_forecast',source:'60-day ledger cash forecast with recorded assumptions; forecast values are estimates',verified:true,asOf:end}]:[]),
-    ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end}]:[]),
-    ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end}]:[]),
+    ...(canSeeSales?[{id:'sales',source:'Sales opportunities table',verified:true,asOf:end},{id:'sales_operations',source:'Sales leads, quotes, activities and active target aggregates',verified:true,asOf:end}]:[]),
+    ...(canSeeWorkforce?[{id:'workforce',source:'HR employee and leave registers',verified:true,asOf:end},{id:'workforce_operations',source:'HR attendance, hiring pipeline, onboarding and performance review aggregates',verified:true,asOf:end}]:[]),
     ...(departments.length||['admin','developer'].includes(role)?[{id:'events',source:'Cross-department event delivery register',verified:true,asOf:end},{id:'department_work_items',source:'Approved department work-item register for authorised departments',verified:true,asOf:end}]:[]),
     ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
     ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
   ];
+  const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance']};
+  const activeWorkflows=workflowRows.rows.filter(item=>(workflowDepartments[item.workflow_type]||[]).every(department=>hasDepartmentAccess(role,departments,department))).map(item=>({
+    id:item.id,type:item.workflow_type,title:item.title,status:item.status,sourceSignal:item.source_signal,
+    totalSteps:Number(item.total_steps||0),verifiedSteps:Number(item.verified_steps||0),
+    createdAt:item.created_at,approvedAt:item.approved_at,completedAt:item.completed_at
+  }));
+  const threeDepartmentIntegration=buildThreeDepartmentIntegration({
+    access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
+    finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,cashPosition:finance.cashPosition,cashForecast}:null,
+    sales:canSeeSales?{operations:{qualifiedUnconvertedLeads:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),quotesPendingApproval:safeNumber((salesOperations.rows[0]||{}).quotes_pending_approval),overdueActivities:safeNumber((salesOperations.rows[0]||{}).overdue_activities)}}:null,
+    workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),operations:{openRequisitionHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),blockedOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).blocked_onboarding_tasks)}}:null,
+    eventDeliveries:events.rows,evidence,activeWorkflows,asOf:end
+  });
   return {
     company:{id:company.id,name:company.name,currency:company.base_currency,asOf:end,period:{from,to:end}},
     finance:canSeeFinance?{profitAndLoss:finance.profitAndLoss,balanceSheet:finance.balanceSheet,cashPosition:finance.cashPosition,
@@ -55,11 +89,50 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     access:{finance:canSeeFinance,sales:canSeeSales,workforce:canSeeWorkforce},
     sales:canSeeSales?{openOpportunities:safeNumber(s.open_count),wonOpportunities:safeNumber(s.won_count),
       weightedPipelineMinor:safeNumber(s.weighted_pipeline_minor),staleOpportunities:safeNumber(s.stale_count),
-      overdueCloseDates:safeNumber(s.overdue_close_count)}:null,
+      overdueCloseDates:safeNumber(s.overdue_close_count),operations:{
+        activeLeads:safeNumber((salesOperations.rows[0]||{}).active_leads),
+        qualifiedUnconvertedLeads:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),
+        quotesPendingApproval:safeNumber((salesOperations.rows[0]||{}).quotes_pending_approval),
+        liveQuotes:safeNumber((salesOperations.rows[0]||{}).live_quotes),
+        liveQuoteValueMinor:safeNumber((salesOperations.rows[0]||{}).live_quote_value_minor),
+        overdueActivities:safeNumber((salesOperations.rows[0]||{}).overdue_activities),
+        activeTargets:safeNumber((salesOperations.rows[0]||{}).active_targets)
+      }}:null,
     workforce:canSeeWorkforce?{activeEmployees:safeNumber(h.active_count),onLeave:safeNumber(h.on_leave_count),
-      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count)}:null,
+      inactiveEmployees:safeNumber(h.inactive_count),pendingLeaveRequests:safeNumber(h.pending_leave_count),operations:{
+        openRequisitions:safeNumber((workforceOperations.rows[0]||{}).open_requisitions),
+        openRequisitionHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),
+        activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),
+        overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),
+        blockedOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).blocked_onboarding_tasks),
+        outstandingReviews:safeNumber((workforceOperations.rows[0]||{}).outstanding_reviews),
+        attendanceExceptionsToday:safeNumber((workforceOperations.rows[0]||{}).attendance_exceptions_today)
+      }}:null,
     crossDepartment:{
-      departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
+      integration:{
+        financeSales:canSeeFinance&&canSeeSales?{
+          cashForecastAvailable:true,
+          weightedSalesPipelineMinor:safeNumber(s.weighted_pipeline_minor),
+          liveQuoteValueMinor:safeNumber((salesOperations.rows[0]||{}).live_quote_value_minor),
+          qualifiedLeadsAwaitingConversion:safeNumber((salesOperations.rows[0]||{}).qualified_unconverted_leads),
+          overdueSalesFollowUps:safeNumber((salesOperations.rows[0]||{}).overdue_activities),
+          interpretation:'Sales pipeline and quotes are commercial indicators, not posted cash or booked revenue. Compare them with the posted-ledger cash forecast; do not add pipeline values to cash.'
+        }:null,
+        financeWorkforce:canSeeFinance&&canSeeWorkforce?{
+          activeEmployees:safeNumber(h.active_count),
+          openHiringHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),
+          overdueOnboardingTasks:safeNumber((workforceOperations.rows[0]||{}).overdue_onboarding_tasks),
+          pendingLeaveApprovals:safeNumber(h.pending_leave_count),
+          interpretation:'Hiring demand and workforce obligations should be reviewed against Finance cash and approved payroll records. Headcount is not a payroll expense estimate.'
+        }:null,
+        salesWorkforce:canSeeSales&&canSeeWorkforce?{
+          openOpportunities:safeNumber(s.open_count),
+          activeCandidates:safeNumber((workforceOperations.rows[0]||{}).active_candidates),
+          openHiringHeadcount:safeNumber((workforceOperations.rows[0]||{}).open_requisition_headcount),
+          interpretation:'Compare sales capacity demand with open hiring and candidate pipeline; no causal link is assumed.'
+        }:null
+      },
+      departmentCoverage:['finance','sales','workforce']
         .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
         .map(department=>({
           department,
@@ -70,10 +143,37 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           eventDeliveries:events.rows.filter(item=>item.target_department===department),
           domainRecords:departmentRecords.rows.filter(item=>item.department===department)
         })),
-      pendingBusinessEvents:events.rows.filter(item=>item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      pairwiseConnections:(()=>{
+        const visible=['finance','sales','workforce']
+          .filter(department=>['admin','developer'].includes(role)||departments.includes(department));
+        const coverage=visible.map(department=>({
+          department,
+          records:departmentRecords.rows.filter(item=>item.department===department),
+          workItems:workItems.rows.find(item=>item.department===department)||{total:0,open:0},
+          inboundEvents:events.rows.filter(item=>item.target_department===department)
+        }));
+        const pairs=[];
+        for(let i=0;i<coverage.length;i++)for(let j=i+1;j<coverage.length;j++){
+          const a=coverage[i],b=coverage[j];
+          pairs.push({
+            departments:[a.department,b.department],
+            connection:'shared operational context and routed events',
+            firstDepartment:{recordGroups:a.records,workItems:a.workItems},
+            secondDepartment:{recordGroups:b.records,workItems:b.workItems},
+            eventDeliveryCounts:{
+              firstDepartment:a.inboundEvents.reduce((sum,item)=>sum+Number(item.count||0),0),
+              secondDepartment:b.inboundEvents.reduce((sum,item)=>sum+Number(item.count||0),0)
+            },
+            interpretation:'A relationship for review, not proof of causation. Use only the records and events shown; do not infer missing values.'
+          });
+        }
+        return pairs;
+      })(),
+      pendingBusinessEvents:events.rows.filter(item=>['finance','sales','workforce'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
-    evidence
+    evidence,
+    threeDepartmentIntegration
   };
 }
 
@@ -217,8 +317,9 @@ export function normalizeActionPayload(type,payload={}){
   }
   if(type==='department.update_work_item'){
     const department=String(payload.department||'').trim(),workItemId=String(payload.workItemId||'').trim(),status=String(payload.status||'');
+    const completionNote=String(payload.completionNote||'').trim().slice(0,1200);
     if(!ACTION_DEPARTMENTS.has(department)||!workItemId||!['open','in_progress','blocked','completed','cancelled'].includes(status))throw new Error('A supported department, work item and valid status are required.');
-    return {department,workItemId,status};
+    return {department,workItemId,status,completionNote};
   }
   if(type==='department.create_record'){
     const department=String(payload.department||'').trim(),recordType=String(payload.recordType||'').trim();
@@ -253,7 +354,7 @@ export function startPredictiveAnomalyMonitor(db,{intervalMs=300000,onError=()=>
   const tick=async()=>{
     if(stopped||running)return;
     running=true;
-    try{await runPredictiveAnomalyScan(db);}catch(error){onError(error);}finally{running=false;}
+    try{await runPredictiveAnomalyScan(db);await runThreeDepartmentAnomalyScan(db);}catch(error){onError(error);}finally{running=false;}
   };
   void tick();
   const timer=setInterval(()=>void tick(),Math.max(60000,intervalMs));
@@ -265,20 +366,35 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
   const fallback=()=>{
     const findings=(context.crossDepartment?.openMonitorFindings||[]).slice(0,8)
       .map(item=>'- '+item.title+': '+item.detail+' [monitor]').join('\n');
+    const integration=context.threeDepartmentIntegration||{};
+    const dependencySummary=(integration.dependencySignals||[]).slice(0,6).map(item=>'- '+item.signal+': '+item.interpretation+' ['+(item.departments.includes('finance')?'ledger, cash_forecast, ':'')+(item.departments.includes('sales')?'sales_operations, ':'')+(item.departments.includes('workforce')?'workforce_operations':'').replace(/, $/,'')+']').join('\n');
+    const anomalySummary=(integration.anomalies||[]).slice(0,6).map(item=>'- '+item.meaning+' ['+(item.evidence||[]).join(', ')+']').join('\n');
+    const workflowSummary=[...(integration.activeWorkflows||[]).map(item=>'- '+item.title+': '+item.status+' ('+item.verifiedSteps+'/'+item.totalSteps+' steps verified)'),...(integration.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' (proposal only; approval required)')].join('\n');
     return {
       answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\n\n'+
         'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\n'+
         'Finance access: '+(context.access?.finance?'available':'restricted')+'.'+(context.finance?' Posted-ledger context is available [ledger].':'')+'\n'+
         'Open sales opportunities: '+(context.sales?context.sales.openOpportunities:'restricted')+
-        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+' [sales].\n'+
+        '; stale: '+(context.sales?context.sales.staleOpportunities:'restricted')+
+        '; qualified leads awaiting conversion: '+(context.sales?.operations?.qualifiedUnconvertedLeads??'restricted')+
+        '; pending quote approvals: '+(context.sales?.operations?.quotesPendingApproval??'restricted')+
+        '; overdue sales follow-ups: '+(context.sales?.operations?.overdueActivities??'restricted')+' [sales, sales_operations].\n'+
         'Active employees: '+(context.workforce?context.workforce.activeEmployees:'restricted')+
-        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+' [workforce].\n'+
-        (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\nNo action was taken.',
+        '; pending leave requests: '+(context.workforce?context.workforce.pendingLeaveRequests:'restricted')+
+        '; open hiring headcount: '+(context.workforce?.operations?.openRequisitionHeadcount??'restricted')+
+        '; overdue onboarding tasks: '+(context.workforce?.operations?.overdueOnboardingTasks??'restricted')+' [workforce, workforce_operations].\n'+
+        (context.crossDepartment?.integration?.financeSales?'Finance-Sales connection: '+JSON.stringify(context.crossDepartment.integration.financeSales)+' [ledger, cash_forecast, sales, sales_operations].\n':'')+
+        (context.crossDepartment?.integration?.financeWorkforce?'Finance-HR connection: '+JSON.stringify(context.crossDepartment.integration.financeWorkforce)+' [ledger, cash_forecast, workforce, workforce_operations].\n':'')+
+        (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\n'+
+        (dependencySummary?'Cross-department dependency signals:\n'+dependencySummary+'\n':'')+
+        (anomalySummary?'Cross-department and department anomalies:\n'+anomalySummary+'\n':'')+
+        (workflowSummary?'Suggested reviews (not created or executed):\n'+workflowSummary+'\n':'')+
+        'No action was taken.',
       provider:'rules_fallback',model:null
     };
   };
   if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
-  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. Structured operational records cover authorised Inventory, Procurement, Customer Success, Operations, Risk and Strategy data; distinguish these records from native Finance, Sales and HR systems. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, workforce aggregates, event queue, and monitor findings. Sales pipeline is not booked revenue. HR values are aggregate counts only. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. The current native integration scope is Finance, Sales and Workforce (HR). Other departments are intentionally deferred; do not present their generic record models as completed native integrations. The crossDepartment.pairwiseConnections array and threeDepartmentIntegration.layers describe only the first three native departments: Finance, Sales and Workforce. Use the nine integration layers to identify evidence-backed dependencies, propose approval-gated coordinated workflows, report live workflow progress and explain verified completion. A workflow task is verified only when its linked work item is persisted as completed and its authorised owner supplies a completion note; the system re-reads the source record. Never imply causation, treat an event acknowledgement as completed work, invent numeric impact, or expose restricted departments. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, and use opportunitySignals only as evidence-backed opportunities for human review; do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
       input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\n'+JSON.stringify(context)+'\nQUESTION:\n'+question}],store:false},{timeout:30000,maxRetries:2});

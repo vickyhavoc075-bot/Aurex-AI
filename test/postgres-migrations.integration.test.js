@@ -60,7 +60,9 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
       'fixed_assets','bank_reconciliations','bank_reconciliation_lines',
       'company_budgets','autonomy_insights','autonomy_runtime','company_documents',
       'bank_statement_imports','bank_statement_import_lines','exchange_rates',
-      'business_event_outbox','business_event_deliveries'
+      'business_event_outbox','business_event_deliveries','business_memory_entries','company_operating_policies',
+      'business_decision_simulations','department_agent_runs','hr_employee_documents','hr_shift_assignments',
+      'hr_capacity_forecasts','hr_payroll_runs','hr_payroll_items','sales_delivery_commitments','business_workflow_step_attempts'
     ];
     const result = await client.query(
       "SELECT table_name FROM information_schema.tables WHERE table_schema='public'"

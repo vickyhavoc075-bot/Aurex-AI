@@ -93,3 +93,14 @@ test('AI output with unsupported evidence identifiers is replaced by safe fallba
   assert.equal(result.failureReason,'provider_request_failed');
   assert.match(result.answer,/deterministic system summary/);
 });
+
+
+test('deterministic fallback still reports three-department integration signals without AI credits',async()=>{
+  const context={company:{name:'Example Co',asOf:'2026-12-21'},access:{finance:true,sales:true,workforce:true},finance:{},sales:{openOpportunities:2,staleOpportunities:0,operations:{qualifiedUnconvertedLeads:1,quotesPendingApproval:1,overdueActivities:2}},workforce:{activeEmployees:5,pendingLeaveRequests:0,operations:{openRequisitionHeadcount:1,overdueOnboardingTasks:1}},crossDepartment:{openMonitorFindings:[]},evidence:[{id:'sales_operations'},{id:'workforce_operations'}],threeDepartmentIntegration:{dependencySignals:[{signal:'sales_capacity_alignment',departments:['sales','workforce'],interpretation:'Review sales follow-ups with onboarding capacity.'}],anomalies:[{meaning:'Sales and HR queues are both delayed.',evidence:['sales_operations','workforce_operations']}],workflowCandidates:[{title:'Review Sales and HR capacity'}]}};
+  const result=await runReliableAiAnalysis({responses:{create:async()=>{throw new Error('insufficient_quota');}}},context,'What needs attention?');
+  assert.equal(result.provider,'rules_fallback');
+  assert.match(result.answer,/Cross-department dependency signals/);
+  assert.match(result.answer,/Sales and HR queues are both delayed/);
+  assert.match(result.answer,/Review Sales and HR capacity/);
+  assert.match(result.answer,/No action was taken/);
+});

@@ -118,6 +118,7 @@ async function auditVisibleButtonHitTargets(page, label) {
 }
 
 async function runDevice({ label, engine, contextOptions, accessType = 'developer' }) {
+  const smokeEmployeeEmail=accessType==='user'?testAccounts.user.email:'browser.smoke.employee@example.test';
   process.stdout.write(`START ${label}\n`);
   process.stdout.write('STEP browser launch\\n');
   const browser = await engine.launch({ headless: true, timeout: 30000 });
@@ -354,6 +355,83 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#sales-opportunity-cancel').click();
       assert.equal((await page.locator('#sales-opportunity-form h2').textContent()).trim(), 'Create opportunity');
       await auditVisibleButtonHitTargets(page, label + ' Sales actions');
+      // Exercise the expanded Sales CRM: lead qualification/conversion, accounts/contacts,
+      // activities, quote approval and target attainment records.
+      await page.locator('form[data-sales-lead] input[name="fullName"]').fill('Browser Smoke Lead');
+      await page.locator('form[data-sales-lead] input[name="companyName"]').fill('Browser Smoke Lead Co');
+      await page.locator('form[data-sales-lead] input[name="email"]').fill('lead@example.test');
+      await page.locator('form[data-sales-lead] button[type="submit"]').click();
+      const leadStatus=page.locator('form[data-sales-lead] [role="status"]');
+      await leadStatus.waitFor({state:'visible'});
+      await page.waitForFunction(()=>document.querySelector('form[data-sales-lead] [role="status"]')?.textContent==='Saved.'||(document.querySelector('form[data-sales-lead] [role="status"]')?.textContent||'').length>0&&document.querySelector('form[data-sales-lead] [role="status"]')?.textContent!=='Saving…');
+      const leadStatusText=await leadStatus.textContent();
+      if(leadStatusText!=='Saved.')throw new Error('Sales lead creation failed: '+leadStatusText);
+      const leadListText=(await page.locator('[data-sales-leads]').textContent())||'';
+      if(leadListText.includes('could not be loaded')||leadListText.includes('not authorized'))throw new Error('Sales CRM list reload failed: '+leadListText);
+      const leadRow=page.locator('.sales-lead-row').filter({hasText:'Browser Smoke Lead'});
+      await leadRow.waitFor({state:'visible'});
+      await leadRow.locator('select').selectOption('qualified');
+      page.once('dialog',dialog=>dialog.accept('125000'));
+      const conversionResponsePromise=page.waitForResponse(response=>response.url().includes('/api/departments/sales/leads/')&&response.url().endsWith('/convert'));
+      await leadRow.getByRole('button',{name:'Convert to opportunity'}).click();
+      const conversionResponse=await conversionResponsePromise;
+      const conversionBody=await conversionResponse.json().catch(()=>({body:'non-json'}));
+      if(!conversionResponse.ok())throw new Error('Sales lead conversion HTTP '+conversionResponse.status()+': '+JSON.stringify(conversionBody));
+      await page.locator('#sales-opportunity-list').getByText('Browser Smoke Lead Co').first().waitFor({state:'visible',timeout:15000});
+
+      await page.locator('form[data-sales-account] input[name="name"]').fill('Browser Smoke Account');
+      await page.locator('form[data-sales-account] input[name="industry"]').fill('Technology');
+      await page.locator('form[data-sales-account] button[type="submit"]').click();
+      await page.locator('[data-sales-accounts]').getByText('Browser Smoke Account').waitFor({state:'visible'});
+      await page.locator('form[data-sales-contact] select[name="accountId"]').selectOption({label:'Browser Smoke Account'});
+      await page.locator('form[data-sales-contact] input[name="fullName"]').fill('Browser Smoke Contact');
+      await page.locator('form[data-sales-contact] input[name="email"]').fill('contact@example.test');
+      await page.locator('form[data-sales-contact] button[type="submit"]').click();
+      await page.locator('[data-sales-contacts]').getByText('Browser Smoke Contact').waitFor({state:'visible'});
+
+      await page.locator('form[data-sales-activity] input[name="subject"]').fill('Browser Smoke Follow-up');
+      await page.locator('form[data-sales-activity] select[name="activityType"]').selectOption('call');
+      await page.locator('form[data-sales-activity] button[type="submit"]').click();
+      await page.locator('[data-sales-activities]').getByText('Browser Smoke Follow-up').waitFor({state:'visible'});
+
+      await page.locator('form[data-sales-quote] select[name="opportunityId"]').selectOption({label:'Browser smoke opportunity · Browser smoke customer'});
+      await page.locator('form[data-sales-quote] input[name="quoteNumber"]').fill('SMOKE-Q-001');
+      await page.locator('form[data-sales-quote] input[name="subtotalMinor"]').fill('10000000');
+      await page.locator('form[data-sales-quote] input[name="taxMinor"]').fill('1800000');
+      await page.locator('form[data-sales-quote] input[name="totalMinor"]').fill('11800000');
+      await page.locator('form[data-sales-quote] button[type="submit"]').click();
+      const quoteRow=page.locator('.sales-quote-row').filter({hasText:'SMOKE-Q-001'});
+      await quoteRow.waitFor({state:'visible'});
+      await quoteRow.getByRole('button',{name:'Request approval'}).click();
+      if(accessType!=='user'){
+        const advanceQuote=async(buttonName,nextButtonName)=>{
+          const responsePromise=page.waitForResponse(response=>response.url().includes('/api/departments/sales/quotes/')&&response.request().method()==='PATCH');
+          await quoteRow.getByRole('button',{name:buttonName}).click();
+          const response=await responsePromise;
+          const body=await response.json().catch(()=>({body:'non-json'}));
+          if(!response.ok())throw new Error('Sales quote '+buttonName+' failed HTTP '+response.status()+': '+JSON.stringify(body));
+          if(nextButtonName){try{await quoteRow.getByRole('button',{name:nextButtonName}).waitFor({state:'visible',timeout:15000});}catch(error){const refreshed=await page.locator('[data-sales-quotes]').textContent().catch(()=>'<quote list unavailable>');throw new Error('Sales quote refresh after '+buttonName+' did not show '+nextButtonName+'. Current quote list: '+String(refreshed||'').slice(0,1000)+'. '+error.message);}}
+        };
+        await advanceQuote('Approve quote','Mark sent');
+        await advanceQuote('Mark sent','Mark accepted');
+        await advanceQuote('Mark accepted',null);
+        await quoteRow.getByText('accepted').waitFor({state:'visible'});
+      }else{
+        await quoteRow.getByText('pending_approval').waitFor({state:'visible'});
+      }
+      await page.locator('form[data-sales-target] input[name="ownerEmail"]').fill(testAccounts[accessType].email);
+      await page.locator('form[data-sales-target] input[name="periodStart"]').fill('2027-01-01');
+      await page.locator('form[data-sales-target] input[name="periodEnd"]').fill('2027-03-31');
+      await page.locator('form[data-sales-target] input[name="targetMinor"]').fill('20000000');
+      const targetResponsePromise=page.waitForResponse(response=>response.url().includes('/api/departments/sales/targets')&&response.request().method()==='POST');
+      await page.locator('form[data-sales-target] button[type="submit"]').click();
+      const targetResponse=await targetResponsePromise;
+      const targetText=await targetResponse.text();
+      let targetBody;try{targetBody=JSON.parse(targetText)}catch{targetBody={body:targetText.slice(0,1200)}}
+      if(!targetResponse.ok())throw new Error('Sales target creation failed HTTP '+targetResponse.status()+': '+JSON.stringify(targetBody));
+      await page.locator('[data-sales-targets]').getByText('20000000').waitFor({state:'visible'});
+      await auditVisibleButtonHitTargets(page, label + ' Sales CRM actions');
+
 
       await page.locator('.department-preview-back').click();
       await page.locator('#department-overlay.open').waitFor({ state: 'visible' });
@@ -361,13 +439,17 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-employee-form').waitFor({ state: 'visible' });
       await auditVisibleButtonHitTargets(page, label + ' Workforce workspace');
       await page.locator('#hr-employee-form input[name="fullName"]').fill('Browser Smoke Employee');
-      await page.locator('#hr-employee-form input[name="workEmail"]').fill('browser.smoke.employee@example.test');
+      await page.locator('#hr-employee-form input[name="workEmail"]').fill(smokeEmployeeEmail);
       await page.locator('#hr-employee-form input[name="jobTitle"]').fill('Analyst');
       await page.locator('#hr-employee-form input[name="department"]').fill('Finance');
       await page.locator('#hr-employee-form select[name="employmentType"]').selectOption('full_time');
       await page.locator('#hr-employee-form select[name="status"]').selectOption('active');
       await page.locator('#hr-employee-form input[name="startDate"]').fill('2027-01-05');
+      const employeeResponsePromise=page.waitForResponse(response=>response.url().endsWith('/api/departments/workforce/employees')&&response.request().method()==='POST');
       await page.locator('#hr-employee-form button[type="submit"]').click();
+      const employeeResponse=await employeeResponsePromise;
+      const employeeText=await employeeResponse.text();let employeeBody;try{employeeBody=JSON.parse(employeeText)}catch{employeeBody={body:employeeText.slice(0,1200)}}
+      if(!employeeResponse.ok())throw new Error('Workforce employee creation failed HTTP '+employeeResponse.status()+': '+JSON.stringify(employeeBody));
       await page.locator('#hr-employee-list').getByText('Browser Smoke Employee').waitFor({ state: 'visible' });
 
       await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
@@ -377,11 +459,15 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-employee-list').getByText('Senior Analyst').waitFor({ state: 'visible' });
       await page.locator('#hr-employee-list').getByText('on_leave').waitFor({ state: 'visible' });
       await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
+      await page.locator('#hr-employee-form select[name="status"]').selectOption('active');
+      await page.locator('#hr-employee-form button[type="submit"]').click();
+      await page.locator('#hr-employee-list').getByText('active').waitFor({ state: 'visible' });
+      await page.locator('#hr-employee-list button', { hasText: 'Edit employee' }).click();
       await page.locator('#hr-employee-cancel').click();
       assert.equal((await page.locator('#hr-employee-form h2').textContent()).trim(), 'Add employee');
       await auditVisibleButtonHitTargets(page, label + ' Workforce actions');
 
-      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: 'Browser Smoke Employee · browser.smoke.employee@example.test' });
+      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({ label: `Browser Smoke Employee · ${smokeEmployeeEmail}` });
       await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
       await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
       await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
@@ -390,6 +476,68 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-list button', { hasText: 'Approve' }).click();
       await page.locator('#hr-leave-list').getByText('approved').waitFor({ state: 'visible' });
       await auditVisibleButtonHitTargets(page, label + ' Leave actions');
+      // Exercise HR attendance, leave entitlement, hiring, candidate, onboarding and review workflows.
+      await page.locator('form[data-hr-attendance] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
+      await page.locator('form[data-hr-attendance] input[name="attendanceDate"]').fill('2027-01-05');
+      await page.locator('form[data-hr-attendance] select[name="status"]').selectOption('present');
+      await page.locator('form[data-hr-attendance] input[name="hours"]').fill('8');
+      await page.locator('form[data-hr-attendance] button[type="submit"]').click();
+      await page.locator('[data-hr-attendance-list]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
+
+      await page.locator('form[data-hr-leave-balance] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
+      await page.locator('form[data-hr-leave-balance] input[name="leaveYear"]').fill('2027');
+      await page.locator('form[data-hr-leave-balance] select[name="leaveType"]').selectOption('annual');
+      await page.locator('form[data-hr-leave-balance] input[name="entitledDays"]').fill('12');
+      await page.locator('form[data-hr-leave-balance] input[name="carriedDays"]').fill('0');
+      await page.locator('form[data-hr-leave-balance] input[name="adjustmentDays"]').fill('0');
+      await page.locator('form[data-hr-leave-balance] button[type="submit"]').click();
+      await page.locator('[data-hr-leave-balances]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
+      const leaveBalanceText=await page.locator('[data-hr-leave-balances]').textContent();
+      assert.match(leaveBalanceText,/9(?:\.0+)?/,`${label}: leave balance did not deduct approved leave: ${leaveBalanceText}`);
+
+      await page.locator('form[data-hr-requisition] input[name="title"]').fill('Browser Smoke Engineer');
+      await page.locator('form[data-hr-requisition] input[name="department"]').fill('Engineering');
+      await page.locator('form[data-hr-requisition] button[type="submit"]').click();
+      await page.locator('[data-hr-requisitions]').getByText('Browser Smoke Engineer').waitFor({state:'visible'});
+      await page.locator('form[data-hr-candidate] select[name="requisitionId"]').selectOption({label:'Browser Smoke Engineer · draft'});
+      await page.locator('form[data-hr-candidate] input[name="fullName"]').fill('Browser Smoke Candidate');
+      await page.locator('form[data-hr-candidate] input[name="email"]').fill('candidate@example.test');
+      await page.locator('form[data-hr-candidate] button[type="submit"]').click();
+      const candidateRow=page.locator('.hr-pipeline-row').filter({hasText:'Browser Smoke Candidate'});
+      await candidateRow.waitFor({state:'visible'});
+      await candidateRow.locator('select').selectOption('interview');
+      await page.waitForTimeout(300);
+      assert.equal(await candidateRow.locator('select').inputValue(),'interview',`${label}: candidate stage did not update`);
+
+      await page.locator('[data-hr-onboarding-list]').getByText('Complete employee documentation').waitFor({state:'visible'});
+      await page.locator('form[data-hr-onboarding] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
+      await page.locator('form[data-hr-onboarding] input[name="title"]').fill('Browser Smoke Onboarding Task');
+      await page.locator('form[data-hr-onboarding] button[type="submit"]').click();
+      const onboardingRow=page.locator('.hr-pipeline-row').filter({hasText:'Browser Smoke Onboarding Task'});
+      await onboardingRow.waitFor({state:'visible'});
+      await onboardingRow.locator('select').selectOption('completed');
+
+      await page.locator('form[data-hr-review] select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
+      await page.locator('form[data-hr-review] input[name="periodStart"]').fill('2027-01-01');
+      await page.locator('form[data-hr-review] input[name="periodEnd"]').fill('2027-06-30');
+      await page.locator('form[data-hr-review] select[name="rating"]').selectOption('4');
+      await page.locator('form[data-hr-review] textarea[name="goals"]').fill('Deliver quarterly objectives\nImprove reporting quality');
+      await page.locator('form[data-hr-review] button[type="submit"]').click();
+      await page.locator('[data-hr-reviews]').getByText('Browser Smoke Employee').waitFor({state:'visible'});
+
+      await page.locator('#hr-leave-form select[name="employeeId"]').selectOption({label:`Browser Smoke Employee · ${smokeEmployeeEmail}`});
+      await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
+      await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
+      await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
+      const overlapResponsePromise=page.waitForResponse(response=>response.url().endsWith('/api/departments/workforce/leave-requests')&&response.request().method()==='POST');
+      await page.locator('#hr-leave-form button[type="submit"]').click();
+      const overlapResponse=await overlapResponsePromise;
+      const overlapText=await overlapResponse.text();
+      let overlapBody;try{overlapBody=JSON.parse(overlapText)}catch{overlapBody={body:overlapText.slice(0,1200)}}
+      assert.equal(overlapResponse.status(),409,`${label}: overlapping leave should be rejected with HTTP 409: ${JSON.stringify(overlapBody)}`);
+      assert.match(String(overlapBody.error||''),/overlap/i,`${label}: overlap rejection should explain the conflict`);
+      await auditVisibleButtonHitTargets(page, label + ' HR operations actions');
+
 
       if (accessType !== 'user') {
         await page.locator('.department-preview-back').click();
@@ -407,7 +555,7 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
         const impactText = await impactEvents.textContent();
         assert.ok(impactText.includes('sales · opportunity updated'), `${label}: Finance impact inbox missing Sales update: ${impactText}; API responses=${JSON.stringify(apiResponses)}`);
         await impactEvents.getByText('Browser smoke opportunity').first().waitFor({ state: 'visible' });
-        await impactEvents.getByText('workforce · employee updated', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+        await impactEvents.getByText('workforce · employee updated', { exact: true }).first().waitFor({ state: 'visible', timeout: 15000 });
         await impactEvents.getByText('Analyst').first().waitFor({ state: 'visible' });
         const salesEvent = impactEvents.locator('.finance-user-activity-row').filter({ hasText: 'sales · opportunity updated' }).first();
         await salesEvent.getByRole('button', { name: 'Acknowledge review' }).click();

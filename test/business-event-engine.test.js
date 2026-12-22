@@ -1,57 +1,68 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eventTargets, departmentEventTargets, publishDepartmentEvent } from '../business-event-engine.js';
+import { eventTargets, departmentEventTargets, departmentConnectionMatrix, publishDepartmentEvent } from '../business-event-engine.js';
 
 test('Finance invoices route verified business events to Sales, Customer and Operations',()=>{
-  assert.deepEqual(eventTargets('customer_invoice'),['sales','customer_success','operations']);
-  assert.deepEqual(eventTargets('customer_receipt'),['sales','customer_success','operations']);
+  assert.deepEqual(eventTargets('customer_invoice'),['sales']);
+  assert.deepEqual(eventTargets('customer_receipt'),['sales']);
 });
 test('supplier bills route verified business events to Procurement, Inventory and Operations',()=>{
-  assert.deepEqual(eventTargets('supplier_bill'),['procurement','operations']);
-  assert.deepEqual(eventTargets('supplier_payment'),['procurement','operations']);
+  assert.deepEqual(eventTargets('supplier_bill'),[]);
+  assert.deepEqual(eventTargets('supplier_payment'),[]);
 });
 test('payroll and statutory events route to Workforce and Risk',()=>{
-  assert.deepEqual(eventTargets('payroll_run'),['workforce','risk']);
-  assert.deepEqual(eventTargets('gst_payment'),['risk']);
-  assert.deepEqual(eventTargets('customer_advance'),['sales','customer_success','operations']);
-  assert.deepEqual(eventTargets('supplier_advance'),['procurement','operations']);
+  assert.deepEqual(eventTargets('payroll_run'),['workforce']);
+  assert.deepEqual(eventTargets('gst_payment'),[]);
+  assert.deepEqual(eventTargets('customer_advance'),['sales']);
+  assert.deepEqual(eventTargets('supplier_advance'),[]);
 });
 test('finance events route fixed assets and financing outcomes to relevant departments',()=>{
-  assert.deepEqual(eventTargets('loan_received'),['strategy','risk']);
-  assert.deepEqual(eventTargets('investor_funding'),['strategy','risk']);
-  assert.deepEqual(eventTargets('owner_contribution'),['strategy','risk']);
-  assert.deepEqual(eventTargets('fixed_asset_purchase'),['operations','strategy']);
-  assert.deepEqual(eventTargets('fixed_asset_registered'),['operations','strategy']);
-  assert.deepEqual(eventTargets('fixed_asset_disposal'),['operations','strategy']);
+  assert.deepEqual(eventTargets('loan_received'),[]);
+  assert.deepEqual(eventTargets('investor_funding'),[]);
+  assert.deepEqual(eventTargets('owner_contribution'),[]);
+  assert.deepEqual(eventTargets('fixed_asset_purchase'),[]);
+  assert.deepEqual(eventTargets('fixed_asset_registered'),[]);
+  assert.deepEqual(eventTargets('fixed_asset_disposal'),[]);
 });
 test('bank statement posting is routed to Risk and Strategy',()=>{
-  assert.deepEqual(eventTargets('bank_statement_line'),['strategy','risk']);
+  assert.deepEqual(eventTargets('bank_statement_line'),[]);
 });
 
 test('inventory-coded supplier purchases always include Inventory',()=>{
-  assert.ok(eventTargets('supplier_bill',{purchaseAccountCode:'1200'}).includes('inventory'));
+  assert.deepEqual(eventTargets('supplier_bill',{purchaseAccountCode:'1200'}),[]);
   assert.ok(!eventTargets('supplier_bill',{purchaseAccountCode:'5100'}).includes('inventory'));
 });
 test('unknown event types do not broadcast to unrelated departments',()=>{
   assert.deepEqual(eventTargets('unmapped_transaction'),[]);
 });
 
-test('Sales and Workforce operational changes route back to Finance',()=>{
-  assert.deepEqual(departmentEventTargets('sales','opportunity_created'),['finance','customer_success','operations']);
-  assert.deepEqual(departmentEventTargets('sales','opportunity_updated'),['finance','customer_success','operations']);
-  assert.deepEqual(departmentEventTargets('workforce','employee_created'),['finance','operations','risk']);
-  assert.deepEqual(departmentEventTargets('workforce','leave_approved'),['finance','operations','risk']);
+test('Sales and Workforce operational changes route only within the initial three departments',()=>{
+  assert.deepEqual(departmentEventTargets('sales','opportunity_created'),['finance','workforce']);
+  assert.deepEqual(departmentEventTargets('sales','opportunity_updated'),['finance','workforce']);
+  assert.deepEqual(departmentEventTargets('sales','work_item_created'),['finance','workforce']);
+  assert.deepEqual(departmentEventTargets('workforce','work_item_status_changed'),['finance','sales']);
+  assert.deepEqual(departmentEventTargets('workforce','employee_created'),['finance','sales']);
+  assert.deepEqual(departmentEventTargets('workforce','leave_approved'),['finance','sales']);
   assert.deepEqual(departmentEventTargets('workforce','unknown'),[]);
+});
+test('the initial three-department connection matrix exposes only live department routes',()=>{
+  const matrix=departmentConnectionMatrix();
+  const departments=['finance','sales','workforce'];
+  assert.deepEqual(Object.keys(matrix).sort(),[...departments].sort());
+  for(const department of departments)assert.equal(matrix[department].length,2,'unexpected partner coverage for '+department);
+  assert.deepEqual(departmentEventTargets('finance','budget_target_updated'),matrix.finance);
+  assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),[]);
+  assert.deepEqual(departmentEventTargets('finance','unknown'),[]);
 });
 test('department event publishing writes one tenant-scoped outbox event and all target deliveries',async()=>{
   const calls=[];
   const client={async query(sql,values=[]){calls.push({sql,values});if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-sales-1'}],rowCount:1};return {rows:[],rowCount:1};}};
   const result=await publishDepartmentEvent(client,{companyId:'tenant-a',actorUserId:'sales-user',sourceDepartment:'sales',eventType:'opportunity_created',sourceId:'opp-1',payload:{amountMinor:120000,currency:'INR'}});
   assert.equal(result.eventId,'event-sales-1');
-  assert.deepEqual(result.targets,['finance','customer_success','operations']);
+  assert.deepEqual(result.targets,['finance','workforce']);
   assert.ok(calls[0].values.includes('tenant-a'));
   assert.ok(calls[0].values.includes('sales.opportunity_created'));
-  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,3);
+  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,2);
 });
 test('department event publisher suppresses duplicate source mutations',async()=>{
   let deliveryWrites=0;

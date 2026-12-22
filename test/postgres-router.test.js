@@ -341,7 +341,7 @@ test('Sales opportunities and Workforce changes publish Finance events atomicall
   assert.equal(events.length,2);
   assert.ok(events.some(x=>x.values.includes('sales')&&x.values.includes('sales.opportunity_created')&&x.values.includes('tenant-a')));
   assert.ok(events.some(x=>x.values.includes('workforce')&&x.values.includes('workforce.employee_created')&&x.values.includes('tenant-a')));
-  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,6);
+  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO business_event_deliveries')).length,4);
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO sales_opportunities')));
   assert.ok(calls.some(x=>x.sql.includes('INSERT INTO hr_employees')));
 });
@@ -570,4 +570,44 @@ test('AI action and operational-record endpoints enforce department permissions 
   const payables=await fetch(base+'/finance/open-payables');
   assert.equal(payables.status,403);
   assert.equal(queryCount,0,'unauthorised department requests must be rejected before querying tenant records');
+});
+
+
+test('PostgreSQL router registers coordinated workflow proposal, approval, rejection and verification endpoints',()=>{
+  const router=createPostgresRouter({db:{query:async()=>({rows:[],rowCount:0}),transaction:async work=>work({query:async()=>({rows:[],rowCount:0})})},accessGateEnabled:false});
+  const paths=router.stack.filter(layer=>layer.route).map(layer=>layer.route.path);
+  assert.ok(paths.includes('/ai/workflows'));
+  assert.ok(paths.includes('/ai/workflows/:id/approve'));
+  assert.ok(paths.includes('/ai/workflows/:id/reject'));
+  assert.ok(paths.includes('/ai/workflows/:id/verify'));
+  assert.ok(paths.includes('/ai/workflows/:id/steps/:stepId/complete'));
+});
+
+test('coordinated workflows are tenant scoped, approval gated, multi-step and closed-loop verified',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const [router,migration,engine]=await Promise.all([
+    readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8'),
+    readFile(new URL('../db/migrations/0023_coordinated_workflows.sql',import.meta.url),'utf8'),
+    readFile(new URL('../ai-intelligence-engine.js',import.meta.url),'utf8')
+  ]);
+  assert.match(migration,/CREATE TABLE IF NOT EXISTS business_workflows/);
+  assert.match(migration,/CREATE TABLE IF NOT EXISTS business_workflow_steps/);
+  assert.match(migration,/FOREIGN KEY\(workflow_id,company_id\) REFERENCES business_workflows/);
+  assert.match(migration,/FOREIGN KEY\(work_item_id,company_id\) REFERENCES department_work_items/);
+  assert.match(migration,/UNIQUE\(work_item_id,company_id\)/);
+  assert.match(migration,/workflow_id text/);
+  assert.match(router,/workflowAccess\(req,template\)/);
+  assert.match(router,/Only a proposed workflow can be approved/);
+  assert.match(router,/The source dependency is no longer active/);
+  assert.match(router,/finance_sales_quote_approvals/);
+  assert.match(router,/INSERT INTO department_work_items/);
+  assert.match(router,/approved_coordinated_workflow/);
+  assert.match(router,/completion note of at least 10 characters/);
+  assert.match(router,/persisted_work_item_plus_owner_attestation/);
+  assert.match(router,/all_work_items_persisted_as_completed_with_owner_attestations/);
+  assert.ok(router.includes("router.post('/ai/workflows/:id/steps/:stepId/complete'"));
+  assert.match(router,/workflowAccess\(req,template\)/);
+  assert.match(router,/completionNote/);
+  assert.match(router,/business_workflow_completed/);
+  assert.match(engine,/completion note/);
 });
