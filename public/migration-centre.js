@@ -3,7 +3,7 @@
  const admin=()=>window.aurexEmployee&&['admin','developer'].includes(window.aurexEmployee.role);
  function init(){if(!admin()||document.getElementById('migration-launch'))return;
  const style=document.createElement('style');style.textContent=`
- #migration-launch{position:fixed;right:18px;bottom:18px;z-index:9000;box-shadow:0 8px 28px rgba(15,23,42,.18)}
+ #migration-launch{position:fixed;right:18px;bottom:78px;z-index:9000;box-shadow:0 8px 28px rgba(15,23,42,.18)}
  #migration-centre{position:fixed;inset:0;z-index:9001;background:rgba(10,18,15,.48);display:none;overflow:auto;padding:18px}
  #migration-centre.open{display:block}
  #migration-centre .mc-panel{max-width:980px;margin:3vh auto;background:var(--surface,#fff);color:var(--ink,#14201b);border:1px solid var(--line,#ddd);border-radius:16px;padding:20px;box-shadow:0 24px 80px rgba(0,0,0,.24)}
