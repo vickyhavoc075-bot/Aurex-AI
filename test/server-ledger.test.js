@@ -124,6 +124,9 @@ test('SQLite creates the tenant-scoped Finance lifecycle tables and integrity co
   assert.ok(db.prepare('PRAGMA foreign_key_list(fixed_asset_depreciation_runs)').all().some(row=>row.table==='fixed_assets'));
   assert.ok(db.prepare('PRAGMA foreign_key_list(finance_loan_installments)').all().some(row=>row.table==='finance_loans'));
   assert.ok(db.prepare('PRAGMA index_list(recurring_finance_document_runs)').all().length>0);
+  const settlementColumns=new Set(db.prepare('PRAGMA table_info(ledger_settlements)').all().map(row=>row.name));
+  assert.ok(settlementColumns.has('realized_fx_minor'));
+  assert.ok(settlementColumns.has('realized_fx_direction'));
 });
 
 
