@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeActionPayload, actionDepartment, hasDepartmentAccess, detectRobustSeasonalAnomaly, remainingSupplierBillMinor, validateSupplierPaymentAmount, runPredictiveAnomalyScan, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
+import { normalizeActionPayload, actionDepartment, hasDepartmentAccess, detectRobustSeasonalAnomaly, remainingSupplierBillMinor, validateSupplierPaymentAmount, runPredictiveAnomalyScan, runReliableAiAnalysis, detectNineDepartmentDependencies } from '../ai-intelligence-engine.js';
 
 test('AI actions validate Sales Finance HR and all nine department work-item actions',()=>{
   assert.deepEqual(normalizeActionPayload('sales.set_next_action',{opportunityId:'opp-1',nextAction:'Call customer'}),{opportunityId:'opp-1',nextAction:'Call customer'});
@@ -110,4 +110,33 @@ test('deterministic fallback still reports three-department integration signals 
   assert.match(result.answer,/Sales and HR queues are both delayed/);
   assert.match(result.answer,/Review Sales and HR capacity/);
   assert.match(result.answer,/No action was taken/);
+});
+
+
+test('nine-department dependency signals are evidence-backed, cross-linked and permission-filtered',()=>{
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  const records=[
+    {department:'inventory',record_type:'stock_item',status:'at_risk',count:1,overdue:0},
+    {department:'procurement',record_type:'supplier_order',status:'open',count:2,overdue:0},
+    {department:'customer_success',record_type:'service_case',status:'open',count:1,overdue:1},
+    {department:'operations',record_type:'incident',status:'blocked',count:1,overdue:0},
+    {department:'risk',record_type:'exception',status:'open',count:1,overdue:0},
+    {department:'strategy',record_type:'milestone',status:'in_progress',count:1,overdue:1}
+  ];
+  const signals=detectNineDepartmentDependencies({
+    records,visibleDepartments:departments,
+    salesOperations:{overdue_activities:2},
+    workforceOperations:{open_requisition_headcount:3,attendance_exceptions_today:1},
+    evidenceIds:['department_records','sales_operations','workforce_operations','ledger']
+  });
+  const ids=signals.map(item=>item.id);
+  for(const id of ['inventory_stock_item_at_risk','customer_success_service_case_overdue','operations_incident_blocked','strategy_milestone_overdue','inventory_procurement_replenishment_review','customer_success_sales_followup_review','operations_workforce_capacity_review','risk_finance_control_review','strategy_execution_alignment_review'])assert.ok(ids.includes(id),'missing signal '+id);
+  for(const signal of signals){
+    assert.ok(signal.evidence.includes('department_records'));
+    assert.equal(signal.relationship,'review_only');
+    assert.ok(signal.departments.every(department=>departments.includes(department)));
+  }
+  const inventoryOnly=detectNineDepartmentDependencies({records,visibleDepartments:['inventory'],evidenceIds:['department_records']});
+  assert.ok(inventoryOnly.every(signal=>signal.departments.length===1&&signal.departments[0]==='inventory'));
+  assert.deepEqual(detectNineDepartmentDependencies({records,visibleDepartments:departments,evidenceIds:['ledger']}),[]);
 });
