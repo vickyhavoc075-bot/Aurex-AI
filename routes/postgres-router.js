@@ -3599,6 +3599,47 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
       res.json({approved:true,...outcome});
     }catch(error){res.status(error.status||500).json({error:error.message||'Migration import failed. No unverified financial balances were imported.'});}
   });
+  router.post('/migration/batches/:id/rollback',migrationAdmin,async(req,res)=>{
+    try{
+      const result=await db.transaction(async client=>{
+        const found=await client.query('SELECT * FROM migration_batches WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id]),batch=found.rows[0];
+        if(!batch)throw Object.assign(new Error('Migration batch not found.'),{status:404});
+        if(batch.status!=='imported')throw Object.assign(new Error('Only an imported batch can be rolled back.'),{status:409});
+        const rows=await client.query("SELECT * FROM migration_batch_rows WHERE batch_id=$1 AND company_id=$2 AND status='imported' ORDER BY row_number FOR UPDATE",[batch.id,req.user.company_id]);
+        let rolledBack=0,alreadyAbsent=0;
+        for(const item of rows.rows){
+          const recordId=item.imported_record_id;
+          let record,dependencies;
+          if(batch.entity_type==='hr_employees'){
+            record=await client.query('SELECT id FROM hr_employees WHERE id=$1 AND company_id=$2 AND updated_at=created_at FOR UPDATE',[recordId,req.user.company_id]);
+            dependencies=await client.query('SELECT EXISTS(SELECT 1 FROM hr_leave_requests WHERE company_id=$1 AND employee_id=$2) OR EXISTS(SELECT 1 FROM hr_attendance WHERE company_id=$1 AND employee_id=$2) OR EXISTS(SELECT 1 FROM hr_leave_balances WHERE company_id=$1 AND employee_id=$2) OR EXISTS(SELECT 1 FROM hr_onboarding_tasks WHERE company_id=$1 AND employee_id=$2) OR EXISTS(SELECT 1 FROM hr_performance_reviews WHERE company_id=$1 AND employee_id=$2) OR EXISTS(SELECT 1 FROM hr_payroll_items WHERE company_id=$1 AND employee_id=$2) AS has_dependencies',[req.user.company_id,recordId]);
+          }else if(batch.entity_type==='sales_accounts'){
+            record=await client.query('SELECT id FROM sales_accounts WHERE id=$1 AND company_id=$2 AND updated_at=created_at FOR UPDATE',[recordId,req.user.company_id]);
+            dependencies=await client.query('SELECT EXISTS(SELECT 1 FROM sales_contacts WHERE company_id=$1 AND account_id=$2) OR EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND account_id=$2) AS has_dependencies',[req.user.company_id,recordId]);
+          }else{
+            record=await client.query('SELECT id FROM sales_leads WHERE id=$1 AND company_id=$2 AND updated_at=created_at AND converted_opportunity_id IS NULL FOR UPDATE',[recordId,req.user.company_id]);
+            dependencies=await client.query('SELECT EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND lead_id=$2) AS has_dependencies',[req.user.company_id,recordId]);
+          }
+          if(!record.rowCount){
+            const exists=await client.query('SELECT id FROM '+(batch.entity_type==='hr_employees'?'hr_employees':batch.entity_type==='sales_accounts'?'sales_accounts':'sales_leads')+' WHERE id=$1 AND company_id=$2',[recordId,req.user.company_id]);
+            if(exists.rowCount)throw Object.assign(new Error('Rollback blocked: an imported record was edited after import or converted. Review it manually before removing it.'),{status:409});
+            alreadyAbsent++;
+          }else{
+            if(dependencies.rows[0]?.has_dependencies)throw Object.assign(new Error('Rollback blocked: an imported record now has dependent HR or Sales records. Reassign or remove those dependencies first.'),{status:409});
+            const table=batch.entity_type==='hr_employees'?'hr_employees':batch.entity_type==='sales_accounts'?'sales_accounts':'sales_leads';
+            const deleted=await client.query('DELETE FROM '+table+' WHERE id=$1 AND company_id=$2',[recordId,req.user.company_id]);
+            if(!deleted.rowCount)throw Object.assign(new Error('Rollback could not safely remove every imported record.'),{status:409});
+            rolledBack++;
+          }
+          await client.query("UPDATE migration_batch_rows SET status='rolled_back',errors_json='[]'::jsonb WHERE id=$1 AND company_id=$2",[item.id,req.user.company_id]);
+        }
+        await client.query("UPDATE migration_batches SET status='rolled_back',reviewed_at=now() WHERE id=$1 AND company_id=$2",[batch.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'migration_batch_rolled_back',batch.id,{sourceSystem:batch.source_system,entityType:batch.entity_type,rolledBackRows:rolledBack,alreadyAbsentRows:alreadyAbsent});
+        return {rolledBackRows:rolledBack,alreadyAbsentRows:alreadyAbsent};
+      });
+      res.json({rolledBack:true,...result});
+    }catch(error){res.status(error.status||500).json({error:error.message||'Migration rollback failed safely. No dependent records were removed.'});}
+  });
   router.post('/migration/batches/:id/cancel',migrationAdmin,async(req,res)=>{
     try{const result=await db.query("UPDATE migration_batches SET status='cancelled',reviewed_at=now() WHERE id=$1 AND company_id=$2 AND status='review' RETURNING id",[req.params.id,req.user.company_id]);if(!result.rowCount)return res.status(409).json({error:'Only a batch awaiting review can be cancelled.'});res.json({cancelled:true});}
     catch{res.status(500).json({error:'Migration batch could not be cancelled.'});}
