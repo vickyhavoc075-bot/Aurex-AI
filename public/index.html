@@ -751,12 +751,22 @@ html,body{overflow-x:auto}
             <div id="ai-leave-list"></div>
           </div>
           <div class="ins" id="ai-payroll-panel" hidden>
-            <b>Payroll preparation → Finance reconciliation</b>
-            <input id="ai-payroll-start" type="date"><input id="ai-payroll-end" type="date">
-            <input id="ai-payroll-currency" maxlength="3" value="INR" placeholder="Currency">
-            <textarea id="ai-payroll-items" rows="4" placeholder='Payroll items JSON: [{"employeeId":"...","grossMinor":100000,"employeeDeductionsMinor":5000,"employerContributionsMinor":8000}]'></textarea>
-            <button type="button" class="btn" id="ai-payroll-prepare">Prepare payroll run</button>
+            <b>HR payroll → Finance statutory payroll</b>
+            <p class="sub">Uses the Finance payroll engine for EPF, ESI, professional tax and salary TDS calculations. Enter verified employee inputs and statutory due dates; no salary or tax amount is guessed.</p>
+            <div class="grid">
+              <input id="ai-payroll-start" type="date" aria-label="Payroll period start">
+              <input id="ai-payroll-end" type="date" aria-label="Payroll period end">
+              <input id="ai-payroll-payment-date" type="date" aria-label="Planned salary payment date">
+              <select id="ai-payroll-cash-account" aria-label="Salary payment cash or bank account"><option value="1010">Current bank · 1010</option><option value="1000">Cash · 1000</option><option value="1020">Other bank · 1020</option></select>
+            </div>
+            <label class="sub" for="ai-payroll-items">Employee payroll inputs (JSON)</label>
+            <textarea id="ai-payroll-items" rows="6" placeholder='[{"employeeId":"EMPLOYEE_ID","earnings":[{"code":"basic","amountMinor":3000000}],"pfWagesMinor":2000000,"esiWagesMinor":2000000,"pfCovered":true,"esiCovered":true,"stateCode":"KA","incomeTaxTdsMinor":10000}]'></textarea>
+            <label class="sub" for="ai-payroll-due-dates">Statutory due dates by authority (JSON)</label>
+            <textarea id="ai-payroll-due-dates" rows="3" placeholder='{"EPFO":"YYYY-MM-DD","ESIC":"YYYY-MM-DD","KARNATAKA_COMMERCIAL_TAXES":"YYYY-MM-DD","INCOME_TAX":"YYYY-MM-DD"}'></textarea>
+            <button type="button" class="btn" id="ai-payroll-prepare">Prepare statutory payroll run</button>
             <div id="ai-payroll-list"></div>
+            <h4>Statutory liabilities</h4>
+            <div id="ai-payroll-liabilities"></div>
             <p class="sub" id="ai-payroll-status" aria-live="polite"></p>
           </div>
           <div class="ins" id="ai-hr-documents-panel" hidden>
@@ -1969,8 +1979,9 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const memoryDepartment=document.getElementById('ai-memory-department'),memoryList=document.getElementById('ai-memory-list');
   intelligenceDepartments.forEach(d=>{agentButtons.appendChild(Object.assign(document.createElement('button'),{type:'button',className:'btn secondary',textContent:d==='workforce'?'HR specialist':d+' specialist'})).addEventListener('click',()=>runSpecialist(d));});
   allDepartmentScopes.forEach(d=>memoryDepartment.add(new Option(d==='workforce'?'HR / Workforce':d.toUpperCase(),d)));
-  async function intelligenceRequest(url,body){
+  async function intelligenceRequest(url,body,extraHeaders={}){
     const headers={'Content-Type':'application/json'};if(window.aurexCsrfToken)headers['X-AUREX-CSRF']=window.aurexCsrfToken;
+    Object.entries(extraHeaders||{}).forEach(([key,value])=>{headers[key]=value;});
     const response=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined});
     const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Intelligence request failed');return data;
   }
@@ -2068,9 +2079,85 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   }
   if(!workforcePanel.hidden)loadLeaveRequests();
   if(!payrollPanel.hidden){
-    async function loadPayrollRuns(){const data=await intelligenceRequest('/api/departments/workforce/payroll-runs'),host=document.getElementById('ai-payroll-list');host.replaceChildren();(data.payrollRuns||[]).forEach(run=>{const item=document.createElement('div');item.className='ins';const label=document.createElement('span');label.textContent=run.period_start+' to '+run.period_end+' · '+run.status+' · gross '+run.gross_minor+' '+run.currency;item.append(label);if(admin&&run.status==='prepared'){const approve=document.createElement('button');approve.type='button';approve.className='btn secondary';approve.textContent='Approve';approve.addEventListener('click',async()=>{try{await intelligenceRequest('/api/departments/workforce/payroll-runs/'+run.id+'/approve',{});await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});item.append(approve);}if(admin&&run.status==='approved'){const post=document.createElement('button');post.type='button';post.className='btn';post.textContent='Post to Finance';post.addEventListener('click',async()=>{try{const result=await intelligenceRequest('/api/departments/workforce/payroll-runs/'+run.id+'/post',{cashAccountCode:'1000'});document.getElementById('ai-payroll-status').textContent='Posted to Finance journal '+result.journalId;await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});item.append(post);}if(admin&&run.status==='posted'){const reconcile=document.createElement('button');reconcile.type='button';reconcile.className='btn secondary';reconcile.textContent='Verify reconciliation';reconcile.addEventListener('click',async()=>{try{await intelligenceRequest('/api/departments/workforce/payroll-runs/'+run.id+'/reconcile',{});await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});item.append(reconcile);}host.append(item);});}
-    loadPayrollRuns().catch(error=>{document.getElementById('ai-payroll-status').textContent=error.message;});
-    document.getElementById('ai-payroll-prepare').addEventListener('click',async()=>{try{const items=JSON.parse(document.getElementById('ai-payroll-items').value||'[]');const result=await intelligenceRequest('/api/departments/workforce/payroll-runs',{periodStart:document.getElementById('ai-payroll-start').value,periodEnd:document.getElementById('ai-payroll-end').value,currency:document.getElementById('ai-payroll-currency').value.toUpperCase(),items});document.getElementById('ai-payroll-status').textContent='Payroll run prepared: '+result.id+'. It has not been paid.';await loadPayrollRuns();}catch(error){document.getElementById('ai-payroll-status').textContent=error.message;}});}
+    const payrollStatus=document.getElementById('ai-payroll-status');
+    const payrollMoney=value=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(value||0)/100);
+    const payrollKey=()=>window.crypto?.randomUUID?.()||('payroll-'+Date.now()+'-'+Math.random().toString(16).slice(2));
+    const paymentDate=()=>document.getElementById('ai-payroll-payment-date').value||new Date().toISOString().slice(0,10);
+    const cashAccountCode=()=>document.getElementById('ai-payroll-cash-account').value||'1010';
+    async function loadPayrollRuns(){
+      const data=await intelligenceRequest('/api/finance/payroll/runs'),host=document.getElementById('ai-payroll-list');host.replaceChildren();
+      (data.runs||[]).forEach(run=>{
+        const item=document.createElement('div');item.className='ins';
+        const outstanding=Math.max(0,Number(run.net_pay_minor||0)-Number(run.net_paid_minor||0));
+        const label=document.createElement('span');
+        label.textContent=run.period_start+' to '+run.period_end+' · '+run.status+' · gross '+payrollMoney(run.gross_pay_minor)+' · deductions '+payrollMoney(run.employee_deductions_minor)+' · employer '+payrollMoney(run.employer_contributions_minor)+' · net '+payrollMoney(run.net_pay_minor)+' · net paid '+payrollMoney(run.net_paid_minor);
+        item.append(label);
+        if(admin&&run.status==='draft'){
+          const approve=document.createElement('button');approve.type='button';approve.className='btn secondary';approve.textContent='Approve payroll';
+          approve.addEventListener('click',async()=>{try{await intelligenceRequest('/api/finance/payroll/runs/'+run.id+'/approve',{});payrollStatus.textContent='Payroll approved. Posting remains a separate administrator action.';await loadPayrollRuns();}catch(error){payrollStatus.textContent=error.message;}});
+          item.append(approve);
+        }
+        if(admin&&run.status==='approved'){
+          const post=document.createElement('button');post.type='button';post.className='btn';post.textContent='Post payroll to ledger';
+          post.addEventListener('click',async()=>{try{const result=await intelligenceRequest('/api/finance/payroll/runs/'+run.id+'/post',{});payrollStatus.textContent='Payroll posted to Finance journal '+result.journalId+'. Net salaries and statutory liabilities are now payable.';await loadPayrollRuns();await loadPayrollLiabilities();}catch(error){payrollStatus.textContent=error.message;}});
+          item.append(post);
+        }
+        if(admin&&['posted','paid'].includes(run.status)&&outstanding>0){
+          const pay=document.createElement('button');pay.type='button';pay.className='btn secondary';pay.textContent='Pay remaining net salaries · '+payrollMoney(outstanding);
+          pay.addEventListener('click',async()=>{try{
+            const key=payrollKey();
+            const result=await intelligenceRequest('/api/finance/payroll/runs/'+run.id+'/pay-net',{amountMinor:outstanding,paymentDate:paymentDate(),cashAccountCode:cashAccountCode(),paymentReference:'NET-'+run.id.slice(0,24)+'-'+key.slice(0,8)},{'Idempotency-Key':key});
+            payrollStatus.textContent='Net salary payment recorded: '+payrollMoney(result.amountMinor)+'.';await loadPayrollRuns();
+          }catch(error){payrollStatus.textContent=error.message;}});
+          item.append(pay);
+        }
+        host.append(item);
+      });
+      if(!(data.runs||[]).length){const empty=document.createElement('p');empty.className='sub';empty.textContent='No Finance payroll runs yet.';host.append(empty);}
+    }
+    async function loadPayrollLiabilities(){
+      const data=await intelligenceRequest('/api/finance/payroll/liabilities'),host=document.getElementById('ai-payroll-liabilities');host.replaceChildren();
+      (data.liabilities||[]).forEach(liability=>{
+        const item=document.createElement('div');item.className='ins';
+        const outstanding=Math.max(0,Number(liability.outstanding_minor||0));
+        const employeeOutstanding=Math.max(0,Number(liability.employee_assessed_minor||0)-Number(liability.employee_paid_minor||0));
+        const employerOutstanding=Math.max(0,Number(liability.employer_assessed_minor||0)-Number(liability.employer_paid_minor||0));
+        const label=document.createElement('span');
+        label.textContent=liability.authority_code+' · '+liability.liability_type.replaceAll('_',' ')+' · due '+String(liability.due_date).slice(0,10)+' · '+liability.status+' · outstanding '+payrollMoney(outstanding);
+        item.append(label);
+        if(admin&&outstanding>0&&['posted','paid'].includes(liability.payroll_status)&&liability.status!=='disputed'){
+          const pay=document.createElement('button');pay.type='button';pay.className='btn secondary';pay.textContent='Remit statutory liability';
+          pay.addEventListener('click',async()=>{try{
+            const key=payrollKey();
+            await intelligenceRequest('/api/finance/payroll/liabilities/'+liability.id+'/pay',{
+              employeeAmountMinor:employeeOutstanding,employerAmountMinor:employerOutstanding,
+              paymentDate:paymentDate(),cashAccountCode:cashAccountCode(),
+              paymentReference:'STAT-'+liability.id.slice(0,24)+'-'+key.slice(0,8)
+            },{'Idempotency-Key':key});
+            payrollStatus.textContent='Statutory remittance recorded for '+liability.authority_code+'.';await loadPayrollLiabilities();
+          }catch(error){payrollStatus.textContent=error.message;}});
+          item.append(pay);
+        }
+        host.append(item);
+      });
+      if(!(data.liabilities||[]).length){const empty=document.createElement('p');empty.className='sub';empty.textContent='No statutory liabilities yet.';host.append(empty);}
+    }
+    loadPayrollRuns().catch(error=>{payrollStatus.textContent=error.message;});
+    loadPayrollLiabilities().catch(error=>{payrollStatus.textContent=error.message;});
+    document.getElementById('ai-payroll-prepare').addEventListener('click',async()=>{
+      try{
+        const employees=JSON.parse(document.getElementById('ai-payroll-items').value||'[]');
+        const statutoryDueDates=JSON.parse(document.getElementById('ai-payroll-due-dates').value||'{}');
+        const result=await intelligenceRequest('/api/finance/payroll/runs',{
+          periodStart:document.getElementById('ai-payroll-start').value,
+          periodEnd:document.getElementById('ai-payroll-end').value,
+          paymentDate:paymentDate(),employees,statutoryDueDates
+        });
+        payrollStatus.textContent='Statutory payroll draft prepared: '+result.id+'. Gross '+payrollMoney(result.grossPayMinor)+', net '+payrollMoney(result.netPayMinor)+'. It has not been approved, posted or paid.';
+        await loadPayrollRuns();await loadPayrollLiabilities();
+      }catch(error){payrollStatus.textContent=error.message;}
+    });
+  }
   if(admin){
     document.getElementById('ai-hr-document-upload').addEventListener('click',async()=>{const status=document.getElementById('ai-hr-document-status');try{const employeeId=document.getElementById('ai-workforce-employee').value,file=document.getElementById('ai-hr-document-file').files[0];if(!employeeId||!file)throw new Error('Choose an employee and a document file.');if(file.size>15*1024*1024)throw new Error('Employee document must be 15 MB or smaller.');const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('File could not be read.'));reader.readAsDataURL(file);});const result=await intelligenceRequest('/api/departments/workforce/employees/'+encodeURIComponent(employeeId)+'/documents',{fileName:file.name,mimeType:file.type,documentType:document.getElementById('ai-hr-document-type').value,dataBase64:encoded,accessClass:'restricted'});status.textContent='Restricted personnel document stored: '+result.id;}catch(error){status.textContent=error.message;}});
   }
