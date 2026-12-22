@@ -1039,8 +1039,8 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       if (settlementSource) {
         const currentSettled = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?').get(companyId,settlementSource.journal_entry_id).amount_minor;
         if (currentSettled + settlementAmountMinor > settlementSource.original_minor) throw new Error('The remaining balance changed before posting. Refresh and retry with the correct amount.');
-        db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES(?,?,?,?,?)')
-          .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType);
+        db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type,realized_fx_minor,realized_fx_direction) VALUES(?,?,?,?,?,?,?)')
+          .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType,0,journal.transactionCurrency===journal.currency?'none':'legacy_unverified');
       }
       db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
         .run(companyId,req.user.id,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''}));
