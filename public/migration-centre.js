@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  const admin=()=>window.aurexEmployee&&['admin','developer'].includes(window.aurexEmployee.role);
- if(!admin())return;
+ function init(){if(!admin()||document.getElementById('migration-launch'))return;
  const style=document.createElement('style');style.textContent=`
  #migration-launch{position:fixed;right:18px;bottom:18px;z-index:9000;box-shadow:0 8px 28px rgba(15,23,42,.18)}
  #migration-centre{position:fixed;inset:0;z-index:9001;background:rgba(10,18,15,.48);display:none;overflow:auto;padding:18px}
@@ -47,4 +47,7 @@
  byId('mc-approve').addEventListener('click',async()=>{if(!batchId||!confirm('Import the valid rows into this company workspace? Existing records will be skipped; financial balances and payroll are not imported.'))return;byId('mc-approve').disabled=true;byId('mc-status').textContent='Importing approved rows…';try{const result=await request('/migration/batches/'+encodeURIComponent(batchId)+'/approve','POST',{});byId('mc-status').textContent='Import complete · '+result.importedRows+' imported · '+result.duplicateRows+' duplicates skipped · '+result.invalidRows+' invalid rows left out.';await loadPreview();await refreshBatches()}catch(err){byId('mc-status').textContent=err.message;byId('mc-approve').disabled=false}});
  byId('mc-cancel').addEventListener('click',async()=>{if(!batchId)return;try{await request('/migration/batches/'+encodeURIComponent(batchId)+'/cancel','POST',{});byId('mc-status').textContent='Batch cancelled. No records were imported.';byId('mc-approve').disabled=true;byId('mc-cancel').disabled=true;await refreshBatches()}catch(err){byId('mc-status').textContent=err.message}});
  async function refreshBatches(){try{const data=await request('/migration/batches');if(!data.batches.length)return;const note=document.createElement('p');note.textContent='Recent migration batches: '+data.batches.slice(0,5).map(b=>b.source_system+' / '+b.entity_type+' ('+b.status+')').join(' · ');byId('mc-preview').prepend(note)}catch(err){byId('mc-status').textContent=err.message}}
+}
+ window.addEventListener('aurex-user-ready',init);
+ if(admin())init();
 })();
