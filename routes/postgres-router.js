@@ -57,6 +57,16 @@ function validEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&em
 function validDate(value) { const date=String(value??''); return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date; }
 
 function validFinanceDate(value) { const date=String(value??''); return /^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date; }
+function payrollComponents(items,componentType,employeeId) {
+  if(items==null)return [];
+  if(!Array.isArray(items)||items.length>100)throw new Error('Payroll components must be a list of no more than 100 entries.');
+  return items.map((item,index)=>{
+    const componentCode=String(item?.code||item?.componentCode||'').trim().slice(0,80);
+    const amountMinor=Number(item?.amountMinor);
+    if(!componentCode||!Number.isSafeInteger(amountMinor)||amountMinor<0)throw new Error('Payroll component '+(index+1)+' requires a code and a non-negative integer amount in minor units.');
+    return {id:crypto.randomUUID(),employeeId,componentCode,componentType,amountMinor,metadata:item?.metadata&&typeof item.metadata==='object'?item.metadata:{}};
+  });
+}
 
 function requireAdmin(req,res,next) {
   if(!req.user||!['admin','developer'].includes(req.user.role))return res.status(403).json({error:'Administrator access is required.'});
@@ -2676,9 +2686,72 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     });
   });
 
+router.post('/finance/notes/:id/refund',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
+      const cashCode=String(req.body?.cashAccountCode||'1010');
+      if(!validFinanceDate(paymentDate)||!['1000','1010','1020'].includes(cashCode))return res.status(400).json({error:'Provide a valid refund date and cash/bank account.'});
+      const result=await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const note=(await client.query('SELECT * FROM finance_credit_debit_notes WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
+        if(!note)return {status:404,error:'Credit/debit note not found.'};
+        const eligible=(note.direction==='customer'&&note.note_type==='credit')||(note.direction==='supplier'&&note.note_type==='debit');
+        if(!eligible||note.status!=='posted'||note.refund_journal_id)return {status:409,error:'Only an unrefunded customer credit note or supplier debit note can be refunded.'};
+        const original=(await client.query('SELECT id,source_type,currency FROM journal_entries WHERE id=$1 AND company_id=$2 FOR UPDATE',[note.original_journal_id,req.user.company_id])).rows[0];
+        const expectedSource=note.direction==='customer'?'customer_invoice':'supplier_bill';
+        if(!original||original.source_type!==expectedSource)return {status:409,error:'The original invoice or bill could not be verified.'};
+        const company=(await client.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+        if(!company||original.currency!==company.base_currency||note.currency!==company.base_currency)return {status:409,error:'Note refund currency does not match the company accounting currency.'};
+        const reference=(await client.query('SELECT external_reference FROM ledger_references WHERE company_id=$1 AND journal_entry_id=$2 AND party_key=$3',[req.user.company_id,original.id,note.party_key])).rows[0];
+        if(!reference)return {status:409,error:'The original invoice/bill counterparty reference could not be verified.'};
+        const originalLines=(await client.query('SELECT account_code,debit_minor,credit_minor FROM journal_lines WHERE company_id=$1 AND journal_entry_id=$2',[req.user.company_id,original.id])).rows;
+        const grossMinor=originalLines.filter(line=>line.account_code===(note.direction==='customer'?'1100':'2000')).reduce((n,line)=>n+Number(note.direction==='customer'?line.debit_minor:line.credit_minor),0);
+        const cashSql=note.direction==='customer'
+          ?`SELECT COALESCE(SUM(l.debit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.company_id=s.company_id AND l.journal_entry_id=s.settlement_journal_entry_id
+             WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='customer_receipt' AND l.account_code=ANY($3::text[])`
+          :`SELECT COALESCE(SUM(l.credit_minor),0) AS amount_minor FROM ledger_settlements s JOIN journal_lines l ON l.company_id=s.company_id AND l.journal_entry_id=s.settlement_journal_entry_id
+             WHERE s.company_id=$1 AND s.source_journal_entry_id=$2 AND s.settlement_type='supplier_payment' AND l.account_code=ANY($3::text[])`;
+        const cash=(await client.query(cashSql,[req.user.company_id,original.id,['1000','1010','1020']])).rows[0];
+        const adjustments=(await client.query(`SELECT COALESCE(SUM(CASE WHEN (direction='customer' AND note_type='credit') OR (direction='supplier' AND note_type='debit') THEN amount_minor ELSE -amount_minor END),0) AS amount_minor
+          FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status IN ('posted','refunded')`,[req.user.company_id,original.id])).rows[0];
+        const priorRefunds=(await client.query(`SELECT
+          COALESCE((SELECT SUM(amount_minor) FROM finance_credit_debit_notes WHERE company_id=$1 AND original_journal_id=$2 AND status='refunded' AND id<>$3),0)+
+          COALESCE((SELECT SUM(amount_minor) FROM ledger_movements WHERE company_id=$1 AND source_type=$4 AND party_key=$5 AND external_reference=$6),0) AS amount_minor`,
+          [req.user.company_id,original.id,note.id,note.direction==='customer'?'customer_refund':'supplier_refund',note.party_key,reference.external_reference])).rows[0];
+        const adjustedGross=Math.max(0,grossMinor-Number(adjustments?.amount_minor||0));
+        const availableRefund=Math.max(0,Number(cash?.amount_minor||0)-adjustedGross-Number(priorRefunds?.amount_minor||0));
+        if(Number(note.amount_minor)>availableRefund)return {status:409,error:'The original invoice/bill does not have enough confirmed overpayment to refund this full note. Outstanding customer/supplier balances cannot be paid back as refunds.'};
+        if(note.direction==='customer'){
+          const cashBalance=(await client.query('SELECT COALESCE(SUM(debit_minor-credit_minor),0) AS balance_minor FROM journal_lines WHERE company_id=$1 AND account_code=$2',[req.user.company_id,cashCode])).rows[0];
+          if(Number(cashBalance?.balance_minor||0)<Number(note.amount_minor))return {status:409,error:'The selected cash/bank ledger balance is insufficient for this customer refund.'};
+        }
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,paymentDate]);
+        if(blocked.rowCount)return {status:409,error:'Note refund is blocked because its accounting period is closing or closed.'};
+        const accountCodes=[note.direction==='customer'?'1100':'2000',cashCode];
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,accountCodes]);
+        if(accounts.rowCount!==new Set(accountCodes).size)return {status:409,error:'The required receivable/payable or cash ledger account is missing.'};
+        const existing=(await client.query('SELECT id FROM journal_entries WHERE company_id=$1 AND source_type=$2 AND source_id=$3',[req.user.company_id,note.direction==='customer'?'customer_refund':'supplier_refund','note-refund-'+note.id])).rows[0];
+        if(existing)return {status:409,error:'A refund journal already exists for this note.'};
+        const journalId=crypto.randomUUID(),sourceType=note.direction==='customer'?'customer_refund':'supplier_refund',amount=Number(note.amount_minor);
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+          [journalId,req.user.company_id,paymentDate,company.base_currency,sourceType,'note-refund-'+note.id,(note.direction==='customer'?'Customer credit note refund · ':'Supplier debit note refund · ')+note.note_number,amount]);
+        const lines=note.direction==='customer'
+          ?[{code:'1100',debit:amount,credit:0,memo:'Settle customer credit note balance'},{code:cashCode,debit:0,credit:amount,memo:'Confirmed customer refund'}]
+          :[{code:cashCode,debit:amount,credit:0,memo:'Confirmed supplier refund received'},{code:'2000',debit:0,credit:amount,memo:'Settle supplier debit note balance'}];
+        for(const [index,line] of lines.entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,line.memo]);
+        await client.query("UPDATE finance_credit_debit_notes SET refund_journal_id=$1,status='refunded' WHERE id=$2 AND company_id=$3 AND status='posted' AND refund_journal_id IS NULL",[journalId,note.id,req.user.company_id]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'credit_debit_note_refunded',note.id,JSON.stringify({refundJournalId:journalId,originalJournalId:original.id,amountMinor:amount,paymentDate,sourceType})]);
+        return {status:201,posted:true,noteId:note.id,journalId,originalJournalId:original.id,amountMinor:amount,currency:company.base_currency,sourceType};
+      });
+      if(result.error)return res.status(result.status).json({error:result.error});
+      res.status(result.status).json(result);
+    }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note refund could not be posted.'});}
+  });
 
-
-    router.get('/finance/notes',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.get('/finance/notes',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query(`SELECT n.*,o.entry_date AS original_date,j.entry_date AS note_date
         FROM finance_credit_debit_notes n
@@ -2689,7 +2762,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Credit and debit notes could not be loaded.'});}
   });
 
-    router.post('/finance/notes',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/notes',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const body=req.body||{},noteType=String(body.noteType||''),direction=String(body.direction||''),noteNumber=String(body.noteNumber||'').trim().slice(0,100);
       const originalJournalId=String(body.originalJournalId||''),noteDate=String(body.noteDate||new Date().toISOString().slice(0,10));
@@ -2759,11 +2832,63 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Credit/debit note could not be posted.'});}
   });
 
-  
+router.post('/finance/fx/revalue',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+    try{
+      const body=req.body||{},foreignCurrency=validateCurrencyCode(body.foreignCurrency),priorDate=String(body.priorDate||''),valuationDate=String(body.valuationDate||'');
+      const accountCode=String(body.accountCode||'').trim(),foreignBalanceMinor=Number(body.foreignBalanceMinor),balanceSource=String(body.balanceSource||''),evidenceReference=String(body.evidenceReference||'').trim().slice(0,240);
+      if(!validFinanceDate(priorDate)||!validFinanceDate(valuationDate)||priorDate>=valuationDate)return res.status(400).json({error:'Provide a valid prior valuation date before the closing valuation date.'});
+      if(!Number.isSafeInteger(foreignBalanceMinor)||foreignBalanceMinor<=0)return res.status(400).json({error:'Foreign-currency balance must be a positive safe integer in minor units.'});
+      if(!['bank_statement','customer_subledger','supplier_subledger','loan_register','manual_reconciled'].includes(balanceSource)||!evidenceReference)return res.status(400).json({error:'Select a reconciled balance source and provide its statement, subledger or reconciliation reference. Unattested balances cannot be revalued.'});
+      const company=(await db.query('SELECT base_currency FROM companies WHERE id=$1',[req.user.company_id])).rows[0];
+      if(!company)return res.status(404).json({error:'Company accounting currency was not found.'});
+      const baseCurrency=validateCurrencyCode(company.base_currency);
+      if(baseCurrency===foreignCurrency)return res.status(400).json({error:'Foreign currency must differ from the company base currency.'});
+      const account=(await db.query('SELECT code,account_type,normal_balance FROM ledger_accounts WHERE company_id=$1 AND code=$2 AND is_active=1',[req.user.company_id,accountCode])).rows[0];
+      if(!account||!['asset','liability'].includes(account.account_type))return res.status(400).json({error:'FX revaluation is restricted to active monetary asset or liability accounts.'});
+      const [priorQuote,closingQuote]=await Promise.all([
+        fetchFxRate(db,foreignCurrency,baseCurrency,{date:priorDate}),
+        fetchFxRate(db,foreignCurrency,baseCurrency,{date:valuationDate})
+      ]);
+      if(priorQuote.stale||closingQuote.stale||!String(priorQuote.source).includes('Frankfurter')||!String(closingQuote.source).includes('Frankfurter'))return res.status(503).json({error:'A verified, non-stale Frankfurter/ECB reference rate is required. No journal was posted.'});
+      const exponent=currency=>new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits;
+      const calculated=calculateFxRevaluation({foreignBalanceMinor,priorRate:priorQuote.rate,closingRate:closingQuote.rate,foreignMinorUnit:exponent(foreignCurrency),baseMinorUnit:exponent(baseCurrency)});
+      if(calculated.differenceBaseMinor===0)return res.status(409).json({error:'No FX adjustment is required for this balance.'});
+      const difference=Math.abs(calculated.differenceBaseMinor),gain=calculated.differenceBaseMinor>0;
+      let first,second;
+      if(account.account_type==='asset')first=gain?{code:accountCode,debit:difference,credit:0}:{code:'5450',debit:difference,credit:0},second=gain?{code:'4300',debit:0,credit:difference}:{code:accountCode,debit:0,credit:difference};
+      else first=gain?{code:'5450',debit:difference,credit:0}:{code:accountCode,debit:difference,credit:0},second=gain?{code:accountCode,debit:0,credit:difference}:{code:'4300',debit:0,credit:difference};
+      const journalId=crypto.randomUUID(),sourceId='fx-revaluation:'+accountCode+':'+foreignCurrency+':'+valuationDate;
+      await db.transaction(async client=>{
+        await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
+        const blocked=await client.query("SELECT id FROM accounting_periods WHERE company_id=$1 AND start_date<=$2 AND end_date>=$2 AND status IN ('closing','closed') FOR UPDATE",[req.user.company_id,valuationDate]);
+        if(blocked.rowCount)throw Object.assign(new Error('FX revaluation is blocked because its accounting period is closing or closed.'),{status:409});
+        const duplicate=await client.query('SELECT id FROM finance_fx_revaluations WHERE company_id=$1 AND account_code=$2 AND foreign_currency=$3 AND valuation_date=$4 FOR UPDATE',[req.user.company_id,accountCode,foreignCurrency,valuationDate]);
+        if(duplicate.rowCount)throw Object.assign(new Error('This account already has an FX revaluation for the selected date.'),{status:409});
+        const accounts=await client.query('SELECT code FROM ledger_accounts WHERE company_id=$1 AND code=ANY($2::text[])',[req.user.company_id,[first.code,second.code]]);
+        if(accounts.rowCount!==new Set([first.code,second.code]).size)throw new Error('Required FX gain/loss ledger accounts are missing.');
+        await client.query(`INSERT INTO journal_entries(id,company_id,entry_date,currency,source_type,source_id,description,total_debit_minor,total_credit_minor)
+          VALUES($1,$2,$3,$4,'fx_revaluation',$5,$6,$7,$7)`,
+          [journalId,req.user.company_id,valuationDate,baseCurrency,sourceId,'FX revaluation · '+accountCode+' · '+foreignCurrency,difference]);
+        for(const [index,line] of [first,second].entries())await client.query('INSERT INTO journal_lines(journal_entry_id,company_id,line_number,account_code,debit_minor,credit_minor,memo) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [journalId,req.user.company_id,index+1,line.code,line.debit,line.credit,'FX revaluation using Frankfurter / ECB reference rate']);
+        await client.query(`INSERT INTO finance_fx_revaluations(id,company_id,account_code,foreign_currency,base_currency,valuation_date,foreign_balance_minor,prior_rate,closing_rate,prior_base_minor,closing_base_minor,difference_base_minor,balance_source,evidence_reference,journal_entry_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [crypto.randomUUID(),req.user.company_id,accountCode,foreignCurrency,baseCurrency,valuationDate,foreignBalanceMinor,priorQuote.rate,closingQuote.rate,calculated.priorBaseMinor,calculated.closingBaseMinor,calculated.differenceBaseMinor,balanceSource,evidenceReference,journalId]);
+        await client.query('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES($1,$2,$3,$4,$5::jsonb)',
+          [req.user.company_id,req.user.id,'fx_revaluation_posted',journalId,JSON.stringify({accountCode,foreignCurrency,baseCurrency,foreignBalanceMinor,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source,balanceSource,evidenceReference,calculated})]);
+      });
+      res.status(201).json({posted:true,journalId,accountCode,foreignCurrency,baseCurrency,balanceSource,evidenceReference,...calculated,priorRate:priorQuote.rate,priorRateDate:priorQuote.rateDate,closingRate:closingQuote.rate,closingRateDate:closingQuote.rateDate,rateSource:closingQuote.source});
+    }catch(error){res.status(error.status||503).json({error:error.message||'FX revaluation could not be completed.'});}
+  });
 
-  
+router.get('/finance/periods',requireDepartment('finance'),userLimiter,async(req,res)=>{
+    try{
+      const rows=await db.query('SELECT id,period_name,start_date,end_date,status,closed_by,closed_at,closing_journal_id,created_at FROM accounting_periods WHERE company_id=$1 ORDER BY start_date DESC',[req.user.company_id]);
+      res.json({periods:rows.rows});
+    }catch{res.status(500).json({error:'Accounting periods could not be loaded.'});}
+  });
 
-    router.post('/finance/periods',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/periods',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const name=String(req.body?.periodName||'').trim().slice(0,80),start=String(req.body?.startDate||''),end=String(req.body?.endDate||'');
       if(!name||!validFinanceDate(start)||!validFinanceDate(end)||end<start)return res.status(400).json({error:'Provide a period name and valid start/end dates.'});
@@ -2781,7 +2906,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Accounting period could not be created.'});}
   });
 
-    router.post('/finance/periods/:id/close',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/periods/:id/close',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const result=await db.transaction(async client=>{
         await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
@@ -2851,14 +2976,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Accounting period could not be closed.'});}
   });
 
-    router.get('/finance/recurring',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.get('/finance/recurring',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query('SELECT id,document_type,party_key,currency,frequency,interval_count,next_run_date,end_date,last_generated_date,status,created_at,updated_at FROM recurring_finance_documents WHERE company_id=$1 ORDER BY next_run_date',[req.user.company_id]);
       res.json({schedules:rows.rows});
     }catch{res.status(500).json({error:'Recurring Finance schedules could not be loaded.'});}
   });
 
-    router.post('/finance/recurring',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/recurring',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const body=req.body||{},documentType=String(body.documentType||''),partyKey=String(body.partyKey||'').trim().slice(0,160);
       const frequency=String(body.frequency||''),intervalCount=Number(body.intervalCount||1),nextRunDate=String(body.nextRunDate||''),endDate=body.endDate?String(body.endDate):null;
@@ -2885,7 +3010,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Recurring Finance schedule could not be created.'});}
   });
 
-    router.post('/finance/recurring/:id/pause',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/recurring/:id/pause',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const result=await db.transaction(async client=>{
         const row=(await client.query('SELECT id,status FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
@@ -2900,7 +3025,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Recurring schedule could not be paused.'});}
   });
 
-    router.post('/finance/recurring/:id/resume',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/recurring/:id/resume',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const result=await db.transaction(async client=>{
         const row=(await client.query('SELECT id,status,end_date,next_run_date FROM recurring_finance_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
@@ -2916,7 +3041,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Recurring schedule could not be resumed.'});}
   });
 
-    router.get('/finance/loans',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.get('/finance/loans',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const loans=(await db.query(`SELECT l.*,COALESCE(SUM(i.principal_due_minor-i.principal_paid_minor),0) AS scheduled_principal_remaining_minor,
         COUNT(i.id)::int AS installment_count FROM finance_loans l LEFT JOIN finance_loan_installments i ON i.loan_id=l.id AND i.company_id=l.company_id
@@ -2925,7 +3050,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Loan register could not be loaded.'});}
   });
 
-    router.post('/finance/loans',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/loans',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const body=req.body||{},lender=String(body.lenderName||'').trim().slice(0,160),reference=String(body.reference||'').trim().slice(0,120);
       const start=String(body.startDate||''),principal=Number(body.principalMinor),bps=Number(body.annualInterestBps),term=Number(body.termMonths);
@@ -2957,7 +3082,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Loan schedule could not be created.'});}
   });
 
-    router.get('/finance/loans/:id/installments',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.get('/finance/loans/:id/installments',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const loan=(await db.query('SELECT id,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
       if(!loan)return res.status(404).json({error:'Loan was not found.'});
@@ -2966,7 +3091,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Loan repayment schedule could not be loaded.'});}
   });
 
-    router.post('/finance/loans/:id/installments/:number/settle',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/loans/:id/installments/:number/settle',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const loan=(await db.query('SELECT id,lender_name,reference,currency FROM finance_loans WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id])).rows[0];
       if(!loan)return res.status(404).json({error:'Loan was not found.'});
@@ -2988,14 +3113,14 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Loan installment could not be settled.'});}
   });
 
-    router.get('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.get('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query('SELECT r.id,r.period_start,r.period_end,r.payment_date,r.currency,r.status,r.gross_pay_minor,r.employee_deductions_minor,r.employer_contributions_minor,r.net_pay_minor,r.journal_entry_id,r.created_at,r.approved_by,r.posted_at,COALESCE((SELECT SUM(p.amount_minor) FROM payroll_net_payments p WHERE p.company_id=r.company_id AND p.payroll_run_id=r.id),0) AS net_paid_minor FROM payroll_runs r WHERE r.company_id=$1 ORDER BY r.period_start DESC LIMIT 100',[req.user.company_id]);
       res.json({runs:rows.rows});
     }catch{res.status(500).json({error:'Payroll runs could not be loaded.'});}
   });
 
-    router.post('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.post('/finance/payroll/runs',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const body=req.body||{},start=String(body.periodStart||''),end=String(body.periodEnd||''),employees=Array.isArray(body.employees)?body.employees:[];
       if(!validFinanceDate(start)||!validFinanceDate(end)||end<start||start.slice(0,7)!==end.slice(0,7))return res.status(400).json({error:'Payroll must cover one valid calendar month.'});
@@ -3073,7 +3198,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll draft could not be created.'});}
   });
 
-    router.post('/finance/payroll/runs/:id/approve',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/payroll/runs/:id/approve',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const result=await db.transaction(async client=>{
         const run=(await client.query('SELECT id,status FROM payroll_runs WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id])).rows[0];
@@ -3089,7 +3214,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Payroll approval could not be saved.'});}
   });
 
-    router.post('/finance/payroll/runs/:id/post',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/payroll/runs/:id/post',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const result=await db.transaction(async client=>{
         await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[req.user.company_id]);
@@ -3141,8 +3266,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Payroll run could not be posted.'});}
   });
 
-  
-  router.get('/finance/payroll/liabilities',requireDepartment('finance'),userLimiter,async(req,res)=>{
+router.get('/finance/payroll/liabilities',requireDepartment('finance'),userLimiter,async(req,res)=>{
     try{
       const rows=await db.query(`SELECT l.id,l.payroll_run_id,l.authority_code,l.liability_type,l.due_date,l.currency,l.assessed_minor,l.paid_minor,l.status,r.period_start,r.period_end,r.status AS payroll_status,
         COALESCE((SELECT SUM(p.employee_amount_minor) FROM payroll_statutory_payments p WHERE p.company_id=l.company_id AND p.liability_id=l.id),0) AS employee_paid_minor,
@@ -3155,7 +3279,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch{res.status(500).json({error:'Payroll statutory liabilities could not be loaded.'});}
   });
 
-    router.post('/finance/payroll/liabilities/:id/pay',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/payroll/liabilities/:id/pay',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const key=String(req.get('Idempotency-Key')||'').trim();
       if(!key||key.length>160)return res.status(400).json({error:'A unique Idempotency-Key is required for every statutory remittance.'});
@@ -3232,7 +3356,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
     }catch(error){res.status(error.status||400).json({error:error.message||'Statutory remittance could not be posted.'});}
   });
 
-    router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),requireAdmin,async(req,res)=>{
+router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),requireAdmin,async(req,res)=>{
     try{
       const key=String(req.get('Idempotency-Key')||'').trim(),amountMinor=Number(req.body?.amountMinor),paymentDate=String(req.body?.paymentDate||new Date().toISOString().slice(0,10));
       const cashCode=String(req.body?.cashAccountCode||'1010'),paymentReference=String(req.body?.paymentReference||('NET-'+key.slice(0,32))).trim().slice(0,120);
