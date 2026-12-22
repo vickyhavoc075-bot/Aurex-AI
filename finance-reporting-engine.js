@@ -91,14 +91,14 @@ export function buildLedgerFinancialReport(db, companyId, options={}) {
   const cashMinor=cashRows.reduce((n,a)=>n+signedBalance(a),0);
   const receivables=db.prepare(`SELECT r.party_key,r.external_reference,e.entry_date,
       COALESCE((SELECT SUM(l.debit_minor-l.credit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='1100'),0) AS original_minor,
-      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='customer_receipt'),0) AS settled_minor,
+      COALESCE((SELECT SUM(CASE WHEN s.realized_fx_direction='legacy_unverified' THEN s.amount_minor ELSE COALESCE(s.carrying_amount_minor,s.amount_minor) END) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='customer_receipt'),0) AS settled_minor,
       COALESCE((SELECT SUM(a.amount_minor) FROM ledger_customer_advance_applications a WHERE a.invoice_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
     FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
     WHERE r.company_id=? AND r.source_type='customer_invoice' AND e.entry_date<=?
     ORDER BY e.entry_date,r.external_reference`).all(companyId,asOf).map(r=>({...r,outstanding_minor:Math.max(0,r.original_minor-r.settled_minor-r.advance_minor)})).filter(r=>r.outstanding_minor>0);
   const payables=db.prepare(`SELECT r.party_key,r.external_reference,e.entry_date,
       COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
-      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
+      COALESCE((SELECT SUM(CASE WHEN s.realized_fx_direction='legacy_unverified' THEN s.amount_minor ELSE COALESCE(s.carrying_amount_minor,s.amount_minor) END) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
       COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
     FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
     WHERE r.company_id=? AND r.source_type='supplier_bill' AND e.entry_date<=?
@@ -224,7 +224,7 @@ async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={
 
   const receivableResult=await db.query(`SELECT r.party_key,r.external_reference,e.entry_date,
       COALESCE((SELECT SUM(l.debit_minor-l.credit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='1100'),0) AS original_minor,
-      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='customer_receipt'),0) AS settled_minor,
+      COALESCE((SELECT SUM(CASE WHEN s.realized_fx_direction='legacy_unverified' THEN s.amount_minor ELSE COALESCE(s.carrying_amount_minor,s.amount_minor) END) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='customer_receipt'),0) AS settled_minor,
       COALESCE((SELECT SUM(a.amount_minor) FROM ledger_customer_advance_applications a WHERE a.invoice_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
     FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
     WHERE r.company_id=$1 AND r.source_type='customer_invoice' AND e.entry_date<=$2
@@ -234,7 +234,7 @@ async function buildLedgerFinancialReportPostgresInternal(db,companyId,options={
 
   const payableResult=await db.query(`SELECT r.party_key,r.external_reference,e.entry_date,
       COALESCE((SELECT SUM(l.credit_minor-l.debit_minor) FROM journal_lines l WHERE l.journal_entry_id=e.id AND l.company_id=e.company_id AND l.account_code='2000'),0) AS original_minor,
-      COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
+      COALESCE((SELECT SUM(CASE WHEN s.realized_fx_direction='legacy_unverified' THEN s.amount_minor ELSE COALESCE(s.carrying_amount_minor,s.amount_minor) END) FROM ledger_settlements s WHERE s.source_journal_entry_id=e.id AND s.company_id=e.company_id AND s.settlement_type='supplier_payment'),0) AS settled_minor,
       COALESCE((SELECT SUM(a.amount_minor) FROM ledger_supplier_advance_applications a WHERE a.bill_journal_entry_id=e.id AND a.company_id=e.company_id),0) AS advance_minor
     FROM ledger_references r JOIN journal_entries e ON e.id=r.journal_entry_id AND e.company_id=r.company_id
     WHERE r.company_id=$1 AND r.source_type='supplier_bill' AND e.entry_date<=$2

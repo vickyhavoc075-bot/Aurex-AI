@@ -399,9 +399,13 @@ for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor
   if(!referenceColumns.has(name))db.exec('ALTER TABLE ledger_references ADD COLUMN '+name+' '+type);
 }
 const settlementFxColumns=new Set(db.prepare("PRAGMA table_info(ledger_settlements)").all().map(column=>column.name));
-for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor','INTEGER'],['carrying_amount_minor','INTEGER'],['settlement_exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT']]){
+for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor','INTEGER'],['carrying_amount_minor','INTEGER'],['settlement_exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT'],['realized_fx_minor','INTEGER NOT NULL DEFAULT 0'],['realized_fx_direction',"TEXT NOT NULL DEFAULT 'legacy_unverified'"]]){
   if(!settlementFxColumns.has(name))db.exec('ALTER TABLE ledger_settlements ADD COLUMN '+name+' '+type);
 }
+db.exec(`UPDATE ledger_settlements SET realized_fx_minor=0,realized_fx_direction='none'
+  WHERE EXISTS(SELECT 1 FROM journal_entries source JOIN companies c ON c.id=ledger_settlements.company_id
+    WHERE source.id=ledger_settlements.source_journal_entry_id AND source.company_id=ledger_settlements.company_id
+      AND (source.transaction_currency IS NULL OR upper(source.transaction_currency)=upper(c.base_currency)))`);
 if(!referenceColumns.has('due_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN due_date TEXT');
 if(!referenceColumns.has('expected_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN expected_date TEXT');
 const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
@@ -1035,8 +1039,8 @@ app.post('/api/ledger/post-transaction', ledgerPostLimiter, (req,res) => {
       if (settlementSource) {
         const currentSettled = db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS amount_minor FROM ledger_settlements WHERE company_id=? AND source_journal_entry_id=?').get(companyId,settlementSource.journal_entry_id).amount_minor;
         if (currentSettled + settlementAmountMinor > settlementSource.original_minor) throw new Error('The remaining balance changed before posting. Refresh and retry with the correct amount.');
-        db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type) VALUES(?,?,?,?,?)')
-          .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType);
+        db.prepare('INSERT INTO ledger_settlements(company_id,source_journal_entry_id,settlement_journal_entry_id,amount_minor,settlement_type,realized_fx_minor,realized_fx_direction) VALUES(?,?,?,?,?,?,?)')
+          .run(companyId,settlementSource.journal_entry_id,journalId,settlementAmountMinor,journal.sourceType,0,journal.transactionCurrency===journal.currency?'none':'legacy_unverified');
       }
       db.prepare('INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES(?,?,?,?,?)')
         .run(companyId,req.user.id,'journal_posted',journalId,JSON.stringify({sourceType:journal.sourceType,sourceId:journal.sourceId,date:journal.date,currency:journal.currency,totalDebitMinor:journal.totalDebitMinor,totalCreditMinor:journal.totalCreditMinor,externalReference:journal.externalReference||''}));

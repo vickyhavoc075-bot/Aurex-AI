@@ -163,3 +163,53 @@ test('cash balance is rechecked after the company posting lock to prevent concur
  assert.ok(writes.some(sql=>sql.includes('FOR UPDATE')),'company row must be locked before the balance is rechecked');
  assert.ok(!writes.some(sql=>sql.includes('INSERT INTO journal_entries')),'insufficient current balance must not post a journal');
 });
+
+
+test('PostgreSQL foreign-currency customer receipt posts realized FX gain and carrying-value settlement evidence',async()=>{
+  const writes=[];
+  const db={
+    async query(sql){
+      if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};
+      if(sql.includes('FROM ledger_references r JOIN journal_lines'))return {rows:[{
+        journal_entry_id:'invoice-usd-1',transaction_currency:'USD',foreign_amount_minor:'100000',original_minor:'8000000'
+      }]};
+      if(sql.includes('FROM ledger_settlements'))return {rows:[{
+        base_settled_minor:'0',foreign_settled_minor:'0',carrying_settled_minor:'0',legacy_settlement_count:'0'
+      }]};
+      if(sql.includes('FROM ledger_references'))return {rows:[]};
+      if(sql.includes('FROM journal_entries'))return {rows:[]};
+      return {rows:[],rowCount:0};
+    },
+    async transaction(work){return work({async query(sql,values=[]){
+      writes.push({sql,values});
+      if(sql.includes('FROM accounting_periods'))return {rows:[],rowCount:0};
+      if(sql.includes('INSERT INTO journal_entries'))return {rows:[{id:'receipt-usd-1'}],rowCount:1};
+      if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
+      return {rows:[],rowCount:1};
+    }});}
+  };
+  const result=await postTransactionPostgres(db,{
+    companyId:'company-1',actorUserId:'user-1',
+    transaction:{
+      id:'receipt-usd-1',type:'received',status:'completed',date:'2026-12-20',
+      party:'Client USD',reference:'INV-USD-1',amount:500,currency:'USD',cashAccountCode:'1010',
+      fxRate:{rate:90,base:'USD',quote:'INR',source:'ECB reference rates',rateDate:'2026-12-20',fetchedAt:'2026-12-20T12:00:00.000Z'}
+    }
+  });
+  assert.equal(result.posted,true);
+  assert.equal(result.totalDebitMinor,4500000);
+  assert.equal(result.totalCreditMinor,4500000);
+  const lines=writes.filter(call=>call.sql.includes('INSERT INTO journal_lines'));
+  assert.equal(lines.length,3);
+  assert.ok(lines.some(call=>call.values[3]==='1100'&&call.values[5]===4000000),'receivable is relieved at historical carrying value');
+  assert.ok(lines.some(call=>call.values[3]==='4300'&&call.values[5]===500000),'realized FX gain is credited');
+  const settlement=writes.find(call=>call.sql.includes('INSERT INTO ledger_settlements'));
+  assert.ok(settlement);
+  assert.equal(settlement.values[3],4500000);
+  assert.equal(settlement.values[5],'USD');
+  assert.equal(settlement.values[6],50000);
+  assert.equal(settlement.values[7],4000000);
+  assert.equal(settlement.values[8],90);
+  assert.equal(settlement.values[11],500000);
+  assert.equal(settlement.values[12],'gain');
+});

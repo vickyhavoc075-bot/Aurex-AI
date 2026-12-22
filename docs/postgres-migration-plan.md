@@ -111,6 +111,7 @@ The server's upload/download/delete routes still use SQLite's `file_data` BLOB a
 - Ported bootstrap/login/session/logout, administrator user management, password change, Finance-only department permissions, company settings, display currency, FX rates, budget targets and autonomy insights.
 - Ported posted-ledger financial reports, dashboard summary and trial balance.
 - Ported ledger transaction posting into `ledger-postgres.js`, with parameterized SQL, tenant locking, idempotency/duplicate checks, balanced journal creation, settlement linking and audit events in one transaction. Cash and tax-liability balances are rechecked under the company lock.
+- Foreign-currency invoice and bill settlements now release the original base-currency carrying value proportionally, post realized FX gains/losses to dedicated accounts, and preserve the foreign amount, settlement rate, carrying value and realized difference in an auditable subledger record. Historical foreign settlements without verified carrying-value evidence are marked `legacy_unverified` and block further settlement until reconciled.
 - Ported fixed-asset register and depreciation posting with row locking and journal/audit writes in one transaction.
 - Ported client profile synchronization and document upload/download/delete/retry/review routes. Document bytes are uploaded to the private Neon bucket; PostgreSQL stores only object keys and metadata.
 - Added a PostgreSQL router smoke test and extended syntax checks.

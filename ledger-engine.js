@@ -28,6 +28,72 @@ export function toSignedMinorUnits(value,currency='INR') {
   return Math.sign(amount)*toMinorUnits(Math.abs(amount),currency);
 }
 
+export function calculateSettlementFx({
+  settlementType,
+  baseCurrency='INR',
+  sourceCurrency=baseCurrency,
+  settlementCurrency=sourceCurrency,
+  sourceForeignAmountMinor=null,
+  sourceCarryingAmountMinor,
+  priorForeignSettledMinor=0,
+  priorBaseSettledMinor=0,
+  priorCarryingSettledMinor=0,
+  priorLegacySettlementCount=0,
+  settlementForeignAmountMinor=null,
+  settlementBaseAmountMinor
+}={}) {
+  const base=String(baseCurrency||'INR').toUpperCase();
+  const source=String(sourceCurrency||base).toUpperCase();
+  const settlement=String(settlementCurrency||base).toUpperCase();
+  if(!['customer_receipt','supplier_payment','tax_payment'].includes(settlementType))throw new Error('A supported settlement type is required.');
+  if(!/^[A-Z]{3}$/.test(base)||!/^[A-Z]{3}$/.test(source)||!/^[A-Z]{3}$/.test(settlement))throw new Error('Settlement currencies must be valid ISO 4217 currency codes.');
+  if(source!==settlement)throw new Error('Settlement currency must match the original invoice, bill or tax-liability currency. Convert using a verified rate in that currency before settlement.');
+  const integer=(value,label,{min=0}={})=>{
+    const number=Number(value);
+    if(!Number.isSafeInteger(number)||number<min)throw new Error(label+' must be a safe integer minor-unit amount.');
+    return number;
+  };
+  const originalCarrying=integer(sourceCarryingAmountMinor,'Original carrying amount',{min:1});
+  const baseSettlement=integer(settlementBaseAmountMinor,'Settlement base amount',{min:1});
+  const priorCarrying=integer(priorCarryingSettledMinor,'Prior carrying amount');
+  const priorBase=integer(priorBaseSettledMinor,'Prior base settlement amount');
+  if(priorCarrying>originalCarrying)throw new Error('Previously relieved carrying amount exceeds the original open balance.');
+  const foreign=source!==base;
+  if(!foreign&&priorCarrying!==priorBase)throw new Error('Prior base-currency settlement and carrying-value evidence do not reconcile.');
+  if(foreign&&Number(priorLegacySettlementCount||0)>0)throw new Error('Earlier foreign-currency settlements lack verified carrying-value evidence. Reconcile the historical settlements before posting another foreign-currency settlement.');
+  const originalForeign=foreign?integer(sourceForeignAmountMinor,'Original foreign amount',{min:1}):originalCarrying;
+  const priorForeign=foreign?integer(priorForeignSettledMinor,'Prior foreign settlement amount'):priorBase;
+  const settlementForeign=foreign?integer(settlementForeignAmountMinor,'Foreign settlement amount',{min:1}):baseSettlement;
+  const remainingForeign=originalForeign-priorForeign;
+  const remainingCarrying=originalCarrying-priorCarrying;
+  if(remainingForeign<=0||remainingCarrying<=0||settlementForeign>remainingForeign||(!foreign&&baseSettlement>remainingCarrying))throw new Error('Settlement exceeds the remaining foreign-currency or carrying-value balance.');
+  let carryingAmountMinor;
+  if(!foreign)carryingAmountMinor=baseSettlement;
+  else if(settlementForeign===remainingForeign)carryingAmountMinor=remainingCarrying;
+  else {
+    const numerator=BigInt(remainingCarrying)*BigInt(settlementForeign);
+    const denominator=BigInt(remainingForeign);
+    carryingAmountMinor=Number((numerator+denominator/2n)/denominator);
+  }
+  if(!Number.isSafeInteger(carryingAmountMinor)||carryingAmountMinor<=0||carryingAmountMinor>remainingCarrying)throw new Error('The carrying value for this settlement could not be calculated safely.');
+  const difference=baseSettlement-carryingAmountMinor;
+  let realizedFxDirection='none';
+  if(difference!==0){
+    if(settlementType==='customer_receipt')realizedFxDirection=difference>0?'gain':'loss';
+    else realizedFxDirection=difference>0?'loss':'gain';
+  }
+  const realizedFxMinor=Math.abs(difference);
+  return {
+    foreignAmountMinor:settlementForeign,
+    carryingAmountMinor,
+    realizedFxMinor,
+    realizedFxDirection,
+    fxAccountCode:realizedFxDirection==='gain'?'4300':realizedFxDirection==='loss'?'5450':null,
+    fxDebitMinor:realizedFxDirection==='loss'?realizedFxMinor:0,
+    fxCreditMinor:realizedFxDirection==='gain'?realizedFxMinor:0
+  };
+}
+
 export function validateJournalEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('A journal entry is required.');
   const currency = String(entry.currency || 'INR').toUpperCase();

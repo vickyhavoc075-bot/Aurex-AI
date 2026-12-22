@@ -90,7 +90,7 @@ export async function buildLedgerCashForecast(db,companyId,{days=60,asOf=new Dat
       CASE WHEN r.source_type='payroll_run' THEN
         COALESCE((SELECT SUM(m.amount_minor) FROM ledger_movements m JOIN journal_entries me ON me.id=m.journal_entry_id AND me.company_id=m.company_id
           WHERE m.company_id=r.company_id AND m.source_type='payroll_statutory_payment' AND m.party_key=r.party_key AND m.external_reference=r.external_reference AND me.entry_date<=$2),0)
-      ELSE COALESCE((SELECT SUM(s.amount_minor) FROM ledger_settlements s JOIN journal_entries se ON se.id=s.settlement_journal_entry_id AND se.company_id=s.company_id
+      ELSE COALESCE((SELECT SUM(CASE WHEN s.realized_fx_direction='legacy_unverified' THEN s.amount_minor ELSE COALESCE(s.carrying_amount_minor,s.amount_minor) END) FROM ledger_settlements s JOIN journal_entries se ON se.id=s.settlement_journal_entry_id AND se.company_id=s.company_id
         WHERE s.company_id=r.company_id AND s.source_journal_entry_id=e.id AND se.entry_date<=$2),0) END AS settled_minor,
       CASE WHEN r.source_type='customer_invoice' THEN
         COALESCE((SELECT SUM(a.amount_minor) FROM ledger_customer_advance_applications a JOIN journal_entries ae ON ae.id=a.application_journal_entry_id AND ae.company_id=a.company_id
