@@ -66,7 +66,7 @@ export function validateMigrationRow(row,entityType){
     clean[field]=value||null;
   }
   const emailFields=entityType==='hr_employees'?['work_email','manager_email']:entityType==='sales_accounts'?['billing_email','owner_email']:['email','owner_email'];
-  for(const field of emailFields)if(clean[field]&&!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(clean[field]))errors.push(field+' must be a valid email');
+  for(const field of emailFields)if(clean[field]&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean[field]))errors.push(field+' must be a valid email');
   if(entityType==='hr_employees'){
     if(clean.employment_type&&!['full_time','part_time','contract'].includes(clean.employment_type))errors.push('employment_type must be full_time, part_time or contract');
     if(clean.status&&!['active','on_leave','inactive'].includes(clean.status))errors.push('status must be active, on_leave or inactive');
