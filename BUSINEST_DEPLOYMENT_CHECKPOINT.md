@@ -1,0 +1,38 @@
+# BUSINEST Finance Audit Checkpoint
+
+Updated: 2026-12-22
+Stage: 1 — repository and release-state inspection
+Status: COMPLETE
+
+## Production baseline
+- Repository: vickyhavoc075-bot/Aurex-AI
+- Production branch: main
+- Production commit: 8645e5466d454cedacbcf3981285d4de4291e4cd
+- Render service: Aurex-AI-1 (srv-dce3ivu7bikc73flqkl0)
+- Latest confirmed Render deployment: dep-dclbj8m7bikc73b81rvg
+- Deployment status: live
+
+## Finance work inspected
+- PR #26: finance/accounting-lifecycle-completion
+- Head: 3330e7fd9e6dcf29e561d6f4165c69b4fdf1c630
+- PR #26 remains open and non-mergeable; 147 commits ahead and 3 behind production, with merge base 1c8d832ccbb19045a14c76f19b1f63cb544c9676.
+- PR #25: finance/immutable-audit-hardening
+- Head: 57fd7109108b5fc9256dac291972772b3969f7c2
+- PR #25 remains open; 4 commits ahead and 3 behind production, with the same old merge base.
+- Both PRs contain db/migrations/0016_immutable_ledger_audit.sql. Do not merge or apply this migration twice.
+- PR #26 contains two distinct migration files both numbered 0018:
+  - 0018_multicurrency_subledger_evidence.sql
+  - 0018_payroll_net_payable.sql
+  This migration-order collision must be resolved before merge/deploy.
+- Current production migration directory lists 0001–0015 and 0022–0026; migration files 0016–0021 are not present on main.
+- PR #26 describes passing branch CI but explicitly lists incomplete items: foreign-currency posting/settlement; full state-specific payroll and employee TDS computation; fully derived FX balances; SQLite route parity; exhaustive browser E2E coverage; external bank and government filing integrations.
+- PR #34 is not part of this Finance audit stage.
+
+## Guardrails
+- No PR merged and no production deployment performed during Stage 1.
+- Do not merge PR #25 separately until its shared 0016 migration is reconciled with PR #26.
+- Do not deploy PR #26 until migration numbering/order, branch divergence, and tests are resolved.
+- Do not claim full Finance audit completion based only on existing CI.
+
+## Next exact action — Stage 2
+Reconcile PR #26 with current production main. Inspect migration dependencies and every changed Finance file, resolve duplicate migration numbering and duplicate 0016 ownership, then create a clean integration branch from current main. Run tests before any merge or deployment.
