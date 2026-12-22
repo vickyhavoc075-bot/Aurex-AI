@@ -59,7 +59,7 @@ test('the nine-department connection matrix exposes explicit partner routes',()=
   assert.deepEqual(departmentEventTargets('risk','operational_record_created',{recordType:'exception'}),['finance','operations']);
   assert.deepEqual(departmentEventTargets('strategy','operational_record_created',{recordType:'initiative'}),['finance','operations','sales']);
   assert.deepEqual(departmentEventTargets('inventory','operational_record_created',{recordType:'unknown'}),[]);
-  assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),[]);
+  assert.deepEqual(departmentEventTargets('finance','supplier_payment_instruction_approved'),['procurement','risk']);
   assert.deepEqual(departmentEventTargets('finance','unknown'),[]);
 });
 test('department event publishing writes one tenant-scoped outbox event and all target deliveries',async()=>{
