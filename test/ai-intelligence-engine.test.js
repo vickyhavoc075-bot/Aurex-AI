@@ -74,7 +74,7 @@ test('predictive scan creates tenant-scoped robust seasonal expense anomaly',asy
 
 test('AI provider failure returns an explicit deterministic fallback',async()=>{
   const context={company:{name:'Example Co',asOf:'2026-12-20'},sales:null,workforce:null,
-    crossDepartment:{openMonitorFindings:[]}};
+    crossDepartment:{openMonitorFindings:[],departmentSignals:[{title:'Inventory and Procurement need a joint review',detail:'Stock and supplier records require review.',evidence:['department_records']}],workflowCandidates:[{title:'Inventory and Procurement replenishment review',departments:['inventory','procurement']}]}};
   const result=await runReliableAiAnalysis({responses:{create:async()=>{throw new Error('provider timeout');}}},context,'What is happening?');
   assert.equal(result.provider,'rules_fallback');
   assert.equal(result.failureReason,'provider_request_failed');
@@ -109,6 +109,8 @@ test('deterministic fallback still reports three-department integration signals 
   assert.match(result.answer,/Cross-department dependency signals/);
   assert.match(result.answer,/Sales and HR queues are both delayed/);
   assert.match(result.answer,/Review Sales and HR capacity/);
+  assert.match(result.answer,/Inventory and Procurement need a joint review/);
+  assert.match(result.answer,/Inventory and Procurement replenishment review across inventory \\+ procurement/);
   assert.match(result.answer,/No action was taken/);
 });
 
