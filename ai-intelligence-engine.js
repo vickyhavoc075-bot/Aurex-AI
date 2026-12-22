@@ -132,7 +132,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           interpretation:'Compare sales capacity demand with open hiring and candidate pipeline; no causal link is assumed.'
         }:null
       },
-      departmentCoverage:['finance','sales','workforce']
+      departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
         .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
         .map(department=>({
           department,
@@ -144,7 +144,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           domainRecords:departmentRecords.rows.filter(item=>item.department===department)
         })),
       pairwiseConnections:(()=>{
-        const visible=['finance','sales','workforce']
+        const visible=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
           .filter(department=>['admin','developer'].includes(role)||departments.includes(department));
         const coverage=visible.map(department=>({
           department,
@@ -169,7 +169,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
         }
         return pairs;
       })(),
-      pendingBusinessEvents:events.rows.filter(item=>['finance','sales','workforce'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      pendingBusinessEvents:events.rows.filter(item=>DEPARTMENT_KEYS.includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence,
