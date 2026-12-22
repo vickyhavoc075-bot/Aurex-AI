@@ -529,7 +529,6 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-form select[name="leaveType"]').selectOption('annual');
       await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
       await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
-      await page.locator('#hr-leave-form button[type="submit"]').click();
       const overlapResponsePromise=page.waitForResponse(response=>response.url().endsWith('/api/departments/workforce/leave-requests')&&response.request().method()==='POST');
       await page.locator('#hr-leave-form button[type="submit"]').click();
       const overlapResponse=await overlapResponsePromise;
