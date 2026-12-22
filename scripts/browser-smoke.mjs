@@ -530,7 +530,13 @@ async function runDevice({ label, engine, contextOptions, accessType = 'develope
       await page.locator('#hr-leave-form input[name="startDate"]').fill('2027-01-12');
       await page.locator('#hr-leave-form input[name="endDate"]').fill('2027-01-14');
       await page.locator('#hr-leave-form button[type="submit"]').click();
-      await page.locator('#hr-leave-status').getByText('overlaps an existing', {exact:false}).waitFor({state:'visible'});
+      const overlapResponsePromise=page.waitForResponse(response=>response.url().endsWith('/api/departments/workforce/leave-requests')&&response.request().method()==='POST');
+      await page.locator('#hr-leave-form button[type="submit"]').click();
+      const overlapResponse=await overlapResponsePromise;
+      const overlapText=await overlapResponse.text();
+      let overlapBody;try{overlapBody=JSON.parse(overlapText)}catch{overlapBody={body:overlapText.slice(0,1200)}}
+      assert.equal(overlapResponse.status(),409,`${label}: overlapping leave should be rejected with HTTP 409: ${JSON.stringify(overlapBody)}`);
+      assert.match(String(overlapBody.error||''),/overlap/i,`${label}: overlap rejection should explain the conflict`);
       await auditVisibleButtonHitTargets(page, label + ' HR operations actions');
 
 
