@@ -48,6 +48,21 @@ export function detectNineDepartmentDependencies({
     );
   }
 
+  for(const row of rows){
+    if(row.department==='risk'&&['risk_register','exception'].includes(row.record_type)&&row.status==='open'&&count(row)>0)add(
+      'risk_'+row.record_type+'_open','warning',
+      'Active '+row.record_type.replaceAll('_',' ')+' records need review',
+      count(row)+' open '+row.record_type.replaceAll('_',' ')+' record(s) remain active. Confirm the risk owner, mitigation and review date.',
+      ['risk']
+    );
+    if(row.department==='operations'&&row.record_type==='incident'&&row.status==='open'&&count(row)>0)add(
+      'operations_incident_open','warning',
+      'Open operational incidents need triage',
+      count(row)+' operational incident(s) remain open. Confirm severity, owner and resolution plan.',
+      ['operations']
+    );
+  }
+
   const inventoryExposure=find('inventory',['stock_item','stock_movement','replenishment'])
     .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
   const procurementExposure=find('procurement',['purchase_request','supplier_order'])
