@@ -23,9 +23,9 @@ const HEADER_ALIASES={
   website:['website','url','domain'],
   billing_email:['billing email','accounts email']
 };
-const norm=value=>String(value??'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\\s+/g,' ');
+const norm=value=>String(value??'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
 export function parseCsv(text){
-  const input=String(text??'').replace(/^\\uFEFF/,'');
+  const input=String(text??'').replace(/^\uFEFF/,'');
   if(!input.trim())throw new Error('The CSV file is empty.');
   if(input.length>2_000_000)throw new Error('CSV files must be 2 MB or smaller.');
   const rows=[];let row=[],cell='',quoted=false;
@@ -34,7 +34,7 @@ export function parseCsv(text){
     if(quoted){if(ch==='"'&&input[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=false;else cell+=ch;continue;}
     if(ch==='"'&&cell===''){quoted=true;continue;}
     if(ch===','){row.push(cell);cell='';continue;}
-    if(ch==='\\n'||ch==='\\r'){if(ch==='\\r'&&input[i+1]==='\\n')i++;row.push(cell);cell='';if(row.some(v=>String(v).trim()!==''))rows.push(row);row=[];continue;}
+    if(ch==='\n'||ch==='\r'){if(ch==='\r'&&input[i+1]==='\n')i++;row.push(cell);cell='';if(row.some(v=>String(v).trim()!==''))rows.push(row);row=[];continue;}
     cell+=ch;
   }
   if(quoted)throw new Error('CSV contains an unclosed quoted field.');
@@ -66,11 +66,11 @@ export function validateMigrationRow(row,entityType){
     clean[field]=value||null;
   }
   const emailFields=entityType==='hr_employees'?['work_email','manager_email']:entityType==='sales_accounts'?['billing_email','owner_email']:['email','owner_email'];
-  for(const field of emailFields)if(clean[field]&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(clean[field]))errors.push(field+' must be a valid email');
+  for(const field of emailFields)if(clean[field]&&!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(clean[field]))errors.push(field+' must be a valid email');
   if(entityType==='hr_employees'){
     if(clean.employment_type&&!['full_time','part_time','contract'].includes(clean.employment_type))errors.push('employment_type must be full_time, part_time or contract');
     if(clean.status&&!['active','on_leave','inactive'].includes(clean.status))errors.push('status must be active, on_leave or inactive');
-    if(clean.start_date){const date=clean.start_date;const valid=/^\\d{4}-\\d{2}-\\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;if(!valid)errors.push('start_date must be a real date in YYYY-MM-DD format');}
+    if(clean.start_date){const date=clean.start_date;const valid=/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;if(!valid)errors.push('start_date must be a real date in YYYY-MM-DD format');}
   }
   if(entityType==='sales_leads'&&clean.status&&!['new','contacted','qualified','disqualified','converted'].includes(clean.status))errors.push('status must be new, contacted, qualified, disqualified or converted');
   if(entityType==='sales_accounts'&&clean.status&&!['prospect','customer','inactive'].includes(clean.status))errors.push('status must be prospect, customer or inactive');
