@@ -15,9 +15,9 @@ ALTER TABLE ledger_settlements
 -- Base-currency settlements have no FX exposure and their prior carrying value is unambiguous.
 UPDATE ledger_settlements s
 SET realized_fx_minor=0,realized_fx_direction='none'
-FROM companies c
-WHERE c.id=s.company_id
-  AND (s.transaction_currency IS NULL OR upper(s.transaction_currency)=upper(c.base_currency));
+FROM companies c,journal_entries source
+WHERE c.id=s.company_id AND source.id=s.source_journal_entry_id AND source.company_id=s.company_id
+  AND (source.transaction_currency IS NULL OR upper(source.transaction_currency)=upper(c.base_currency));
 
 -- Existing foreign-currency settlements remain legacy_unverified. New settlements will not
 -- silently use their historical settlement amount as the carrying value relieved.
