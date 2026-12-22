@@ -104,3 +104,16 @@ test('memory, policy and simulation controls expose all permitted department sco
   assert.ok(html.includes('intelligenceDepartments.forEach(d=>{agentButtons.appendChild'));
   assert.ok(html.includes('allDepartmentScopes.forEach(d=>memoryDepartment.add'));
 });
+
+
+test('six additional departments have a visible operational record list and approval-gated status updates',()=>{
+  assert.ok(router.includes("router.get('/departments/:department/operational-records'"));
+  assert.ok(router.includes("actionType==='department.update_record'"));
+  assert.ok(html.includes('id="ai-domain-record-list"'));
+  assert.ok(html.includes('async function loadDomainRecords()'));
+  assert.ok(html.includes("'/api/departments/'+encodeURIComponent(department)+'/operational-records'"));
+  assert.ok(html.includes("actionType:'department.update_record'"));
+  assert.ok(html.includes('No record was changed yet.'));
+  assert.ok(html.includes('Propose status change'));
+  for(const department of ['inventory','procurement','customer_success','operations','risk','strategy'])assert.ok(html.includes(department));
+});

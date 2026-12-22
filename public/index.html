@@ -657,6 +657,12 @@ html,body{overflow-x:auto}
       <textarea id="ai-record-rationale" maxlength="1200" placeholder="Evidence and reason for this record" required></textarea>
       <button class="btn" type="submit">Submit operational record for approval</button>
     </form>
+    <section class="ins" id="ai-domain-records-panel" hidden style="margin-top:12px">
+      <h4>Operational records · selected department</h4>
+      <p class="sub">Review saved records and propose status changes. Every change remains approval-gated and is verified against the saved record.</p>
+      <p class="sub" id="ai-domain-record-status" aria-live="polite"></p>
+      <div id="ai-domain-record-list" style="display:grid;gap:8px"></div>
+    </section>
     <div class="ins" id="ai-workflow-panel" style="margin-top:14px">
       <h3 style="margin-top:0">Coordinated workflows · Finance, Sales and HR</h3>
       <p class="sub">Propose a multi-department plan from a current verified dependency. Approval creates linked tasks for each department. Each task owner records completion; BUSINEST re-reads the saved task before marking the workflow complete.</p>
@@ -1819,14 +1825,68 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   document.getElementById('ai-hr-action-form').hidden=!canWorkforce;
   const workForm=document.getElementById('ai-work-item-form');workForm.hidden=false;
   const domainRecordForm=document.getElementById('ai-domain-record-form');
+  const domainRecordPanel=document.getElementById('ai-domain-records-panel');
+  const domainRecordList=document.getElementById('ai-domain-record-list');
+  const domainRecordStatus=document.getElementById('ai-domain-record-status');
   const domainDepartments=['inventory','procurement','customer_success','operations','risk','strategy'];
   const canUseDomainRecords=admin||departments.some(item=>domainDepartments.includes(item));
   domainRecordForm.hidden=!canUseDomainRecords;
+  domainRecordPanel.hidden=!canUseDomainRecords;
   const recordDepartment=document.getElementById('ai-record-department'),recordType=document.getElementById('ai-record-type');
   const recordTypeMap={inventory:['stock_item','stock_movement','replenishment'],procurement:['purchase_request','supplier_order','supplier'],customer_success:['customer_account','service_case','renewal'],operations:['process','operational_task','incident'],risk:['risk_register','control','exception'],strategy:['strategic_goal','initiative','milestone']};
   domainDepartments.filter(item=>admin||departments.includes(item)).forEach(item=>recordDepartment.add(new Option(item.replace('_',' ').toUpperCase(),item)));
   function refreshRecordTypes(){recordType.replaceChildren();(recordTypeMap[recordDepartment.value]||[]).forEach(item=>recordType.add(new Option(item.replaceAll('_',' '),item)));}
-  recordDepartment.addEventListener('change',refreshRecordTypes);refreshRecordTypes();
+  recordDepartment.addEventListener('change',()=>{refreshRecordTypes();void loadDomainRecords();});refreshRecordTypes();
+  async function loadDomainRecords(){
+    if(!canUseDomainRecords||!recordDepartment.value)return;
+    domainRecordList.replaceChildren();
+    try{
+      const department=recordDepartment.value;
+      const response=await fetch('/api/departments/'+encodeURIComponent(department)+'/operational-records',{cache:'no-store'});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||'Operational records could not be loaded');
+      if(department!==recordDepartment.value)return;
+      const records=data.records||[];
+      domainRecordStatus.textContent=records.length?('Showing '+Math.min(records.length,100)+' of '+records.length+' saved records for '+department.replaceAll('_',' ')+'.'):'No operational records saved for this department yet.';
+      records.slice(0,100).forEach(record=>{
+        const card=document.createElement('div');card.className='ins';
+        const heading=document.createElement('b');heading.textContent=record.record_type.replaceAll('_',' ')+' · '+record.title;
+        const meta=document.createElement('p');meta.className='sub';
+        const due=record.due_date?' · Due '+String(record.due_date).slice(0,10):'';
+        const owner=record.owner_reference?' · Owner '+record.owner_reference:'';
+        const amount=record.amount_minor===null||record.amount_minor===undefined?'':' · '+record.amount_minor+' '+(record.currency||'minor units');
+        meta.textContent=record.status.replaceAll('_',' ')+owner+due+amount;
+        card.append(heading,meta);
+        const detailsValue=record.details_json;
+        if(detailsValue&&Object.keys(typeof detailsValue==='string'?JSON.parse(detailsValue):detailsValue).length){
+          const details=document.createElement('details');
+          const summary=document.createElement('summary');summary.textContent='Record details';
+          const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent=JSON.stringify(typeof detailsValue==='string'?JSON.parse(detailsValue):detailsValue,null,2);
+          details.append(summary,pre);card.append(details);
+        }
+        const controls=document.createElement('div');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+        const nextStatus=document.createElement('select');
+        for(const value of ['open','in_progress','blocked','at_risk','completed','cancelled'])nextStatus.add(new Option(value.replaceAll('_',' '),value));
+        nextStatus.value=record.status;nextStatus.setAttribute('aria-label','New status for '+record.title);
+        const update=document.createElement('button');update.type='button';update.className='btn secondary';update.textContent='Propose status change';update.disabled=nextStatus.value===record.status;
+        nextStatus.addEventListener('change',()=>{update.disabled=nextStatus.value===record.status;});
+        update.addEventListener('click',async()=>{
+          try{
+            const proposed=await fetch('/api/ai/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+              actionType:'department.update_record',
+              payload:{department,recordId:record.id,status:nextStatus.value},
+              rationale:'Change '+record.record_type+' "'+record.title+'" from '+record.status+' to '+nextStatus.value+'.',
+              evidenceIds:['department_records']
+            })});
+            const result=await proposed.json();if(!proposed.ok)throw new Error(result.error||'Status change proposal failed');
+            await load();
+            domainRecordStatus.textContent='Status change submitted for approval. No record was changed yet.';
+          }catch(error){domainRecordStatus.textContent=error.message;}
+        });
+        controls.append(nextStatus,update);card.append(controls);domainRecordList.append(card);
+      });
+    }catch(error){domainRecordStatus.textContent=error.message;}
+  }
   const workDepartment=document.getElementById('ai-work-department');
   workDepartment.replaceChildren();
   allDepartments.filter(item=>admin||departments.includes(item)).forEach(item=>workDepartment.add(new Option(item.replace('_',' ').toUpperCase(),item)));
@@ -2052,6 +2112,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         if(item.outcome_json&&item.outcome_json.verified){const verified=document.createElement('p');verified.textContent='Outcome verified: '+JSON.stringify(item.outcome_json.value)+(item.outcome_json.externalTransferSent===false?' · No external transfer was sent.':item.outcome_json.status==='awaiting_bank_execution'?' · Awaiting bank execution.':'');card.append(verified);}
         list.append(card);
       });
+      await loadDomainRecords();
       await loadWorkflows();
     }catch(error){status.textContent=error.message;}
   }
