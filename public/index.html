@@ -1359,6 +1359,8 @@ function setInvoiceClientMode(){
  if(isSales){renderInvoiceClientOptions($('tx-party').value.trim());$('tx-party').readOnly=true;$('tx-party').placeholder='Select a customer profile above';}
  else {$('tx-party').readOnly=false;$('tx-party').placeholder='Company or authority';$('tx-new-client-wrap').hidden=true;}
 }
+
+setInvoiceClientMode();
 $('tx-client-select').addEventListener('change',function(){
  if(this.value==='__create__'){$('tx-new-client-wrap').hidden=false;$('tx-new-client-name').focus();this.value='';return;}
  $('tx-party').value=this.value;
@@ -1383,8 +1385,9 @@ $('tx-new-client-form').addEventListener('submit',async function(event){
 });
 function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
 try{companyProfiles=JSON.parse(localStorage.getItem(clientProfileStorageKey())||'{}')||{}}catch(e){companyProfiles={}}
+renderInvoiceClientOptions();setInvoiceClientMode();
 function saveCompanyProfiles(){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){return Promise.reject(new Error('Could not save company profile in this browser. Storage may be full.'))}return fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).then(async function(response){var data=await response.json().catch(function(){return{}});if(!response.ok)throw new Error(data.error||'Client profiles could not be saved to the company database.');return response;});}
-window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory()}catch(error){console.warn('BUSINEST client directory sync unavailable:',error.message)}};
+window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory();renderInvoiceClientOptions($('tx-party').value.trim());setInvoiceClientMode()}catch(error){console.warn('BUSINEST client directory sync unavailable:',error.message)}};
 function profileFor(name,type){if(!companyProfiles[name])companyProfiles[name]={name:name,type:type||'Customer / Supplier',contact:'',email:'',phone:'',website:'',industry:'',taxId:'',address:'',notes:'',tasks:'',activity:[]};if(type)companyProfiles[name].type=type;return companyProfiles[name]}
 function ensureInvoiceCompany(name,extracted,kind){
  var key=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===name.trim().toLowerCase()})||name;
