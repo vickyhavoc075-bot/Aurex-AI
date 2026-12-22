@@ -6,6 +6,122 @@ import { buildThreeDepartmentIntegration, runThreeDepartmentAnomalyScan } from '
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
 
+const NINE_DEPARTMENTS=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+
+export function detectNineDepartmentDependencies({
+  records=[],
+  visibleDepartments=[],
+  salesOperations={},
+  workforceOperations={},
+  evidenceIds=[]
+}={}) {
+  const visible=new Set(visibleDepartments.filter(item=>NINE_DEPARTMENTS.includes(item)));
+  const evidence=new Set(evidenceIds);
+  if(!evidence.has('department_records'))return [];
+  const rows=records.filter(row=>visible.has(row.department));
+  const count=row=>Number(row?.count||0);
+  const active=row=>row&&!['completed','cancelled'].includes(row.status)&&count(row)>0;
+  const find=(department,types)=>rows.filter(row=>row.department===department&&types.includes(row.record_type));
+  const signals=[];
+  const add=(id,severity,title,detail,departments,requiredEvidence=['department_records'])=>{
+    if(!departments.every(department=>visible.has(department)))return;
+    const usedEvidence=requiredEvidence.filter(item=>evidence.has(item));
+    if(!usedEvidence.includes('department_records'))return;
+    signals.push({id,severity,title,detail,departments,evidence:usedEvidence,relationship:'review_only'});
+  };
+
+  for(const row of rows){
+    const overdue=Number(row.overdue||0);
+    if(overdue>0)add(
+      row.department+'_'+row.record_type+'_overdue',
+      ['risk','operations'].includes(row.department)?'high':'warning',
+      row.record_type.replaceAll('_',' ')+' records are overdue',
+      overdue+' overdue '+row.record_type.replaceAll('_',' ')+' record(s) in '+row.department.replaceAll('_',' ')+'. Review the source records and assign an owner.',
+      [row.department]
+    );
+    if(['blocked','at_risk'].includes(row.status)&&count(row)>0)add(
+      row.department+'_'+row.record_type+'_'+row.status,
+      row.department==='risk'?'critical':'warning',
+      row.record_type.replaceAll('_',' ')+' records are '+row.status.replaceAll('_',' '),
+      count(row)+' '+row.record_type.replaceAll('_',' ')+' record(s) are marked '+row.status.replaceAll('_',' ')+'. Verify the current evidence and next action.',
+      [row.department]
+    );
+  }
+
+  for(const row of rows){
+    if(row.department==='risk'&&['risk_register','exception'].includes(row.record_type)&&row.status==='open'&&count(row)>0)add(
+      'risk_'+row.record_type+'_open','warning',
+      'Active '+row.record_type.replaceAll('_',' ')+' records need review',
+      count(row)+' open '+row.record_type.replaceAll('_',' ')+' record(s) remain active. Confirm the risk owner, mitigation and review date.',
+      ['risk']
+    );
+    if(row.department==='operations'&&row.record_type==='incident'&&row.status==='open'&&count(row)>0)add(
+      'operations_incident_open','warning',
+      'Open operational incidents need triage',
+      count(row)+' operational incident(s) remain open. Confirm severity, owner and resolution plan.',
+      ['operations']
+    );
+  }
+
+  const inventoryExposure=find('inventory',['stock_item','stock_movement','replenishment'])
+    .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
+  const procurementExposure=find('procurement',['purchase_request','supplier_order'])
+    .some(row=>active(row));
+  if(inventoryExposure&&procurementExposure)add(
+    'inventory_procurement_replenishment_review','warning',
+    'Inventory and procurement need a joint review',
+    'Inventory records show a blocked, at-risk or overdue item while purchase requests or supplier orders remain active. Check item references, quantities and expected delivery dates; this signal does not prove a stock shortage.',
+    ['inventory','procurement']
+  );
+
+  const customerExposure=find('customer_success',['service_case','renewal'])
+    .some(row=>active(row)&&(['at_risk','blocked'].includes(row.status)||Number(row.overdue||0)>0));
+  const salesFollowupPressure=Number(salesOperations.overdue_activities||0)>0||Number(salesOperations.stale_opportunities||0)>0;
+  if(customerExposure&&salesFollowupPressure)add(
+    'customer_success_sales_followup_review','warning',
+    'Customer Success and Sales need a joint review',
+    'A customer service case or renewal is overdue or at risk while Sales has overdue follow-ups or stale opportunities. Review customer ownership and next actions; do not infer that one caused the other.',
+    ['customer_success','sales'],
+    ['department_records','sales_operations']
+  );
+
+  const operationsExposure=find('operations',['operational_task','incident','process'])
+    .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
+  const workforcePressure=Number(workforceOperations.open_requisition_headcount||0)>0
+    ||Number(workforceOperations.attendance_exceptions_today||0)>0
+    ||Number(workforceOperations.blocked_onboarding_tasks||0)>0;
+  if(operationsExposure&&workforcePressure)add(
+    'operations_workforce_capacity_review','warning',
+    'Operations and Workforce need a capacity review',
+    'An operational task, incident or process is blocked, at risk or overdue while workforce hiring, attendance or onboarding exceptions are present. Confirm actual staffing and ownership before changing delivery commitments.',
+    ['operations','workforce'],
+    ['department_records','workforce_operations']
+  );
+
+  const riskExposure=find('risk',['risk_register','exception','control'])
+    .some(row=>active(row));
+  if(riskExposure&&visible.has('finance'))add(
+    'risk_finance_control_review','high',
+    'Open risk records require Finance control review',
+    'The Risk register contains active risk, exception or control records. Review relevant financial exposure and supporting ledger evidence; no financial loss or causal relationship is assumed.',
+    ['risk','finance'],
+    ['department_records','ledger']
+  );
+
+  const strategyExposure=find('strategy',['strategic_goal','initiative','milestone'])
+    .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
+  const operationsExecution=find('operations',['operational_task','incident','process']).some(row=>active(row));
+  if(strategyExposure&&visible.has('operations')&&operationsExecution)add(
+    'strategy_execution_alignment_review','warning',
+    'Strategy milestones need execution alignment',
+    'A strategic goal, initiative or milestone is blocked, at risk or overdue while an Operations task, process or incident remains active. Review ownership and dates before revising commitments.',
+    ['strategy','operations']
+  );
+
+  const rank={critical:0,high:1,warning:2,info:3};
+  return signals.sort((a,b)=>(rank[a.severity]??9)-(rank[b.severity]??9)||a.id.localeCompare(b.id));
+}
+
 export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Date(), departments = [], role = 'user' } = {}) {
   const company = (await db.query('SELECT id,name,base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
   if (!company) throw new Error('Company was not found.');
@@ -69,7 +185,19 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
     ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
   ];
-  const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance']};
+  const visibleDepartments=NINE_DEPARTMENTS.filter(department=>hasDepartmentAccess(role,departments,department));
+  const departmentSignals=detectNineDepartmentDependencies({
+    records:departmentRecords.rows,
+    visibleDepartments,
+    salesOperations:{...(salesOperations.rows[0]||{}),stale_opportunities:s.stale_count},
+    workforceOperations:workforceOperations.rows[0]||{},
+    evidenceIds:evidence.map(item=>item.id)
+  });
+  const departmentWorkflowCandidates=departmentSignals.map(signal=>({
+    id:'review_'+signal.id,sourceSignal:signal.id,title:signal.title,departments:signal.departments,
+    status:'suggested_not_created',approvalRequired:true,evidence:signal.evidence
+  }));
+  const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance'],inventory_procurement_replenishment_review:['inventory','procurement'],customer_success_sales_followup_review:['customer_success','sales'],operations_workforce_capacity_review:['operations','workforce'],risk_finance_control_review:['risk','finance'],strategy_execution_alignment_review:['strategy','operations']};
   const activeWorkflows=workflowRows.rows.filter(item=>(workflowDepartments[item.workflow_type]||[]).every(department=>hasDepartmentAccess(role,departments,department))).map(item=>({
     id:item.id,type:item.workflow_type,title:item.title,status:item.status,sourceSignal:item.source_signal,
     totalSteps:Number(item.total_steps||0),verifiedSteps:Number(item.verified_steps||0),
@@ -170,6 +298,8 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
         return pairs;
       })(),
       pendingBusinessEvents:events.rows.filter(item=>['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      departmentSignals,
+      workflowCandidates:departmentWorkflowCandidates,
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence,
@@ -369,7 +499,8 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     const integration=context.threeDepartmentIntegration||{};
     const dependencySummary=(integration.dependencySignals||[]).slice(0,6).map(item=>'- '+item.signal+': '+item.interpretation+' ['+(item.departments.includes('finance')?'ledger, cash_forecast, ':'')+(item.departments.includes('sales')?'sales_operations, ':'')+(item.departments.includes('workforce')?'workforce_operations':'').replace(/, $/,'')+']').join('\n');
     const anomalySummary=(integration.anomalies||[]).slice(0,6).map(item=>'- '+item.meaning+' ['+(item.evidence||[]).join(', ')+']').join('\n');
-    const workflowSummary=[...(integration.activeWorkflows||[]).map(item=>'- '+item.title+': '+item.status+' ('+item.verifiedSteps+'/'+item.totalSteps+' steps verified)'),...(integration.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' (proposal only; approval required)')].join('\n');
+    const departmentSignalSummary=(context.crossDepartment?.departmentSignals||[]).slice(0,8).map(item=>'- '+item.title+': '+item.detail+' ['+(item.evidence||[]).join(', ')+']').join('\n');
+    const workflowSummary=[...(integration.activeWorkflows||[]).map(item=>'- '+item.title+': '+item.status+' ('+item.verifiedSteps+'/'+item.totalSteps+' steps verified)'),...(integration.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' (proposal only; approval required)'),...(context.crossDepartment?.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' across '+item.departments.join(' + ')+' (proposal only; approval required)')].join('\n');
     return {
       answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\n\n'+
         'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\n'+
@@ -388,13 +519,14 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
         (findings?'Monitor findings:\n'+findings:'No open monitor findings [monitor].')+'\n'+
         (dependencySummary?'Cross-department dependency signals:\n'+dependencySummary+'\n':'')+
         (anomalySummary?'Cross-department and department anomalies:\n'+anomalySummary+'\n':'')+
+        (departmentSignalSummary?'Nine-department operational review signals:\n'+departmentSignalSummary+'\n':'')+
         (workflowSummary?'Suggested reviews (not created or executed):\n'+workflowSummary+'\n':'')+
         'No action was taken.',
       provider:'rules_fallback',model:null
     };
   };
   if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
-  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. The current native integration scope is Finance, Sales and Workforce (HR). Other departments are intentionally deferred; do not present their generic record models as completed native integrations. The threeDepartmentIntegration.layers describe only the first three native departments: Finance, Sales and Workforce. The crossDepartment.departmentCoverage and crossDepartment.pairwiseConnections arrays may also include permission-filtered structured operational records and work items from all nine departments; treat those six additional departments as generic record layers, not completed native integrations. Use the nine integration layers to identify evidence-backed dependencies, propose approval-gated coordinated workflows, report live workflow progress and explain verified completion. A workflow task is verified only when its linked work item is persisted as completed and its authorised owner supplies a completion note; the system re-reads the source record. Never imply causation, treat an event acknowledgement as completed work, invent numeric impact, or expose restricted departments. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, and use opportunitySignals only as evidence-backed opportunities for human review; do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. The current native integration scope is Finance, Sales and Workforce (HR). Other departments are intentionally deferred; do not present their generic record models as completed native integrations. The threeDepartmentIntegration.layers describe only the first three native departments: Finance, Sales and Workforce. The crossDepartment.departmentCoverage and crossDepartment.pairwiseConnections arrays may also include permission-filtered structured operational records and work items from all nine departments; treat those six additional departments as generic record layers, not completed native integrations. Use the nine integration layers to identify evidence-backed dependencies, and use crossDepartment.departmentSignals as permission-filtered operational review signals across the nine departments. Explain the linked departments, assumptions and evidence IDs; these signals are not proof of causation. Use crossDepartment.workflowCandidates and threeDepartmentIntegration.workflowCandidates only as suggestions; no workflow exists until an authorised user proposes it and all required departments approve it. Report live workflow progress and explain verified completion. A workflow task is verified only when its linked work item is persisted as completed and its authorised owner supplies a completion note; the system re-reads the source record. Never imply causation, treat an event acknowledgement as completed work, invent numeric impact, or expose restricted departments. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, and use opportunitySignals only as evidence-backed opportunities for human review; do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
       input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\n'+JSON.stringify(context)+'\nQUESTION:\n'+question}],store:false},{timeout:30000,maxRetries:2});

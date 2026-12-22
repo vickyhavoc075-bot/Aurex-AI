@@ -117,3 +117,12 @@ test('six additional departments have a visible operational record list and appr
   assert.ok(html.includes('Propose status change'));
   for(const department of ['inventory','procurement','customer_success','operations','risk','strategy'])assert.ok(html.includes(department));
 });
+
+
+test('verified company intelligence includes permission-filtered nine-department operational review signals',()=>{
+  assert.ok(intelligence.includes('export function detectNineDepartmentDependencies'));
+  assert.ok(intelligence.includes('departmentSignals'));
+  assert.ok(intelligence.includes('Nine-department operational review signals'));
+  assert.ok(intelligence.includes('relationship:\'review_only\''));
+  assert.ok(intelligence.includes('these signals are not proof of causation'));
+});

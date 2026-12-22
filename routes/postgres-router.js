@@ -2145,6 +2145,51 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         {department:'workforce',title:'Validate open requisitions and hiring priorities',instructions:'Confirm the business need, approved headcount, requisition owner and target start dates. Update the source requisitions where required.',evidence:['workforce','workforce_operations']},
         {department:'finance',title:'Validate approved budget and payroll coverage',instructions:'Check approved budget targets and recorded payroll commitments. Do not estimate compensation from headcount or candidate counts.',evidence:['ledger','cash_forecast']}
       ]
+    },
+    inventory_procurement_replenishment_review:{
+      title:'Inventory and Procurement replenishment review',
+      sourceSignal:'inventory_procurement_replenishment_review',
+      departments:['inventory','procurement'],
+      steps:[
+        {department:'inventory',title:'Verify stock and replenishment exposure',instructions:'Review at-risk, blocked or overdue stock and replenishment records. Confirm item identity, quantity, current availability and required date against source records.',evidence:['department_records']},
+        {department:'procurement',title:'Confirm supplier order and delivery status',instructions:'Review active purchase requests and supplier orders, confirm supplier acknowledgement and expected delivery date, and update the underlying procurement record.',evidence:['department_records']}
+      ]
+    },
+    customer_success_sales_followup_review:{
+      title:'Customer Success and Sales follow-up review',
+      sourceSignal:'customer_success_sales_followup_review',
+      departments:['customer_success','sales'],
+      steps:[
+        {department:'customer_success',title:'Resolve overdue customer cases and renewals',instructions:'Review overdue or at-risk service cases and renewals. Confirm customer impact, owner, next contact and escalation status in the source record.',evidence:['department_records']},
+        {department:'sales',title:'Align account ownership and commercial follow-up',instructions:'Review overdue Sales activities and stale opportunities. Confirm the account owner and next action without treating pipeline values as booked revenue.',evidence:['sales_operations']}
+      ]
+    },
+    operations_workforce_capacity_review:{
+      title:'Operations and Workforce capacity review',
+      sourceSignal:'operations_workforce_capacity_review',
+      departments:['operations','workforce'],
+      steps:[
+        {department:'operations',title:'Triage operational blockers and incidents',instructions:'Review blocked, at-risk or overdue operational tasks, processes and incidents. Confirm severity, owner, required skills and delivery impact.',evidence:['department_records']},
+        {department:'workforce',title:'Validate workforce availability and staffing',instructions:'Review approved hiring demand, attendance exceptions and blocked onboarding. Confirm actual staffing and availability before any delivery commitment changes.',evidence:['workforce_operations']}
+      ]
+    },
+    risk_finance_control_review:{
+      title:'Risk and Finance control review',
+      sourceSignal:'risk_finance_control_review',
+      departments:['risk','finance'],
+      steps:[
+        {department:'risk',title:'Review active risks and exceptions',instructions:'Confirm the risk owner, mitigation, control evidence and next review date for active risk register and exception records.',evidence:['department_records']},
+        {department:'finance',title:'Review relevant ledger and cash controls',instructions:'Review supporting posted-ledger and cash evidence for relevant financial exposure. Do not infer a loss or change a financial record without separate approval.',evidence:['ledger','cash_forecast']}
+      ]
+    },
+    strategy_execution_alignment_review:{
+      title:'Strategy and Operations execution alignment',
+      sourceSignal:'strategy_execution_alignment_review',
+      departments:['strategy','operations'],
+      steps:[
+        {department:'strategy',title:'Validate strategic milestone and initiative status',instructions:'Review blocked, at-risk or overdue goals, initiatives and milestones. Confirm the target, owner, evidence and next review date.',evidence:['department_records']},
+        {department:'operations',title:'Confirm execution ownership and delivery plan',instructions:'Review linked operational tasks, processes and incidents. Confirm an accountable owner, dependencies and realistic completion date.',evidence:['department_records']}
+      ]
     }
   };
 
@@ -2171,8 +2216,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!template)return res.status(400).json({error:'Choose a supported coordinated workflow.'});
       if(!workflowAccess(req,template))return res.status(403).json({error:'Access to every department in this coordinated workflow is required.'});
       const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
-      const signal=context.threeDepartmentIntegration.dependencySignals.find(item=>item.id===template.sourceSignal);
-      if(!signal)return res.status(409).json({error:'The verified dependency signal is no longer active. Refresh company intelligence before proposing this workflow.'});
+      const signal=[...(context.threeDepartmentIntegration?.dependencySignals||[]),...(context.crossDepartment?.departmentSignals||[])].find(item=>item.id===template.sourceSignal);
+      if(!signal||!template.departments.every(department=>(signal.departments||[]).includes(department)))return res.status(409).json({error:'The verified dependency signal is no longer active for every workflow department. Refresh company intelligence before proposing this workflow.'});
       const rationale=String(req.body?.rationale||'').trim().slice(0,2000);
       if(rationale.length<12)return res.status(400).json({error:'Add a short reason for coordinating these departments.'});
       const steps=template.steps.map(step=>({...step,evidence:step.evidence.filter(id=>context.evidence.some(item=>item.id===id))}));
@@ -2230,6 +2275,33 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         }else if(workflow.source_signal==='finance_workforce_hiring'){
           const check=(await client.query("SELECT EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) AS active",[req.user.company_id])).rows[0];
           signalStillActive=Boolean(check?.active);
+        }else if(workflow.source_signal==='inventory_procurement_replenishment_review'){
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='inventory' AND record_type IN ('stock_item','stock_movement','replenishment') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS inventory_active,
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='procurement' AND record_type IN ('purchase_request','supplier_order') AND status NOT IN ('completed','cancelled')) AS procurement_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.inventory_active&&check.rows[0]?.procurement_active);
+        }else if(workflow.source_signal==='customer_success_sales_followup_review'){
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='customer_success' AND record_type IN ('service_case','renewal') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS customer_active,
+            (EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at<now()) OR EXISTS(SELECT 1 FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost') AND updated_at<now()-interval '30 days')) AS sales_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.customer_active&&check.rows[0]?.sales_active);
+        }else if(workflow.source_signal==='operations_workforce_capacity_review'){
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS operations_active,
+            (EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) OR EXISTS(SELECT 1 FROM hr_attendance WHERE company_id=$1 AND attendance_date=$2::date AND status IN ('absent','half_day')) OR EXISTS(SELECT 1 FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked')) AS workforce_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.operations_active&&check.rows[0]?.workforce_active);
+        }else if(workflow.source_signal==='risk_finance_control_review'){
+          const check=await client.query(`SELECT EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='risk' AND record_type IN ('risk_register','exception','control') AND status NOT IN ('completed','cancelled')) AS active`,[req.user.company_id]);
+          signalStillActive=Boolean(check.rows[0]?.active);
+        }else if(workflow.source_signal==='strategy_execution_alignment_review'){
+          const today=new Date().toISOString().slice(0,10);
+          const check=await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='strategy' AND record_type IN ('strategic_goal','initiative','milestone') AND (status IN ('blocked','at_risk') OR (due_date<$2::date AND status NOT IN ('completed','cancelled')))) AS strategy_active,
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND status NOT IN ('completed','cancelled')) AS operations_active`,[req.user.company_id,today]);
+          signalStillActive=Boolean(check.rows[0]?.strategy_active&&check.rows[0]?.operations_active);
         }
         if(!signalStillActive)return {status:409,error:'The source dependency is no longer active. Refresh intelligence and propose a new workflow.'};
         for(const department of template.departments)await enforceCompanyPolicy(client,req,{department,action:'workflow.approve',payload:{workflowType:workflow.workflow_type,status:'approved'},evidence:parseJsonArray(workflow.evidence_json)});

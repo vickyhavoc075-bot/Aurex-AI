@@ -4,8 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { createPostgresRouter } from '../routes/postgres-router.js';
 
 const routerSource=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
 const foundation=await readFile(new URL('../db/migrations/0024_business_intelligence_foundation.sql',import.meta.url),'utf8');
 const payroll=await readFile(new URL('../db/migrations/0025_payroll_delivery_and_workflow_reliability.sql',import.meta.url),'utf8');
+const workflowTypes=await readFile(new URL('../db/migrations/0028_nine_department_workflow_types.sql',import.meta.url),'utf8');
 
 test('PostgreSQL router exposes policies, business memory, simulations and specialist agents',()=>{
   const router=createPostgresRouter({db:{query:async()=>({rows:[],rowCount:0}),transaction:async fn=>fn({query:async()=>({rows:[],rowCount:0})})},accessGateEnabled:true,documentStorage:{upload:async()=>({key:'k'}),download:async()=>Buffer.alloc(0),remove:async()=>{}}});
@@ -36,4 +38,24 @@ test('sensitive actions call the company policy evaluator and HR documents requi
   assert.match(routerSource,/workforce\.employee_document\.upload/);
   assert.match(routerSource,/workforce\.employee_document\.download/);
   assert.match(routerSource,/verification_json=NULL,completed_by=NULL,completed_at=NULL,verified_at=NULL/);
+});
+
+
+test('approval-gated coordinated workflow templates cover all nine departments',()=>{
+  const templates=[
+    'inventory_procurement_replenishment_review',
+    'customer_success_sales_followup_review',
+    'operations_workforce_capacity_review',
+    'risk_finance_control_review',
+    'strategy_execution_alignment_review'
+  ];
+  for(const type of templates){
+    assert.ok(routerSource.includes(type),'missing workflow template '+type);
+    assert.ok(html.includes('value="'+type+'"'),'missing workflow UI option '+type);
+    assert.ok(workflowTypes.includes("'"+type+"'"),'missing database workflow type '+type);
+  }
+  assert.ok(routerSource.includes("context.crossDepartment?.departmentSignals"));
+  assert.ok(routerSource.includes("signal.departments||[]"));
+  for(const sourceSignal of templates)assert.ok(routerSource.includes("workflow.source_signal==='"+sourceSignal+"'"),'missing approval-time signal revalidation '+sourceSignal);
+  assert.ok(html.includes('const workflowDefinitions=['));
 });
