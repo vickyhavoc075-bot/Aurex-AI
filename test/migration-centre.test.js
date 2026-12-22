@@ -41,3 +41,10 @@ test('only explicitly supported import entities are accepted',()=>{
  assert.deepEqual(migrationSchema('sales_accounts').required,['name']);
  assert.equal(migrationSchema('finance_journals'),null);
 });
+
+test('Migration Centre browser script parses without relying on runtime globals',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const vm=await import('node:vm');
+ const source=await readFile(new URL('../public/migration-centre.js',import.meta.url),'utf8');
+ assert.doesNotThrow(()=>new vm.Script(source,{filename:'public/migration-centre.js'}));
+});
