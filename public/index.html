@@ -448,6 +448,20 @@ html,body{overflow-x:auto}
   <p class="sub">Record a transaction to update the dashboard forecast and outstanding balances. Uploading a document alone never changes financial figures.</p>
   <form id="transaction-form" class="settings-grid">
     <label>Transaction type<select id="tx-type" required><option value="sales">Bills Receivable</option><option value="purchase">Supplier Bill Received (payable)</option><option value="received">Payment received</option><option value="paid">Bills Paid</option><option value="tax">Tax liability / amount due</option><option value="tax-paid">Other tax liability payment</option><option value="gst-paid">GST payment / liability settlement</option><option value="tds-paid">TDS deposited with tax authority</option><option value="advance">Customer advance received</option><option value="supplier-advance">Supplier advance paid</option><option value="investor">Investor funding received</option><option value="capital">Owner capital contributed</option><option value="loan-in">Loan received</option><option value="loan-out">Loan principal repaid</option><option value="income">Other income received</option><option value="refund-in">Supplier refund received</option><option value="refund-out">Customer refund paid</option><option value="asset-buy">Asset purchase</option><option value="asset-sale">Asset sale</option><option value="investment">Investment / fixed deposit</option><option value="transfer">Bank / cash transfer</option><option value="adjustment">Verified cash balance adjustment</option></select></label>
+    <label id="tx-client-picker-wrap" hidden>Customer profile<select id="tx-client-select"><option value="">Select an existing customer</option></select></label>
+    <div id="tx-new-client-wrap" hidden style="grid-column:1/-1;border:1px solid var(--line);border-radius:10px;padding:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>Create customer profile first</strong><span class="sub">The profile is saved to this company before the invoice can be recorded.</span></div>
+      <div id="tx-new-client-form" class="settings-grid" style="margin-top:10px">
+        <label>Customer / business name<input id="tx-new-client-name" maxlength="120" required></label>
+        <label>Contact person<input id="tx-new-client-contact" maxlength="120"></label>
+        <label>Email<input id="tx-new-client-email" type="email" maxlength="180"></label>
+        <label>Phone<input id="tx-new-client-phone" maxlength="50"></label>
+        <label>GSTIN (optional)<input id="tx-new-client-gstin" maxlength="100" placeholder="15-character GSTIN"></label>
+        <label>Industry (optional)<input id="tx-new-client-industry" maxlength="120"></label>
+        <label style="grid-column:1/-1">Billing address<textarea id="tx-new-client-address" rows="2" maxlength="1000"></textarea></label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" id="tx-new-client-save" type="button">Save customer profile</button><button class="btn ghost" id="tx-new-client-cancel" type="button">Cancel</button><span id="tx-new-client-status" class="sub" role="status"></span></div>
+      </div>
+    </div>
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
     <label>Tax amount (included in total)<input id="tx-tax" type="number" min="0" max="1000000000000" step="0.01" value="0" placeholder="0.00"></label>
@@ -1082,6 +1096,14 @@ function recordTransaction(e){
  if(window.aurexTransactionSubmissionInProgress)return;
  var type=$('tx-type').value,party=$('tx-party').value.trim(),amount=Number($('tx-amount').value),taxAmount=Number($('tx-tax').value||0),tdsAmount=Number($('tx-tds').value||0),gstCreditUsed=Number($('tx-gst-credit').value||0),gstOutputAccountCode=$('tx-gst-output').value,gstInputAccountCode=$('tx-gst-input').value,gstType=$('tx-gst-type').value,tdsSection=$('tx-tds-section').value.trim(),interestAmount=Number($('tx-loan-interest').value||0),cashAccountCode=$('tx-cash-account').value,purchaseAccountCode=$('tx-purchase-account').value,taxTreatment=$('tx-tax-treatment').value,due=Number($('tx-due').value),expected=Number($('tx-expected').value),file=$('tx-file').files[0],date=$('tx-date').value,reference=$('tx-reference').value.trim(),status=$('tx-status-type').value;
  if((type==='sales'||type==='purchase')&&party){var existingCompanyKey=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===party.toLowerCase()});if(existingCompanyKey)party=existingCompanyKey;}
+ if(type==='sales'){
+  var selectedCustomer=$('tx-client-select').value;
+  var customerKey=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===String(selectedCustomer||'').trim().toLowerCase()});
+  if(!customerKey||!['customer','customer & supplier'].includes(String(companyProfiles[customerKey].type||'').toLowerCase())||customerKey!==party){
+   $('tx-status').textContent='Select an existing customer profile or create and save a new customer profile before recording this invoice. No invoice was saved.';return;
+  }
+  party=customerKey;
+ }
  if(!party||!Number.isFinite(amount)||amount<=0||amount>1e12||!Number.isFinite(taxAmount)||taxAmount<0||taxAmount>=amount||!Number.isFinite(tdsAmount)||tdsAmount<0||tdsAmount>=amount||(tdsAmount>0&&!['received','paid'].includes(type))||!Number.isFinite(gstCreditUsed)||gstCreditUsed<0||gstCreditUsed>amount||(gstCreditUsed>0&&type!=='gst-paid')||(type==='purchase'&&['5100','1200','1500'].indexOf(purchaseAccountCode)<0)||!date||!Number.isInteger(due)||!Number.isInteger(expected)||due<0||expected<0||due>365){$('tx-status').textContent='Check the name, amount, date and day values. Nothing was recorded or saved.';return}
  if(['sales','purchase','tax','received','paid','tax-paid'].includes(type)&&!reference){$('tx-status').textContent=type==='sales'?'Enter a unique invoice number/reference for this new customer invoice. It does not need to exist in Businest yet.':type==='purchase'?'Enter the supplier bill number/reference for this new bill. It does not need to exist in Businest yet.':type==='tax'?'Enter the tax period or liability reference for this new tax record.':type==='received'?'Enter the exact original customer invoice reference being paid.':type==='paid'?'Enter the exact original supplier bill reference being paid.':'Enter the exact original tax-liability reference being settled.';return}
  if((type==='received'||type==='paid')&&taxAmount>0){$('tx-status').textContent='Enter tax on the original invoice or supplier bill, not on its settlement. Nothing was saved.';return}
@@ -1150,12 +1172,13 @@ var category=txCategory(type);if(!category){$('tx-status').textContent='This tra
   }
   if(type==='advance'&&completed){S.advances=S.advances||[];S.advances.push({id:id,customer:party,amount:entry.amount,outstanding:entry.amount,date:entry.transactionDate})}
   S.transactions=S.transactions||[];if(type==='refund-out'&&originalSalesInvoice){originalSalesInvoice.refundedAmount=Number(originalSalesInvoice.refundedAmount||0)+entry.amount;originalSalesInvoice.refundedTaxAmount=Number(originalSalesInvoice.refundedTaxAmount||0)+entry.taxAmount;originalSalesInvoice.status=originalSalesInvoice.refundedAmount+0.005>=Number(originalSalesInvoice.amount||0)&&Number(originalSalesInvoice.settledAmount||0)+0.005>=Number(originalSalesInvoice.amount||0)?'refunded':'partially-refunded';entry.refundsTransactionId=originalSalesInvoice.id;}if(settledRecordId){entry.settlesTransactionId=settledRecordId;entry.settlementKind=type==='received'?'customer-receipt':'supplier-payment';var sourceRecord=S.transactions.find(function(x){return x.id===settledRecordId});if(sourceRecord){sourceRecord.settledAmount=Math.round(((Number(sourceRecord.settledAmount)||0)+entry.amount)*100)/100;sourceRecord.outstandingAmount=Math.max(0,Math.round(((Number(sourceRecord.amount)||0)-sourceRecord.settledAmount)*100)/100);sourceRecord.status=sourceRecord.outstandingAmount<=0.005?'settled':'partially-settled';sourceRecord.lastSettlementAt=entry.transactionDate;}}S.transactions.push(entry);if(type==='sales'||type==='purchase')recordInvoiceActivity('created',entry);if((type==='sales'||type==='purchase')&&window.aurexPendingCompanyExtraction){var companyKey=ensureInvoiceCompany(party,window.aurexPendingCompanyExtraction,type);entry.companyName=companyKey;entry.documentType=window.aurexPendingCompanyExtraction.document_type||'';entry.extractedDocumentNumber=window.aurexPendingCompanyExtraction.document_number||'';window.aurexPendingCompanyExtraction=null;window.aurexPendingInvoiceFileName='';}else if(type==='sales'||type==='purchase'){var companyKey=ensureInvoiceCompany(party,null,type);entry.companyName=companyKey;}S.log.push(entry.description+': '+party+' · '+money(entry.amount));
-  persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-amount').value='';$('tx-tax').value='0';$('tx-tds').value='0';$('tx-tds-section').value='';$('tx-gst-credit').value='0';$('tx-gst-type').value='general';$('tx-loan-interest').value='0';$('tx-cash-account').value='1000';$('tx-reference').value='';$('tx-file').value='';
+  persistDemoState();render();$('tx-status').textContent='Confirmed. Document saved and transaction recorded under '+categoryName+'.';$('tx-party').value='';$('tx-client-select').value='';renderInvoiceClientOptions();$('tx-amount').value='';$('tx-tax').value='0';$('tx-tds').value='0';$('tx-tds-section').value='';$('tx-gst-credit').value='0';$('tx-gst-type').value='general';$('tx-loan-interest').value='0';$('tx-cash-account').value='1000';$('tx-reference').value='';$('tx-file').value='';
  }).catch(function(){$('tx-status').textContent='The document could not be saved. No transaction or financial figures were changed. Please try again.'}).finally(function(){window.aurexTransactionSubmissionInProgress=false;if(submitButton)submitButton.disabled=false});
 }
 $('transaction-form').addEventListener('submit',recordTransaction);
 $('tx-date').value=new Date().toISOString().slice(0,10);
 $('tx-type').addEventListener('change',function(){
+ setInvoiceClientMode();
  var show=function(id,visible){$(id).hidden=!visible;};
  show('tx-refund-account-wrap',this.value==='refund-in');
  $('tx-tax-treatment-wrap').hidden=!(this.value==='purchase'||this.value==='refund-in');
@@ -1324,10 +1347,46 @@ $('client-search').addEventListener('input',renderClientDirectory);
 $('client-add-toggle').addEventListener('click',function(){$('client-add-form').hidden=!$('client-add-form').hidden;if(!$('client-add-form').hidden)$('client-add-name').focus()});
 $('client-add-form').addEventListener('submit',function(event){event.preventDefault();var name=$('client-add-name').value.trim();if(!name)return;var existing=Object.keys(companyProfiles).find(function(key){return key.toLowerCase()===name.toLowerCase()});if(existing){$('client-add-status').textContent='A profile with this company name already exists.';return;}companyProfiles[name]={name:name,type:$('client-add-type').value,industry:$('client-add-industry').value.trim(),contact:'',email:'',phone:'',website:'',taxId:'',address:'',notes:'',tasks:'',activity:[{text:'Company profile created',at:new Date().toLocaleString()}]};saveCompanyProfiles();event.target.reset();event.target.hidden=true;$('client-add-status').textContent='';renderClientDirectory();openCompany(name)});
 
+function renderInvoiceClientOptions(selectedName){
+ var select=$('tx-client-select'),current=selectedName||select.value||'';
+ var customers=Object.keys(companyProfiles).filter(function(name){return ['customer','customer & supplier'].includes(String(companyProfiles[name].type||'').toLowerCase())}).sort(function(a,b){return a.localeCompare(b)});
+ select.innerHTML='<option value="">Select an existing customer</option>'+customers.map(function(name){return '<option value="'+escHTML(name)+'">'+escHTML(name)+'</option>'}).join('')+'<option value="__create__">+ Create new customer profile</option>';
+ if(customers.includes(current))select.value=current;
+}
+function setInvoiceClientMode(){
+ var isSales=$('tx-type').value==='sales';
+ $('tx-client-picker-wrap').hidden=!isSales;
+ if(isSales){renderInvoiceClientOptions($('tx-party').value.trim());$('tx-party').readOnly=true;$('tx-party').placeholder='Select a customer profile above';}
+ else {$('tx-party').readOnly=false;$('tx-party').placeholder='Company or authority';$('tx-new-client-wrap').hidden=true;}
+}
+
+setInvoiceClientMode();
+$('tx-client-select').addEventListener('change',function(){
+ if(this.value==='__create__'){$('tx-new-client-wrap').hidden=false;$('tx-new-client-name').focus();this.value='';return;}
+ $('tx-party').value=this.value;
+});
+$('tx-new-client-cancel').addEventListener('click',function(){$('tx-new-client-wrap').hidden=true;$('tx-new-client-form').querySelectorAll('input,textarea').forEach(function(input){input.value=''});$('tx-new-client-status').textContent='';});
+$('tx-new-client-save').addEventListener('click',async function(){var button=$('tx-new-client-save'),name=$('tx-new-client-name').value.trim();
+ if(!name)return;
+ var existing=Object.keys(companyProfiles).find(function(key){return key.trim().toLowerCase()===name.toLowerCase()});
+ if(existing){$('tx-new-client-status').textContent='A profile with this name already exists. Select it from the customer list.';renderInvoiceClientOptions(existing);return;}
+ button.disabled=true;$('tx-new-client-status').textContent='Saving customer profile…';
+ var profile={name:name,type:'Customer',contact:$('tx-new-client-contact').value.trim(),email:$('tx-new-client-email').value.trim(),phone:$('tx-new-client-phone').value.trim(),taxId:$('tx-new-client-gstin').value.trim(),industry:$('tx-new-client-industry').value.trim(),address:$('tx-new-client-address').value.trim(),website:'',notes:'',tasks:'',activity:[{text:'Customer profile created before invoice',at:new Date().toISOString()}]};
+ companyProfiles[name]=profile;
+ try{
+  var response=await saveCompanyProfiles(true);
+  if(!response||!response.ok)throw new Error('The customer profile could not be saved to the company database. Please retry.');
+  renderClientDirectory();renderInvoiceClientOptions(name);$('tx-client-select').value=name;$('tx-party').value=name;
+  $('tx-new-client-wrap').hidden=true;$('tx-new-client-form').reset();$('tx-new-client-status').textContent='';
+  $('tx-status').textContent='Customer profile saved. Complete the invoice details and record the invoice.';
+ }catch(error){delete companyProfiles[name];try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(storageError){}$('tx-new-client-status').textContent=error.message||'Customer profile could not be saved.';}
+ finally{button.disabled=false;}
+});
 function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
 try{companyProfiles=JSON.parse(localStorage.getItem(clientProfileStorageKey())||'{}')||{}}catch(e){companyProfiles={}}
-function saveCompanyProfiles(){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){alert('Could not save company profile in this browser. Storage may be full.')};fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).catch(function(){});}
-window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory()}catch(error){console.warn('BUSINEST client directory sync unavailable:',error.message)}};
+renderInvoiceClientOptions();setInvoiceClientMode();
+function saveCompanyProfiles(requireServer){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){if(requireServer)return Promise.reject(new Error('Could not save company profile in this browser. Storage may be full.'));return Promise.resolve(null)}return fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).then(async function(response){var data=await response.json().catch(function(){return{}});if(!response.ok)throw new Error(data.error||'Client profiles could not be saved to the company database.');return response;}).catch(function(error){if(requireServer)throw error;console.warn('BUSINEST client profile sync failed:',error.message);return null;});}
+window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory();renderInvoiceClientOptions($('tx-party').value.trim());setInvoiceClientMode()}catch(error){console.warn('BUSINEST client directory sync unavailable:',error.message)}};
 function profileFor(name,type){if(!companyProfiles[name])companyProfiles[name]={name:name,type:type||'Customer / Supplier',contact:'',email:'',phone:'',website:'',industry:'',taxId:'',address:'',notes:'',tasks:'',activity:[]};if(type)companyProfiles[name].type=type;return companyProfiles[name]}
 function ensureInvoiceCompany(name,extracted,kind){
  var key=Object.keys(companyProfiles).find(function(k){return k.trim().toLowerCase()===name.trim().toLowerCase()})||name;
