@@ -1359,13 +1359,17 @@ function setInvoiceClientMode(){
  if(isSales){renderInvoiceClientOptions($('tx-party').value.trim());$('tx-party').readOnly=true;$('tx-party').placeholder='Select a customer profile above';}
  else {$('tx-party').readOnly=false;$('tx-party').placeholder='Company or authority';$('tx-new-client-wrap').hidden=true;}
 }
-
+function showInvoiceCustomerCreate(show){
+ $('tx-client-picker-wrap').hidden=show||$('tx-type').value!=='sales';
+ $('tx-new-client-wrap').hidden=!show;
+ if(show)$('tx-new-client-name').focus();
+}
 setInvoiceClientMode();
 $('tx-client-select').addEventListener('change',function(){
- if(this.value==='__create__'){$('tx-new-client-wrap').hidden=false;$('tx-new-client-name').focus();this.value='';return;}
+ if(this.value==='__create__'){this.value='';showInvoiceCustomerCreate(true);return;}
  $('tx-party').value=this.value;
 });
-$('tx-new-client-cancel').addEventListener('click',function(){$('tx-new-client-wrap').hidden=true;$('tx-new-client-form').querySelectorAll('input,textarea').forEach(function(input){input.value=''});$('tx-new-client-status').textContent='';});
+$('tx-new-client-cancel').addEventListener('click',function(){showInvoiceCustomerCreate(false);$('tx-new-client-form').querySelectorAll('input,textarea').forEach(function(input){input.value=''});$('tx-new-client-status').textContent='';});
 $('tx-new-client-save').addEventListener('click',async function(){var button=$('tx-new-client-save'),name=$('tx-new-client-name').value.trim();
  if(!name)return;
  var existing=Object.keys(companyProfiles).find(function(key){return key.trim().toLowerCase()===name.toLowerCase()});
@@ -1377,7 +1381,7 @@ $('tx-new-client-save').addEventListener('click',async function(){var button=$('
   var response=await saveCompanyProfiles(true);
   if(!response||!response.ok)throw new Error('The customer profile could not be saved to the company database. Please retry.');
   renderClientDirectory();renderInvoiceClientOptions(name);$('tx-client-select').value=name;$('tx-party').value=name;
-  $('tx-new-client-wrap').hidden=true;$('tx-new-client-form').reset();$('tx-new-client-status').textContent='';
+  $('tx-new-client-form').reset();showInvoiceCustomerCreate(false);$('tx-client-select').value=name;$('tx-new-client-status').textContent='';
   $('tx-status').textContent='Customer profile saved. Complete the invoice details and record the invoice.';
  }catch(error){delete companyProfiles[name];try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(storageError){}$('tx-new-client-status').textContent=error.message||'Customer profile could not be saved.';}
  finally{button.disabled=false;}
