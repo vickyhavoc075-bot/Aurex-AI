@@ -33,36 +33,79 @@ export async function publishBusinessEvent(client, {companyId,actorUserId,source
 export { eventTargets };
 
 const DEPARTMENT_EVENT_ROUTES = {
-  finance:['sales','workforce'],
-  sales:['finance','workforce'],
-  workforce:['finance','sales']
+  finance:['sales','workforce','procurement','risk','strategy'],
+  sales:['finance','workforce','customer_success','inventory','strategy'],
+  workforce:['finance','sales','operations'],
+  inventory:['finance','procurement','sales','operations','risk'],
+  procurement:['finance','inventory','operations','risk'],
+  customer_success:['sales','finance','operations'],
+  operations:['finance','workforce','risk','strategy'],
+  risk:['finance','operations','strategy'],
+  strategy:['finance','operations','sales']
 };
 
-export function departmentEventTargets(sourceDepartment,eventType) {
+const OPERATIONAL_RECORD_ROUTES = {
+  inventory:{
+    stock_item:['finance','procurement','operations'],
+    stock_movement:['finance','sales','procurement','operations','risk'],
+    replenishment:['finance','procurement','operations']
+  },
+  procurement:{
+    purchase_request:['finance','inventory','operations'],
+    supplier_order:['finance','inventory','operations'],
+    supplier:['finance','operations','risk']
+  },
+  customer_success:{
+    customer_account:['sales','finance'],
+    service_case:['sales','operations'],
+    renewal:['sales','finance']
+  },
+  operations:{
+    process:['strategy','risk'],
+    operational_task:['workforce','risk'],
+    incident:['risk','finance']
+  },
+  risk:{
+    risk_register:['finance','operations','strategy'],
+    control:['finance','operations'],
+    exception:['finance','operations']
+  },
+  strategy:{
+    strategic_goal:['finance','operations'],
+    initiative:['finance','operations','sales'],
+    milestone:['operations','finance']
+  }
+};
+
+export function departmentEventTargets(sourceDepartment,eventType,payload={}) {
   const source=String(sourceDepartment||'');
   const type=String(eventType||'');
-  if(!ACTIVE_DEPARTMENTS.has(source))return [];
+  if(!DEPARTMENT_KEYS.has(source))return [];
   if(source==='finance'){
     const financeRoutes={
-      budget_target_updated:['sales','workforce'],
-      supplier_payment_instruction_approved:[],
-      work_item_created:['sales','workforce'],
-      work_item_status_changed:['sales','workforce'],
-      operational_record_created:['sales','workforce'],
-      operational_record_status_changed:['sales','workforce']
+      budget_target_updated:['sales','workforce','procurement','strategy'],
+      supplier_payment_instruction_approved:['procurement','risk'],
+      work_item_created:['sales','workforce','procurement','risk','strategy'],
+      work_item_status_changed:['sales','workforce','procurement','risk','strategy']
     };
     return financeRoutes[type]||[];
   }
-  if(source==='sales'&&!/^(opportunity_(created|updated|deleted)|sales_(lead|account|contact|activity|quote|target)_created|sales_(lead|account|contact|activity|quote|target)_status_changed|work_item_(created|status_changed))$/.test(type))return [];
-  if(source==='workforce'&&!/^(employee_(created|updated)|leave_(requested|approved|rejected)|workforce_(attendance_recorded|leave_balance_created|requisition_created|candidate_created|onboarding_task_created|performance_review_created|employee_created|leave_requested|leave_approved|leave_rejected)(?:_status_changed)?|work_item_(created|status_changed))$/.test(type))return [];
-  return (DEPARTMENT_EVENT_ROUTES[source]||[]).filter(key=>ACTIVE_DEPARTMENTS.has(key));
+  if(type==='work_item_created'||type==='work_item_status_changed')return [...(DEPARTMENT_EVENT_ROUTES[source]||[])];
+  if(type==='operational_record_created'||type==='operational_record_status_changed'){
+    const recordType=String(payload.recordType||payload.record_type||'');
+    return [...(OPERATIONAL_RECORD_ROUTES[source]?.[recordType]||[])];
+  }
+  if(source==='sales'&&!/^(opportunity_(created|updated|deleted)|sales_(lead|account|contact|activity|quote|target)_created|sales_(lead|account|contact|activity|quote|target)_status_changed)$/.test(type))return [];
+  if(source==='workforce'&&!/^(employee_(created|updated)|leave_(requested|approved|rejected)|workforce_(attendance_recorded|leave_balance_created|requisition_created|candidate_created|onboarding_task_created|performance_review_created|employee_created|leave_requested|leave_approved|leave_rejected)(?:_status_changed)?)$/.test(type))return [];
+  if(source!=='sales'&&source!=='workforce')return [];
+  return [...(DEPARTMENT_EVENT_ROUTES[source]||[])];
 }
 
 export async function publishDepartmentEvent(client,{companyId,actorUserId,sourceDepartment,eventType,sourceId,payload={}}) {
-  const targets=departmentEventTargets(sourceDepartment,eventType);
+  const safePayload=payload&&typeof payload==='object'&&!Array.isArray(payload)?payload:{};
+  const targets=departmentEventTargets(sourceDepartment,eventType,safePayload);
   if(!targets.length)return null;
   const eventTypeKey=String(sourceDepartment)+'.'+String(eventType);
-  const safePayload=payload&&typeof payload==='object'&&!Array.isArray(payload)?payload:{};
   const inserted=await client.query(`INSERT INTO business_event_outbox(id,company_id,source_department,event_type,source_id,payload_json)
     VALUES(gen_random_uuid()::text,$1,$2,$3,$4,$5::jsonb)
     ON CONFLICT(company_id,source_department,event_type,source_id) DO NOTHING
