@@ -25,3 +25,12 @@ test('unsupported legacy office files fail explicitly',async()=>{
 test('empty office documents are rejected',async()=>{
  await assert.rejects(()=>extractOfficeText(Buffer.alloc(0),'text/csv'),/empty/);
 });
+
+import {listOfficeSheets,extractOfficeRows} from '../office-reader.js';
+
+test('worksheet inspection rejects non-XLSX input before parsing',async()=>{
+ await assert.rejects(()=>listOfficeSheets(Buffer.from('not a workbook'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),/signature is invalid/);
+});
+test('worksheet row extraction requires an explicit worksheet selection',async()=>{
+ await assert.rejects(()=>extractOfficeRows(Buffer.from('not a workbook'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',''),/signature is invalid/);
+});
