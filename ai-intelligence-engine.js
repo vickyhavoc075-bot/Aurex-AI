@@ -193,6 +193,10 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     workforceOperations:workforceOperations.rows[0]||{},
     evidenceIds:evidence.map(item=>item.id)
   });
+  const departmentWorkflowCandidates=departmentSignals.map(signal=>({
+    id:'review_'+signal.id,sourceSignal:signal.id,title:signal.title,departments:signal.departments,
+    status:'suggested_not_created',approvalRequired:true,evidence:signal.evidence
+  }));
   const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance'],inventory_procurement_replenishment_review:['inventory','procurement'],customer_success_sales_followup_review:['customer_success','sales'],operations_workforce_capacity_review:['operations','workforce'],risk_finance_control_review:['risk','finance'],strategy_execution_alignment_review:['strategy','operations']};
   const activeWorkflows=workflowRows.rows.filter(item=>(workflowDepartments[item.workflow_type]||[]).every(department=>hasDepartmentAccess(role,departments,department))).map(item=>({
     id:item.id,type:item.workflow_type,title:item.title,status:item.status,sourceSignal:item.source_signal,
@@ -295,6 +299,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
       })(),
       pendingBusinessEvents:events.rows.filter(item=>['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       departmentSignals,
+      workflowCandidates:departmentWorkflowCandidates,
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence,
@@ -495,7 +500,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     const dependencySummary=(integration.dependencySignals||[]).slice(0,6).map(item=>'- '+item.signal+': '+item.interpretation+' ['+(item.departments.includes('finance')?'ledger, cash_forecast, ':'')+(item.departments.includes('sales')?'sales_operations, ':'')+(item.departments.includes('workforce')?'workforce_operations':'').replace(/, $/,'')+']').join('\n');
     const anomalySummary=(integration.anomalies||[]).slice(0,6).map(item=>'- '+item.meaning+' ['+(item.evidence||[]).join(', ')+']').join('\n');
     const departmentSignalSummary=(context.crossDepartment?.departmentSignals||[]).slice(0,8).map(item=>'- '+item.title+': '+item.detail+' ['+(item.evidence||[]).join(', ')+']').join('\n');
-    const workflowSummary=[...(integration.activeWorkflows||[]).map(item=>'- '+item.title+': '+item.status+' ('+item.verifiedSteps+'/'+item.totalSteps+' steps verified)'),...(integration.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' (proposal only; approval required)')].join('\n');
+    const workflowSummary=[...(integration.activeWorkflows||[]).map(item=>'- '+item.title+': '+item.status+' ('+item.verifiedSteps+'/'+item.totalSteps+' steps verified)'),...(integration.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' (proposal only; approval required)'),...(context.crossDepartment?.workflowCandidates||[]).slice(0,6).map(item=>'- '+item.title+' across '+item.departments.join(' + ')+' (proposal only; approval required)')].join('\n');
     return {
       answer:'The AI provider is unavailable. This is a deterministic system summary, not AI-generated analysis.\n\n'+
         'Company: '+context.company.name+' [events]. Date: '+context.company.asOf+'.\n'+
