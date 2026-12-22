@@ -6,8 +6,7 @@ BEGIN
   FOR item IN
     SELECT conname FROM pg_constraint
     WHERE conrelid='business_memory_entries'::regclass AND contype='c'
-      AND (pg_get_constraintdef(oid) ILIKE '%department IN%'
-        OR pg_get_constraintdef(oid) ILIKE '%visibility_departments%')
+      AND pg_get_constraintdef(oid) ILIKE '%department%'
   LOOP
     EXECUTE format('ALTER TABLE business_memory_entries DROP CONSTRAINT %I',item.conname);
   END LOOP;
