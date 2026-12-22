@@ -120,6 +120,7 @@ test('nine-department dependency signals are evidence-backed, cross-linked and p
     {department:'procurement',record_type:'supplier_order',status:'open',count:2,overdue:0},
     {department:'customer_success',record_type:'service_case',status:'open',count:1,overdue:1},
     {department:'operations',record_type:'incident',status:'blocked',count:1,overdue:0},
+    {department:'operations',record_type:'incident',status:'open',count:2,overdue:0},
     {department:'risk',record_type:'exception',status:'open',count:1,overdue:0},
     {department:'strategy',record_type:'milestone',status:'in_progress',count:1,overdue:1}
   ];
@@ -130,7 +131,7 @@ test('nine-department dependency signals are evidence-backed, cross-linked and p
     evidenceIds:['department_records','sales_operations','workforce_operations','ledger']
   });
   const ids=signals.map(item=>item.id);
-  for(const id of ['inventory_stock_item_at_risk','customer_success_service_case_overdue','operations_incident_blocked','strategy_milestone_overdue','inventory_procurement_replenishment_review','customer_success_sales_followup_review','operations_workforce_capacity_review','risk_finance_control_review','strategy_execution_alignment_review'])assert.ok(ids.includes(id),'missing signal '+id);
+  for(const id of ['inventory_stock_item_at_risk','customer_success_service_case_overdue','operations_incident_blocked','operations_incident_open','risk_exception_open','strategy_milestone_overdue','inventory_procurement_replenishment_review','customer_success_sales_followup_review','operations_workforce_capacity_review','risk_finance_control_review','strategy_execution_alignment_review'])assert.ok(ids.includes(id),'missing signal '+id);
   for(const signal of signals){
     assert.ok(signal.evidence.includes('department_records'));
     assert.equal(signal.relationship,'review_only');
