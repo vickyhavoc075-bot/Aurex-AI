@@ -42,6 +42,7 @@ export function parseCsv(text){
   if(rows.length<2)throw new Error('CSV must contain a header row and at least one data row.');
   if(rows.length>5001)throw new Error('A single import can contain at most 5,000 data rows.');
   const headers=rows[0].map((h,i)=>String(h).trim()||'column_'+(i+1));
+  if(rows.slice(1).some(values=>values.length>headers.length))throw new Error('A data row contains more values than the header row.');
   if(headers.length>60)throw new Error('CSV can contain at most 60 columns.');
   if(new Set(headers.map(norm)).size!==headers.length)throw new Error('CSV contains duplicate column headings. Rename duplicate headings and upload again.');
   return rows.slice(1).map((values,index)=>Object.fromEntries(headers.map((header,i)=>[header,String(values[i]??'').trim()])));
@@ -69,7 +70,7 @@ export function validateMigrationRow(row,entityType){
   if(entityType==='hr_employees'){
     if(clean.employment_type&&!['full_time','part_time','contract'].includes(clean.employment_type))errors.push('employment_type must be full_time, part_time or contract');
     if(clean.status&&!['active','on_leave','inactive'].includes(clean.status))errors.push('status must be active, on_leave or inactive');
-    if(clean.start_date&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(clean.start_date))errors.push('start_date must use YYYY-MM-DD');
+    if(clean.start_date){const date=clean.start_date;const valid=/^\\d{4}-\\d{2}-\\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;if(!valid)errors.push('start_date must be a real date in YYYY-MM-DD format');}
   }
   if(entityType==='sales_leads'&&clean.status&&!['new','contacted','qualified','disqualified','converted'].includes(clean.status))errors.push('status must be new, contacted, qualified, disqualified or converted');
   if(entityType==='sales_accounts'&&clean.status&&!['prospect','customer','inactive'].includes(clean.status))errors.push('status must be prospect, customer or inactive');
