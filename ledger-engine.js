@@ -59,6 +59,7 @@ export function calculateSettlementFx({
   const priorBase=integer(priorBaseSettledMinor,'Prior base settlement amount');
   if(priorCarrying>originalCarrying)throw new Error('Previously relieved carrying amount exceeds the original open balance.');
   const foreign=source!==base;
+  if(!foreign&&priorCarrying!==priorBase)throw new Error('Prior base-currency settlement and carrying-value evidence do not reconcile.');
   if(foreign&&Number(priorLegacySettlementCount||0)>0)throw new Error('Earlier foreign-currency settlements lack verified carrying-value evidence. Reconcile the historical settlements before posting another foreign-currency settlement.');
   const originalForeign=foreign?integer(sourceForeignAmountMinor,'Original foreign amount',{min:1}):originalCarrying;
   const priorForeign=foreign?integer(priorForeignSettledMinor,'Prior foreign settlement amount'):priorBase;
