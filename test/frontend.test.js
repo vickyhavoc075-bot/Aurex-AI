@@ -873,3 +873,19 @@ test('platform-wide database backup controls require Developer authorization',as
   assert.match(server,/app\.get\('\/api\/backup\/status',requirePlatformDeveloper/);
   assert.match(server,/app\.post\('\/api\/backup\/run',requirePlatformDeveloper/);
 });
+
+
+test('new customer invoices require a persisted customer profile before recording',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  assert.match(html,/id="tx-client-picker-wrap"/);
+  assert.match(html,/id="tx-client-select"/);
+  assert.match(html,/Create customer profile first/);
+  assert.match(html,/id="tx-new-client-gstin"/);
+  assert.match(html,/id="tx-new-client-address"/);
+  assert.match(html,/await saveCompanyProfiles\(\)/);
+  assert.match(html,/Select an existing customer profile or create and save a new customer profile before recording this invoice/);
+  assert.match(router,/router\.get\('\/clients'/);
+  assert.match(router,/router\.post\('\/clients\/sync'/);
+  assert.match(router,/client_profiles_synchronized/);
+});
