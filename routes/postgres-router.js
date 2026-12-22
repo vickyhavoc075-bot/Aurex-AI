@@ -1734,7 +1734,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.get('/ai/company-policies',aiLimiter,async(req,res)=>{
     try{
-      const allowed=['finance','sales','workforce'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
+      const allowed=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
       const result=await db.query('SELECT id,policy_key,title,description,scope_departments,enforcement,rule_json,version,status,created_at,updated_at FROM company_operating_policies WHERE company_id=$1 ORDER BY policy_key,version DESC',[req.user.company_id]);
       res.json({policies:result.rows.filter(row=>!row.scope_departments.length||row.scope_departments.every(d=>allowed.includes(d))).map(row=>({...row,canManage:['admin','developer'].includes(req.user.role)}))});
     }catch{res.status(500).json({error:'Company policies could not be loaded.'});}
@@ -1767,7 +1767,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
 
   router.get('/ai/business-memory',aiLimiter,async(req,res)=>{
     try{
-      const allowed=['finance','sales','workforce'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
+      const allowed=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
       const rows=await db.query("SELECT id,department,memory_type,title,summary,source_type,source_id,evidence_json,visibility_departments,sensitivity,confidence,occurred_at,expires_at,created_at FROM business_memory_entries WHERE company_id=$1 AND (department=ANY($2::text[]) OR visibility_departments && $2::text[]) AND (expires_at IS NULL OR expires_at>now()) ORDER BY COALESCE(occurred_at,created_at) DESC LIMIT 250",[req.user.company_id,allowed]);
       res.json({entries:rows.rows.filter(row=>row.sensitivity!=='restricted'||allowed.includes(row.department))});
     }catch{res.status(500).json({error:'Business memory could not be loaded.'});}
@@ -1891,7 +1891,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
   router.get('/ai/decision-simulations',aiLimiter,async(req,res)=>{
     try{
-      const allowed=['finance','sales','workforce'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
+      const allowed=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].filter(d=>hasDepartmentAccess(req.user.role,req.user.departments||[],d));
       const rows=await db.query('SELECT id,title,decision_type,affected_departments,question,input_evidence_json,assumptions_json,scenarios_json,limitations_json,model_version,status,created_at FROM business_decision_simulations WHERE company_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.company_id]);
       res.json({simulations:rows.rows.filter(row=>row.affected_departments.every(d=>allowed.includes(d)))});
     }catch{res.status(500).json({error:'Decision simulations could not be loaded.'});}
@@ -2538,7 +2538,7 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         const verified=(await client.query('SELECT id,department,record_type,title,status FROM department_operational_records WHERE id=$1 AND company_id=$2 AND department=$3',[payload.recordId,req.user.company_id,payload.department])).rows[0];
         outcome={...outcome,verified:Boolean(verified&&verified.status===payload.status),entityId:payload.recordId,value:verified||null};
         if(!outcome.verified)throw new Error('Department operational record update could not be verified.');
-        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'operational_record_status_changed',sourceId:payload.recordId+':'+payload.status,payload:{recordId:payload.recordId,status:payload.status,origin:'approved_ai_action'}});
+        const event=await publishDepartmentEvent(client,{companyId:req.user.company_id,actorUserId:req.user.id,sourceDepartment:payload.department,eventType:'operational_record_status_changed',sourceId:payload.recordId+':'+payload.status,payload:{recordId:payload.recordId,recordType:verified.record_type,status:payload.status,origin:'approved_ai_action'}});
         outcome.departmentEventId=event?.eventId||null;
       } else throw new Error('This approved action has no execution handler.');
       if(!outcome.verified)throw new Error('Action outcome verification failed.');
