@@ -18,6 +18,7 @@ import { calculatePayroll, calculateIndiaPayrollStatutory, buildLoanAmortization
 import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-engine.js';
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, assertDepartmentScope } from '../business-intelligence-service.js';
+import { parseCsv, suggestMapping, validateMigrationRow, migrationSchema } from '../migration-centre.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -3526,6 +3527,81 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
       if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
       res.status(outcome.status).json(outcome);
     }catch(error){res.status(error.status||400).json({error:error.message||'Net salary payment could not be posted.'});}
+  });
+
+  // Self-service migration centre: stage, validate, review, then explicitly commit records.
+  const migrationAdmin=(req,res,next)=>requireAdmin(req,res,next);
+  router.get('/migration/batches',migrationAdmin,async(req,res)=>{
+    try{const result=await db.query('SELECT id,source_system,entity_type,file_name,status,total_rows,valid_rows,invalid_rows,imported_rows,created_at,reviewed_at FROM migration_batches WHERE company_id=$1 ORDER BY created_at DESC LIMIT 50',[req.user.company_id]);res.json({batches:result.rows});}
+    catch{res.status(500).json({error:'Migration batches could not be loaded.'});}
+  });
+  router.post('/migration/batches',migrationAdmin,async(req,res)=>{
+    try{
+      const sourceSystem=String(req.body?.sourceSystem||'').trim().slice(0,80),entityType=String(req.body?.entityType||''),fileName=String(req.body?.fileName||'import.csv').trim().slice(0,180)||'import.csv',csvText=String(req.body?.csvText||'');
+      if(!sourceSystem)return res.status(400).json({error:'Choose the source system.'});
+      const schema=migrationSchema(entityType);if(!schema)return res.status(400).json({error:'Choose Sales Leads, Sales Accounts or HR Employees.'});
+      const department=schema.department;
+      if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return res.status(403).json({error:'Your account does not have access to this department.'});
+      const rawRows=parseCsv(csvText),headers=Object.keys(rawRows[0]||{}),mapping=req.body?.mapping&&typeof req.body.mapping==='object'?req.body.mapping:suggestMapping(headers,entityType);
+      if(Object.entries(mapping).some(([field,header])=>!schema.fields.includes(field)||(header&&!headers.includes(String(header)))))return res.status(400).json({error:'The column mapping contains an unsupported field or source heading.'});
+      const id=crypto.randomUUID(),staged=[],seen=new Set();
+      for(let i=0;i<rawRows.length;i++){
+        const mapped={};for(const field of schema.fields){const header=mapping[field];mapped[field]=header?rawRows[i][header]??'':'';}
+        const checked=validateMigrationRow(mapped,entityType),key=entityType==='hr_employees'?String(checked.data.work_email||'').toLowerCase():entityType==='sales_accounts'?String(checked.data.name||'').toLowerCase():[checked.data.email||'',checked.data.company_name||'',checked.data.full_name||''].join('|').toLowerCase();
+        if(key&&!checked.errors.length&&seen.has(key))checked.errors.push('Duplicate record within this upload');
+        if(key&&!checked.errors.length)seen.add(key);
+        staged.push({id:crypto.randomUUID(),rowNumber:i+2,data:checked.data,errors:checked.errors,status:checked.errors.length?'invalid':'valid'});
+      }
+      const validRows=staged.filter(row=>row.status==='valid').length,invalidRows=staged.length-validRows;
+      await db.transaction(async client=>{
+        await client.query('INSERT INTO migration_batches(id,company_id,created_by,source_system,entity_type,file_name,total_rows,valid_rows,invalid_rows,mapping_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)',[id,req.user.company_id,req.user.id,sourceSystem,entityType,fileName,staged.length,validRows,invalidRows,JSON.stringify(mapping)]);
+        for(const row of staged)await client.query('INSERT INTO migration_batch_rows(id,batch_id,company_id,row_number,row_data,errors_json,status) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)',[row.id,id,req.user.company_id,row.rowNumber,JSON.stringify(row.data),JSON.stringify(row.errors),row.status]);
+      });
+      res.status(201).json({batchId:id,totalRows:staged.length,validRows,invalidRows,mapping,fields:schema.fields,required:schema.required});
+    }catch(error){res.status(400).json({error:error.message||'CSV import could not be staged.'});}
+  });
+  router.get('/migration/batches/:id',migrationAdmin,async(req,res)=>{
+    try{
+      const batch=await db.query('SELECT id,source_system,entity_type,file_name,status,total_rows,valid_rows,invalid_rows,imported_rows,mapping_json,created_at,reviewed_at FROM migration_batches WHERE id=$1 AND company_id=$2',[req.params.id,req.user.company_id]);
+      if(!batch.rowCount)return res.status(404).json({error:'Migration batch not found.'});
+      const rows=await db.query('SELECT row_number,row_data,errors_json,status,imported_record_id FROM migration_batch_rows WHERE batch_id=$1 AND company_id=$2 ORDER BY row_number LIMIT 5000',[req.params.id,req.user.company_id]);
+      res.json({batch:batch.rows[0],rows:rows.rows});
+    }catch{res.status(500).json({error:'Migration review could not be loaded.'});}
+  });
+  router.post('/migration/batches/:id/approve',migrationAdmin,async(req,res)=>{
+    try{
+      const outcome=await db.transaction(async client=>{
+        const found=await client.query('SELECT * FROM migration_batches WHERE id=$1 AND company_id=$2 FOR UPDATE',[req.params.id,req.user.company_id]),batch=found.rows[0];
+        if(!batch)throw Object.assign(new Error('Migration batch not found.'),{status:404});
+        if(batch.status!=='review')throw Object.assign(new Error('This migration batch has already been reviewed.'),{status:409});
+        const rows=await client.query("SELECT * FROM migration_batch_rows WHERE batch_id=$1 AND company_id=$2 AND status='valid' ORDER BY row_number FOR UPDATE",[batch.id,req.user.company_id]);
+        if(!rows.rowCount)throw Object.assign(new Error('There are no valid rows to import.'),{status:409});
+        let imported=0,duplicates=0;
+        for(const item of rows.rows){
+          const data=item.row_data||{},recordId=crypto.randomUUID();let duplicate;
+          if(batch.entity_type==='hr_employees')duplicate=await client.query('SELECT id FROM hr_employees WHERE company_id=$1 AND lower(work_email)=lower($2) LIMIT 1',[req.user.company_id,data.work_email]);
+          else if(batch.entity_type==='sales_accounts')duplicate=await client.query('SELECT id FROM sales_accounts WHERE company_id=$1 AND lower(name)=lower($2) LIMIT 1',[req.user.company_id,data.name]);
+          else duplicate=await client.query("SELECT id FROM sales_leads WHERE company_id=$1 AND lower(coalesce(email,''))=lower(coalesce($2,'')) AND lower(company_name)=lower($3) AND lower(full_name)=lower($4) LIMIT 1",[req.user.company_id,data.email,data.company_name,data.full_name]);
+          if(duplicate.rowCount){await client.query("UPDATE migration_batch_rows SET status='duplicate',errors_json='[\"Matching record already exists in this workspace\"]'::jsonb WHERE id=$1 AND company_id=$2",[item.id,req.user.company_id]);duplicates++;continue;}
+          if(batch.entity_type==='hr_employees'){
+            await client.query('INSERT INTO hr_employees(id,company_id,full_name,work_email,job_title,department,manager_email,employment_type,status,start_date,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',[recordId,req.user.company_id,data.full_name,data.work_email,data.job_title,data.department,data.manager_email,data.employment_type||'full_time',data.status||'active',data.start_date||null,req.user.id]);
+          }else if(batch.entity_type==='sales_accounts'){
+            await client.query('INSERT INTO sales_accounts(id,company_id,name,industry,website,billing_email,phone,owner_email,status,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',[recordId,req.user.company_id,data.name,data.industry,data.website,data.billing_email,data.phone,data.owner_email,data.status||'prospect',data.notes,req.user.id]);
+          }else{
+            await client.query('INSERT INTO sales_leads(id,company_id,full_name,company_name,email,phone,source,status,owner_email,notes,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)',[recordId,req.user.company_id,data.full_name,data.company_name,data.email,data.phone,data.source||'other',data.status||'new',data.owner_email,data.notes,req.user.id]);
+          }
+          await client.query("UPDATE migration_batch_rows SET status='imported',imported_record_id=$1 WHERE id=$2 AND company_id=$3",[recordId,item.id,req.user.company_id]);imported++;
+        }
+        await client.query("UPDATE migration_batches SET status='imported',imported_rows=$1,reviewed_at=now() WHERE id=$2 AND company_id=$3",[imported,batch.id,req.user.company_id]);
+        await auditDepartment(client,req.user,'migration_batch_imported',batch.id,{sourceSystem:batch.source_system,entityType:batch.entity_type,totalRows:batch.total_rows,importedRows:imported,duplicates,invalidRows:batch.invalid_rows});
+        return {importedRows:imported,duplicateRows:duplicates,invalidRows:Number(batch.invalid_rows||0)};
+      });
+      res.json({approved:true,...outcome});
+    }catch(error){res.status(error.status||500).json({error:error.message||'Migration import failed. No unverified financial balances were imported.'});}
+  });
+  router.post('/migration/batches/:id/cancel',migrationAdmin,async(req,res)=>{
+    try{const result=await db.query("UPDATE migration_batches SET status='cancelled',reviewed_at=now() WHERE id=$1 AND company_id=$2 AND status='review' RETURNING id",[req.params.id,req.user.company_id]);if(!result.rowCount)return res.status(409).json({error:'Only a batch awaiting review can be cancelled.'});res.json({cancelled:true});}
+    catch{res.status(500).json({error:'Migration batch could not be cancelled.'});}
   });
 
   router.use((req,res)=>res.status(501).json({error:'This AUREX endpoint is not yet migrated to PostgreSQL. SQLite remains the active production runtime.'}));
