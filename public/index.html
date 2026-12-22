@@ -451,7 +451,7 @@ html,body{overflow-x:auto}
     <label id="tx-client-picker-wrap" hidden>Customer profile<select id="tx-client-select"><option value="">Select an existing customer</option></select></label>
     <div id="tx-new-client-wrap" hidden style="grid-column:1/-1;border:1px solid var(--line);border-radius:10px;padding:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>Create customer profile first</strong><span class="sub">The profile is saved to this company before the invoice can be recorded.</span></div>
-      <form id="tx-new-client-form" class="settings-grid" style="margin-top:10px">
+      <div id="tx-new-client-form" class="settings-grid" style="margin-top:10px">
         <label>Customer / business name<input id="tx-new-client-name" maxlength="120" required></label>
         <label>Contact person<input id="tx-new-client-contact" maxlength="120"></label>
         <label>Email<input id="tx-new-client-email" type="email" maxlength="180"></label>
@@ -459,8 +459,8 @@ html,body{overflow-x:auto}
         <label>GSTIN (optional)<input id="tx-new-client-gstin" maxlength="100" placeholder="15-character GSTIN"></label>
         <label>Industry (optional)<input id="tx-new-client-industry" maxlength="120"></label>
         <label style="grid-column:1/-1">Billing address<textarea id="tx-new-client-address" rows="2" maxlength="1000"></textarea></label>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" id="tx-new-client-save" type="submit">Save customer profile</button><button class="btn ghost" id="tx-new-client-cancel" type="button">Cancel</button><span id="tx-new-client-status" class="sub" role="status"></span></div>
-      </form>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" id="tx-new-client-save" type="button">Save customer profile</button><button class="btn ghost" id="tx-new-client-cancel" type="button">Cancel</button><span id="tx-new-client-status" class="sub" role="status"></span></div>
+      </div>
     </div>
     <label>Customer / supplier / tax authority<input id="tx-party" maxlength="120" required placeholder="Company or authority"></label>
     <label>Amount<input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" required placeholder="0.00"></label>
@@ -1365,9 +1365,8 @@ $('tx-client-select').addEventListener('change',function(){
  if(this.value==='__create__'){$('tx-new-client-wrap').hidden=false;$('tx-new-client-name').focus();this.value='';return;}
  $('tx-party').value=this.value;
 });
-$('tx-new-client-cancel').addEventListener('click',function(){$('tx-new-client-wrap').hidden=true;$('tx-new-client-form').reset();$('tx-new-client-status').textContent='';});
-$('tx-new-client-form').addEventListener('submit',async function(event){
- event.preventDefault();var button=$('tx-new-client-save'),name=$('tx-new-client-name').value.trim();
+$('tx-new-client-cancel').addEventListener('click',function(){$('tx-new-client-wrap').hidden=true;$('tx-new-client-form').querySelectorAll('input,textarea').forEach(function(input){input.value=''});$('tx-new-client-status').textContent='';});
+$('tx-new-client-save').addEventListener('click',async function(){var button=$('tx-new-client-save'),name=$('tx-new-client-name').value.trim();
  if(!name)return;
  var existing=Object.keys(companyProfiles).find(function(key){return key.trim().toLowerCase()===name.toLowerCase()});
  if(existing){$('tx-new-client-status').textContent='A profile with this name already exists. Select it from the customer list.';renderInvoiceClientOptions(existing);return;}
