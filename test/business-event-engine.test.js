@@ -25,8 +25,8 @@ test('finance events route fixed assets and financing outcomes to relevant depar
   assert.deepEqual(eventTargets('fixed_asset_registered'),['operations','risk']);
   assert.deepEqual(eventTargets('fixed_asset_disposal'),['operations','risk']);
 });
-test('bank statement posting is routed to Risk and Strategy',()=>{
-  assert.deepEqual(eventTargets('bank_statement_line'),['risk','operations']);
+test('individual bank statement reconciliation events remain Finance-only',()=>{
+  assert.deepEqual(eventTargets('bank_statement_line'),[]);
 });
 
 test('inventory-coded supplier purchases always include Inventory',()=>{
