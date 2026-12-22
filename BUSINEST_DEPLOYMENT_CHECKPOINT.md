@@ -56,3 +56,23 @@ Reconcile PR #26 with current production main. Inspect migration dependencies an
 3. Renumber the second 0018 migration to the next safe unused version and update tests/fixtures as needed.
 4. Fold the shared 0016 audit migration into the Finance integration only once.
 5. Create a clean integration PR from current main and run full disposable PostgreSQL + unit + browser CI before any production deployment.
+
+
+## Additional verified release — immutable audit controls
+- PR #25 merged successfully (squash).
+- Merge commit: ab650ef204d9ccb28e89e35b2c2c5926e3643ff6.
+- Render deploy: dep-dclbq8dckfvc73a0ld9g, status LIVE.
+- Production logs confirm PostgreSQL migration 0016_immutable_ledger_audit.sql applied; migration runner checked 24 migrations.
+- Runtime logs confirm Finance Intelligence server started and Render reported the service live.
+- Finance regression workflow run 51132442415 completed successfully.
+- Businest Node checks run 51132442414 was still in progress at checkpoint update; do not mark full CI green until it completes.
+
+## Task 1 status — NOT COMPLETE
+- The append-only audit-history subtask is merged and live.
+- PR #26 is still open, non-mergeable, 147 commits ahead and 4 behind the latest production baseline.
+- PR #26 has 29 changed files. GitHub does not provide a patch for routes/postgres-router.js because the diff is too large; the PR's full file is stale and differs materially from current main. A blind file replacement would risk removing current production routes.
+- Four other PR #26 patch areas overlap with current production changes (public/index.html, server.js, test/postgres-migrations.integration.test.js, test/server-ledger.test.js); server.js and migration tests already include PR #25's append-only controls, so duplicate application must be avoided.
+- PR #26's own description explicitly lists unimplemented multi-currency transaction posting/settlement, broader state-specific payroll/TDS calculations, fully source-derived FX balances, SQLite route parity, and exhaustive browser E2E coverage.
+- No PR #26 lifecycle migrations or code have been merged or deployed. No production data/schema beyond migration 0016 has been changed.
+- Task 2 (Sales/HR) has NOT been started. Do not begin it until Task 1 is fully reconciled, tested, merged, deployed and verified.
+- Next safe action: reconcile PR #26's Finance-only code changes against current main in a clean branch, manually port the large PostgreSQL router changes without replacing newer production routes, resolve the four overlapping files, then run CI and production migration/deployment checks.
