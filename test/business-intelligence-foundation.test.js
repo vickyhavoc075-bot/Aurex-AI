@@ -44,3 +44,12 @@ test('sensitive HR personnel document permission is accepted by the feature perm
   assert.match(migration,/hr\.personnel_records/);
   assert.match(migration,/DROP CONSTRAINT IF EXISTS app_user_feature_permissions_feature_key_check/);
 });
+
+
+test('forward migration expands memory, policy and simulation scopes to all nine departments',()=>{
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  for(const department of departments)assert.ok(expandedScopeMigration.includes("'"+department+"'"));
+  assert.match(expandedScopeMigration,/business_memory_department_all_check/);
+  assert.match(expandedScopeMigration,/company_policy_scope_all_check/);
+  assert.match(expandedScopeMigration,/decision_simulation_department_all_check/);
+});
