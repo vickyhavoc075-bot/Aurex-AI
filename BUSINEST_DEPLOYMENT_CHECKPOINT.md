@@ -36,3 +36,23 @@ Status: COMPLETE
 
 ## Next exact action — Stage 2
 Reconcile PR #26 with current production main. Inspect migration dependencies and every changed Finance file, resolve duplicate migration numbering and duplicate 0016 ownership, then create a clean integration branch from current main. Run tests before any merge or deployment.
+
+
+## Stage 2 — migration review findings (in progress)
+- Read the PR #26 migration runner: it sorts migration filenames lexicographically, checks exact filename/checksum in aurex_schema_migrations, and applies each migration transactionally under an advisory lock.
+- The two 0018 files are distinct migration versions to the runner because the full filename is the version key, but the duplicate numeric prefix is still an operational/readability hazard and should be renumbered before release.
+- Migration 0017 creates payroll, statutory liabilities/payments, fixed-asset depreciation, loans/installments, FX revaluation, credit/debit notes, recurring documents, accounting periods, idempotency and recovery tables.
+- Migration 0018 multicurrency adds transaction-currency and FX evidence fields to journal entries, ledger references and settlements.
+- Migration 0018 payroll adds the 2180 net payroll payable account.
+- Migration 0019 adds FX balance-source metadata and gain/loss accounts.
+- Migration 0020 adds FX evidence reference.
+- Migration 0021 adds payroll remittance splits and net-pay payment records.
+- PR #26 migration integration test includes append-only audit assertions and lifecycle table/column checks; it uses a disposable database when MIGRATION_TEST_DATABASE_URL is configured.
+- Do not assume this test has run against the user's production Neon database. No production database was modified.
+
+## Next Stage 2 actions
+1. Inspect dependencies and idempotency/tenant constraints in each migration against current main schema.
+2. Inspect and reconcile the PR #26 code changes against current main, not by merging the stale 147-commit branch wholesale.
+3. Renumber the second 0018 migration to the next safe unused version and update tests/fixtures as needed.
+4. Fold the shared 0016 audit migration into the Finance integration only once.
+5. Create a clean integration PR from current main and run full disposable PostgreSQL + unit + browser CI before any production deployment.
