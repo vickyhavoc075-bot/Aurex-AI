@@ -132,7 +132,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           interpretation:'Compare sales capacity demand with open hiring and candidate pipeline; no causal link is assumed.'
         }:null
       },
-      departmentCoverage:['finance','sales','workforce']
+      departmentCoverage:['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
         .filter(department=>['admin','developer'].includes(role)||departments.includes(department))
         .map(department=>({
           department,
@@ -144,7 +144,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
           domainRecords:departmentRecords.rows.filter(item=>item.department===department)
         })),
       pairwiseConnections:(()=>{
-        const visible=['finance','sales','workforce']
+        const visible=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']
           .filter(department=>['admin','developer'].includes(role)||departments.includes(department));
         const coverage=visible.map(department=>({
           department,
@@ -169,7 +169,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
         }
         return pairs;
       })(),
-      pendingBusinessEvents:events.rows.filter(item=>['finance','sales','workforce'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      pendingBusinessEvents:events.rows.filter(item=>['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence,
@@ -394,7 +394,7 @@ export async function runReliableAiAnalysis(openai,context,question,{model=proce
     };
   };
   if(!openai)return {...fallback(),failureReason:'provider_not_configured'};
-  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. The current native integration scope is Finance, Sales and Workforce (HR). Other departments are intentionally deferred; do not present their generic record models as completed native integrations. The crossDepartment.pairwiseConnections array and threeDepartmentIntegration.layers describe only the first three native departments: Finance, Sales and Workforce. Use the nine integration layers to identify evidence-backed dependencies, propose approval-gated coordinated workflows, report live workflow progress and explain verified completion. A workflow task is verified only when its linked work item is persisted as completed and its authorised owner supplies a completion note; the system re-reads the source record. Never imply causation, treat an event acknowledgement as completed work, invent numeric impact, or expose restricted departments. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, and use opportunitySignals only as evidence-backed opportunities for human review; do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
+  const instructions='You are BUSINEST, a rigorous business operating intelligence analyst. Use only the server-assembled verified company context. The finance section may be null when the user lacks Finance permission; never infer or reveal restricted departmental data. The current native integration scope is Finance, Sales and Workforce (HR). Other departments are intentionally deferred; do not present their generic record models as completed native integrations. The threeDepartmentIntegration.layers describe only the first three native departments: Finance, Sales and Workforce. The crossDepartment.departmentCoverage and crossDepartment.pairwiseConnections arrays may also include permission-filtered structured operational records and work items from all nine departments; treat those six additional departments as generic record layers, not completed native integrations. Use the nine integration layers to identify evidence-backed dependencies, propose approval-gated coordinated workflows, report live workflow progress and explain verified completion. A workflow task is verified only when its linked work item is persisted as completed and its authorised owner supplies a completion note; the system re-reads the source record. Never imply causation, treat an event acknowledgement as completed work, invent numeric impact, or expose restricted departments. Never use browser/client snapshots or invent company facts. Every factual claim must include evidence IDs in square brackets, selected only from the supplied evidence list. Distinguish posted ledger facts, sales pipeline, quote and lead aggregates, workforce aggregates, event queue, and monitor findings. Sales pipeline and live quote values are not posted cash or booked revenue. HR values are aggregate counts only; headcount and hiring plans are not payroll expense. Use the supplied financeSales, financeWorkforce and salesWorkforce integration summaries to explain cross-department trade-offs, and use opportunitySignals only as evidence-backed opportunities for human review; do not infer causation or combine incompatible values. Explain uncertainty and missing data. Recommendations must include evidence IDs, expected benefit, risks, assumptions, and a human verification step. Do not provide statutory, legal, investment or lending advice. Never claim to execute an action. Actions require a separate proposal and human approval. Quote supplied financial values exactly; do not calculate.';
   try{
     const response=await openai.responses.create({model,instructions,
       input:[{role:'user',content:'VERIFIED COMPANY CONTEXT:\n'+JSON.stringify(context)+'\nQUESTION:\n'+question}],store:false},{timeout:30000,maxRetries:2});

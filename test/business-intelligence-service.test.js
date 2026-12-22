@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, detectThreeDepartmentDependencies } from '../business-intelligence-service.js';
+import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, detectThreeDepartmentDependencies, assertDepartmentScope } from '../business-intelligence-service.js';
 
 test('policy evaluation hard-blocks and requires approvals deterministically',()=>{
   const policies=[
@@ -38,4 +38,13 @@ test('decision simulations preserve verified baseline and label assumptions',()=
 test('dependency detection only emits evidence-backed cross-department conditions',()=>{
   const signals=detectThreeDepartmentDependencies({finance:{cashForecastMinimumMinor:100,minimumCashBufferMinor:200,overdueReceivablesMinor:500},sales:{pendingDeliveryCommitments:1,requiredHeadcount:5},workforce:{availableHeadcount:2,openRequisitionHeadcount:2}});
   assert.deepEqual(signals.map(x=>x.id),['sales_workforce_capacity','finance_workforce_hiring','finance_sales_cash_collection']);
+});
+
+
+test('policy and simulation scopes accept all nine departments and reject unknown scopes',()=>{
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  assert.deepEqual(assertDepartmentScope(departments),departments);
+  assert.deepEqual(assertDepartmentScope(['finance','finance','risk']),['finance','risk']);
+  assert.throws(()=>assertDepartmentScope(['finance','unknown']),/nine supported business department scopes/);
+  assert.throws(()=>assertDepartmentScope([]),/nine supported business department scopes/);
 });

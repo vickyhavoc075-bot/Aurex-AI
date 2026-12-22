@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const migration = await readFile(new URL('../db/migrations/0024_business_intelligence_foundation.sql', import.meta.url), 'utf8');
+const expandedScopeMigration = await readFile(new URL('../db/migrations/0027_nine_department_intelligence_scope.sql', import.meta.url), 'utf8');
 
 test('shared business intelligence foundation is tenant-scoped and evidence-backed', () => {
   for (const table of ['business_memory_entries','company_operating_policies','business_decision_simulations','department_agent_runs']) {
@@ -42,4 +43,13 @@ test('sensitive HR personnel document permission is accepted by the feature perm
   const migration=await readFile(new URL('../db/migrations/0026_hr_personnel_feature_permission.sql',import.meta.url),'utf8');
   assert.match(migration,/hr\.personnel_records/);
   assert.match(migration,/DROP CONSTRAINT IF EXISTS app_user_feature_permissions_feature_key_check/);
+});
+
+
+test('forward migration expands memory, policy and simulation scopes to all nine departments',()=>{
+  const departments=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+  for(const department of departments)assert.ok(expandedScopeMigration.includes("'"+department+"'"));
+  assert.match(expandedScopeMigration,/business_memory_department_all_check/);
+  assert.match(expandedScopeMigration,/company_policy_scope_all_check/);
+  assert.match(expandedScopeMigration,/decision_simulation_department_all_check/);
 });
