@@ -399,9 +399,11 @@ for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor
   if(!referenceColumns.has(name))db.exec('ALTER TABLE ledger_references ADD COLUMN '+name+' '+type);
 }
 const settlementFxColumns=new Set(db.prepare("PRAGMA table_info(ledger_settlements)").all().map(column=>column.name));
-for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor','INTEGER'],['carrying_amount_minor','INTEGER'],['settlement_exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT']]){
+for(const [name,type] of [['transaction_currency','TEXT'],['foreign_amount_minor','INTEGER'],['carrying_amount_minor','INTEGER'],['settlement_exchange_rate','REAL'],['fx_rate_source','TEXT'],['fx_rate_date','TEXT'],['realized_fx_minor','INTEGER NOT NULL DEFAULT 0'],['realized_fx_direction',"TEXT NOT NULL DEFAULT 'legacy_unverified'"]]){
   if(!settlementFxColumns.has(name))db.exec('ALTER TABLE ledger_settlements ADD COLUMN '+name+' '+type);
 }
+db.exec(`UPDATE ledger_settlements SET realized_fx_minor=0,realized_fx_direction='none'
+  WHERE transaction_currency IS NULL OR upper(transaction_currency)=upper((SELECT base_currency FROM companies WHERE id=ledger_settlements.company_id))`);
 if(!referenceColumns.has('due_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN due_date TEXT');
 if(!referenceColumns.has('expected_date'))db.exec('ALTER TABLE ledger_references ADD COLUMN expected_date TEXT');
 const supportColumns=new Set(db.prepare("PRAGMA table_info(support_tickets)").all().map(column=>column.name));
