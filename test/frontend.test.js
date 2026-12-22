@@ -883,7 +883,7 @@ test('new customer invoices require a persisted customer profile before recordin
   assert.match(html,/Create customer profile first/);
   assert.match(html,/id="tx-new-client-gstin"/);
   assert.match(html,/id="tx-new-client-address"/);
-  assert.match(html,/await saveCompanyProfiles\(\)/);
+  assert.match(html,/await saveCompanyProfiles\(true\)/);
   assert.match(html,/Select an existing customer profile or create and save a new customer profile before recording this invoice/);
   assert.match(router,/router\.get\('\/clients'/);
   assert.match(router,/router\.post\('\/clients\/sync'/);
