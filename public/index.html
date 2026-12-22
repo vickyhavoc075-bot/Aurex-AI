@@ -1845,6 +1845,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
       const response=await fetch('/api/departments/'+encodeURIComponent(department)+'/operational-records',{cache:'no-store'});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||'Operational records could not be loaded');
+      if(department!==recordDepartment.value)return;
       const records=data.records||[];
       domainRecordStatus.textContent=records.length?('Showing '+Math.min(records.length,100)+' of '+records.length+' saved records for '+department.replaceAll('_',' ')+'.'):'No operational records saved for this department yet.';
       records.slice(0,100).forEach(record=>{
@@ -1866,7 +1867,7 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
         const controls=document.createElement('div');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
         const nextStatus=document.createElement('select');
         for(const value of ['open','in_progress','blocked','at_risk','completed','cancelled'])nextStatus.add(new Option(value.replaceAll('_',' '),value));
-        nextStatus.value=record.status;
+        nextStatus.value=record.status;nextStatus.setAttribute('aria-label','New status for '+record.title);
         const update=document.createElement('button');update.type='button';update.className='btn secondary';update.textContent='Propose status change';update.disabled=nextStatus.value===record.status;
         nextStatus.addEventListener('change',()=>{update.disabled=nextStatus.value===record.status;});
         update.addEventListener('click',async()=>{
@@ -1878,8 +1879,8 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
               evidenceIds:['department_records']
             })});
             const result=await proposed.json();if(!proposed.ok)throw new Error(result.error||'Status change proposal failed');
-            domainRecordStatus.textContent='Status change submitted for approval. No record was changed yet.';
             await load();
+            domainRecordStatus.textContent='Status change submitted for approval. No record was changed yet.';
           }catch(error){domainRecordStatus.textContent=error.message;}
         });
         controls.append(nextStatus,update);card.append(controls);domainRecordList.append(card);
