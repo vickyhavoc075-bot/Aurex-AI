@@ -1,4 +1,4 @@
-import readXlsxFile, { readSheetNames } from 'read-excel-file/node';
+import readXlsxFile from 'read-excel-file/node';
 import mammoth from 'mammoth';
 function cellText(value){
  if(value==null)return '';
@@ -24,8 +24,9 @@ function csvToText(buffer){
 }
 export async function listOfficeSheets(buffer,mimeType){
  assertXlsx(buffer,mimeType);
- const names=await readSheetNames(buffer);
- if(!Array.isArray(names)||!names.length)throw new Error('No readable worksheets were found in this Excel workbook.');
+ const workbook=await readXlsxFile(buffer,{getSheets:true});
+ const names=Array.isArray(workbook?.sheets)?workbook.sheets.map(sheet=>sheet.name):[];
+ if(!names.length)throw new Error('No readable worksheets were found in this Excel workbook.');
  if(names.length>100)throw new Error('Excel workbooks can contain at most 100 worksheets for migration.');
  return names.map((name,index)=>({name:String(name).slice(0,120),index}));
 }
