@@ -79,3 +79,23 @@ test('department event publisher suppresses duplicate source mutations',async()=
   assert.equal(result,null);
   assert.equal(deliveryWrites,0);
 });
+
+
+test('generic department record events publish only the mapped tenant-scoped deliveries',async()=>{
+  const calls=[];
+  const client={async query(sql,values=[]){
+    calls.push({sql,values});
+    if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-inventory-1'}],rowCount:1};
+    return {rows:[],rowCount:1};
+  }};
+  const result=await publishDepartmentEvent(client,{
+    companyId:'tenant-a',sourceDepartment:'inventory',eventType:'operational_record_created',
+    sourceId:'stock-move-1',payload:{recordType:'stock_movement',title:'Stock movement'}
+  });
+  assert.deepEqual(result.targets,['finance','sales','procurement','operations','risk']);
+  assert.equal(calls.filter(item=>item.sql.includes('INSERT INTO business_event_deliveries')).length,5);
+  assert.ok(calls.every(item=>!item.values.includes('tenant-b')));
+  const outbox=calls.find(item=>item.sql.includes('INSERT INTO business_event_outbox'));
+  assert.ok(outbox.values.includes('tenant-a'));
+  assert.ok(outbox.values.includes('inventory.operational_record_created'));
+});
