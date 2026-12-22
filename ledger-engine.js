@@ -65,7 +65,7 @@ export function calculateSettlementFx({
   const settlementForeign=foreign?integer(settlementForeignAmountMinor,'Foreign settlement amount',{min:1}):baseSettlement;
   const remainingForeign=originalForeign-priorForeign;
   const remainingCarrying=originalCarrying-priorCarrying;
-  if(remainingForeign<=0||remainingCarrying<=0||settlementForeign>remainingForeign)throw new Error('Settlement exceeds the remaining foreign-currency or carrying-value balance.');
+  if(remainingForeign<=0||remainingCarrying<=0||settlementForeign>remainingForeign||(!foreign&&baseSettlement>remainingCarrying))throw new Error('Settlement exceeds the remaining foreign-currency or carrying-value balance.');
   let carryingAmountMinor;
   if(!foreign)carryingAmountMinor=baseSettlement;
   else if(settlementForeign===remainingForeign)carryingAmountMinor=remainingCarrying;
