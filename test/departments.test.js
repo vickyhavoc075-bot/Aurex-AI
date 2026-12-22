@@ -99,7 +99,7 @@ test('shared intelligence scopes and operational event routing cover all nine de
 test('memory, policy and simulation controls expose all permitted department scopes without expanding specialist-agent scope',()=>{
   assert.ok(html.includes("const allDepartmentScopes=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']"));
   assert.ok(html.includes('scopeDepartments:allDepartmentScopes'));
-  assert.ok(html.includes('departments:allDepartmentScopes'));
+  assert.ok(html.includes('departments:intelligenceDepartments'),'cash-only simulations stay within native data scopes');
   assert.ok(html.includes("const intelligenceDepartments=['finance','sales','workforce']"));
   assert.ok(html.includes('intelligenceDepartments.forEach(d=>{agentButtons.appendChild'));
   assert.ok(html.includes('allDepartmentScopes.forEach(d=>memoryDepartment.add'));
