@@ -395,5 +395,5 @@ test('base-currency settlement has no FX difference and foreign settlement rejec
     settlementType:'customer_receipt',baseCurrency:'INR',sourceCurrency:'USD',settlementCurrency:'USD',
     sourceForeignAmountMinor:100000,sourceCarryingAmountMinor:8000000,
     priorLegacySettlementCount:1,settlementForeignAmountMinor:50000,settlementBaseAmountMinor:4500000
-  }),/historical settlements lack verified carrying-value evidence/);
+  }),/Earlier foreign-currency settlements lack verified carrying-value evidence/);
 });
