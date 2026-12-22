@@ -200,9 +200,9 @@ test('reports validate date ranges and include company/date filters in CSV expor
 
 
 test('settlements require exact source references in the transaction form', () => {
-  assert.match(html, /\\['received','paid','tax-paid'\\]\\.includes\\(type\\)&&!reference/);
-  assert.match(html, /New invoice \/ bill \/ tax reference \\(optional\\)/);
-  assert.match(html, /Exact original invoice \/ bill \/ tax-liability reference \\(required\\)/);
+  assert.match(html, /\['received','paid','tax-paid'\]\.includes\(type\)&&!reference/);
+  assert.match(html, /New invoice \/ bill \/ tax reference \(optional\)/);
+  assert.match(html, /Exact original invoice \/ bill \/ tax-liability reference \(required\)/);
   assert.match(html, /unlinked settlement/);
 });
 
