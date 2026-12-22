@@ -6,6 +6,110 @@ import { buildThreeDepartmentIntegration, runThreeDepartmentAnomalyScan } from '
 const safeNumber = value => Number(value || 0);
 const monthStart = date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0,10);
 
+const NINE_DEPARTMENTS=['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'];
+
+export function detectNineDepartmentDependencies({
+  records=[],
+  visibleDepartments=[],
+  salesOperations={},
+  workforceOperations={},
+  evidenceIds=[]
+}={}) {
+  const visible=new Set(visibleDepartments.filter(item=>NINE_DEPARTMENTS.includes(item)));
+  const evidence=new Set(evidenceIds);
+  if(!evidence.has('department_records'))return [];
+  const rows=records.filter(row=>visible.has(row.department));
+  const count=row=>Number(row?.count||0);
+  const active=row=>row&&!['completed','cancelled'].includes(row.status)&&count(row)>0;
+  const find=(department,types)=>rows.filter(row=>row.department===department&&types.includes(row.record_type));
+  const signals=[];
+  const add=(id,severity,title,detail,departments,requiredEvidence=['department_records'])=>{
+    if(!departments.every(department=>visible.has(department)))return;
+    const usedEvidence=requiredEvidence.filter(item=>evidence.has(item));
+    if(!usedEvidence.includes('department_records'))return;
+    signals.push({id,severity,title,detail,departments,evidence:usedEvidence,relationship:'review_only'});
+  };
+
+  for(const row of rows){
+    const overdue=Number(row.overdue||0);
+    if(overdue>0)add(
+      row.department+'_'+row.record_type+'_overdue',
+      ['risk','operations'].includes(row.department)?'high':'warning',
+      row.record_type.replaceAll('_',' ')+' records are overdue',
+      overdue+' overdue '+row.record_type.replaceAll('_',' ')+' record(s) in '+row.department.replaceAll('_',' ')+'. Review the source records and assign an owner.',
+      [row.department]
+    );
+    if(['blocked','at_risk'].includes(row.status)&&count(row)>0)add(
+      row.department+'_'+row.record_type+'_'+row.status,
+      row.department==='risk'?'critical':'warning',
+      row.record_type.replaceAll('_',' ')+' records are '+row.status.replaceAll('_',' '),
+      count(row)+' '+row.record_type.replaceAll('_',' ')+' record(s) are marked '+row.status.replaceAll('_',' ')+'. Verify the current evidence and next action.',
+      [row.department]
+    );
+  }
+
+  const inventoryExposure=find('inventory',['stock_item','stock_movement','replenishment'])
+    .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
+  const procurementExposure=find('procurement',['purchase_request','supplier_order'])
+    .some(row=>active(row));
+  if(inventoryExposure&&procurementExposure)add(
+    'inventory_procurement_replenishment_review','warning',
+    'Inventory and procurement need a joint review',
+    'Inventory records show a blocked, at-risk or overdue item while purchase requests or supplier orders remain active. Check item references, quantities and expected delivery dates; this signal does not prove a stock shortage.',
+    ['inventory','procurement']
+  );
+
+  const customerExposure=find('customer_success',['service_case','renewal'])
+    .some(row=>active(row)&&(['at_risk','blocked'].includes(row.status)||Number(row.overdue||0)>0));
+  const salesFollowupPressure=Number(salesOperations.overdue_activities||0)>0||Number(salesOperations.stale_opportunities||0)>0;
+  if(customerExposure&&salesFollowupPressure)add(
+    'customer_success_sales_followup_review','warning',
+    'Customer Success and Sales need a joint review',
+    'A customer service case or renewal is overdue or at risk while Sales has overdue follow-ups or stale opportunities. Review customer ownership and next actions; do not infer that one caused the other.',
+    ['customer_success','sales'],
+    ['department_records','sales_operations']
+  );
+
+  const operationsExposure=find('operations',['operational_task','incident','process'])
+    .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
+  const workforcePressure=Number(workforceOperations.open_requisition_headcount||0)>0
+    ||Number(workforceOperations.attendance_exceptions_today||0)>0
+    ||Number(workforceOperations.blocked_onboarding_tasks||0)>0;
+  if(operationsExposure&&workforcePressure)add(
+    'operations_workforce_capacity_review','warning',
+    'Operations and Workforce need a capacity review',
+    'An operational task, incident or process is blocked, at risk or overdue while workforce hiring, attendance or onboarding exceptions are present. Confirm actual staffing and ownership before changing delivery commitments.',
+    ['operations','workforce'],
+    ['department_records','workforce_operations']
+  );
+
+  const riskExposure=find('risk',['risk_register','exception','control'])
+    .some(row=>active(row));
+  if(riskExposure&&visible.has('finance'))add(
+    'risk_finance_control_review','high',
+    'Open risk records require Finance control review',
+    'The Risk register contains active risk, exception or control records. Review relevant financial exposure and supporting ledger evidence; no financial loss or causal relationship is assumed.',
+    ['risk','finance'],
+    ['department_records','ledger']
+  );
+
+  const strategyExposure=find('strategy',['strategic_goal','initiative','milestone'])
+    .some(row=>active(row)&&(['blocked','at_risk'].includes(row.status)||Number(row.overdue||0)>0));
+  if(strategyExposure&&(visible.has('operations')||visible.has('finance'))){
+    const linkedDepartments=['strategy',...(visible.has('operations')?['operations']:[]),...(visible.has('finance')?['finance']:[])];
+    add(
+      'strategy_execution_alignment_review','warning',
+      'Strategy milestones need execution alignment',
+      'A strategic goal, initiative or milestone is blocked, at risk or overdue. Review the linked operational owners, milestone dates and approved budget evidence before revising commitments.',
+      linkedDepartments,
+      ['department_records',...(visible.has('finance')?['ledger']:[])]
+    );
+  }
+
+  const rank={critical:0,high:1,warning:2,info:3};
+  return signals.sort((a,b)=>(rank[a.severity]??9)-(rank[b.severity]??9)||a.id.localeCompare(b.id));
+}
+
 export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Date(), departments = [], role = 'user' } = {}) {
   const company = (await db.query('SELECT id,name,base_currency FROM companies WHERE id=$1',[companyId])).rows[0];
   if (!company) throw new Error('Company was not found.');
@@ -69,6 +173,14 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
     ...( ['inventory','procurement','customer_success','operations','risk','strategy'].some(department=>hasDepartmentAccess(role,departments,department))?[{id:'department_records',source:'Structured operational records for authorised departments',verified:true,asOf:end}]:[]),
     ...(canSeeFinance?[{id:'monitor',source:'Autonomy monitor findings',verified:true,asOf:end}]:[])
   ];
+  const visibleDepartments=NINE_DEPARTMENTS.filter(department=>hasDepartmentAccess(role,departments,department));
+  const departmentSignals=detectNineDepartmentDependencies({
+    records:departmentRecords.rows,
+    visibleDepartments,
+    salesOperations:{...(salesOperations.rows[0]||{}),stale_opportunities:s.stale_count},
+    workforceOperations:workforceOperations.rows[0]||{},
+    evidenceIds:evidence.map(item=>item.id)
+  });
   const workflowDepartments={sales_workforce_delivery_alignment:['sales','workforce','finance'],quote_to_cash_readiness:['sales','finance'],hiring_budget_readiness:['workforce','finance']};
   const activeWorkflows=workflowRows.rows.filter(item=>(workflowDepartments[item.workflow_type]||[]).every(department=>hasDepartmentAccess(role,departments,department))).map(item=>({
     id:item.id,type:item.workflow_type,title:item.title,status:item.status,sourceSignal:item.source_signal,
@@ -170,6 +282,7 @@ export async function buildVerifiedCompanyContext(db, companyId, { asOf = new Da
         return pairs;
       })(),
       pendingBusinessEvents:events.rows.filter(item=>['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy'].includes(item.target_department)&&item.status==='pending'&&hasDepartmentAccess(role,departments,item.target_department)),
+      departmentSignals,
       openMonitorFindings:canSeeFinance?insights.rows:[]
     },
     evidence,
