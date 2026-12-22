@@ -664,7 +664,7 @@ html,body{overflow-x:auto}
       <div id="ai-domain-record-list" style="display:grid;gap:8px"></div>
     </section>
     <div class="ins" id="ai-workflow-panel" style="margin-top:14px">
-      <h3 style="margin-top:0">Coordinated workflows · Finance, Sales and HR</h3>
+      <h3 style="margin-top:0">Coordinated workflows · all departments</h3>
       <p class="sub">Propose a multi-department plan from a current verified dependency. Approval creates linked tasks for each department. Each task owner records completion; BUSINEST re-reads the saved task before marking the workflow complete.</p>
       <form id="ai-workflow-form" style="display:grid;gap:8px">
         <select id="ai-workflow-type" required>
@@ -672,6 +672,11 @@ html,body{overflow-x:auto}
           <option value="sales_workforce_delivery_alignment">Sales + HR delivery alignment (includes Finance review)</option>
           <option value="quote_to_cash_readiness">Quote approval + cash-readiness</option>
           <option value="hiring_budget_readiness">Hiring + budget readiness</option>
+          <option value="inventory_procurement_replenishment_review">Inventory + Procurement replenishment review</option>
+          <option value="customer_success_sales_followup_review">Customer Success + Sales follow-up review</option>
+          <option value="operations_workforce_capacity_review">Operations + Workforce capacity review</option>
+          <option value="risk_finance_control_review">Risk + Finance control review</option>
+          <option value="strategy_execution_alignment_review">Strategy + Operations execution alignment</option>
         </select>
         <textarea id="ai-workflow-rationale" maxlength="2000" minlength="12" placeholder="Why should these departments coordinate? Use the current evidence." required></textarea>
         <button class="btn" type="submit">Propose coordinated workflow</button>
@@ -679,7 +684,7 @@ html,body{overflow-x:auto}
       <p class="sub" id="ai-workflow-status" aria-live="polite"></p>
       <div id="ai-workflow-list" style="display:grid;gap:8px"></div>
       <section class="ins" id="ai-intelligence-tools" style="margin-top:18px">
-        <h3>Shared intelligence · Finance, Sales & HR</h3>
+        <h3>Shared intelligence · all departments</h3>
         <p class="sub">Evidence-backed memory, specialist analysis, decision scenarios and policy controls. Analysis never executes a business action.</p>
         <div id="ai-specialist-agent-buttons" style="display:flex;gap:8px;flex-wrap:wrap"></div>
         <p class="sub" id="ai-specialist-agent-status" aria-live="polite"></p>
@@ -1899,7 +1904,12 @@ if(horizonSelect)horizonSelect.addEventListener('change',function(){var next=Num
   const workflowDefinitions=[
     {value:'sales_workforce_delivery_alignment',departments:['sales','workforce','finance']},
     {value:'quote_to_cash_readiness',departments:['sales','finance']},
-    {value:'hiring_budget_readiness',departments:['workforce','finance']}
+    {value:'hiring_budget_readiness',departments:['workforce','finance']},
+    {value:'inventory_procurement_replenishment_review',departments:['inventory','procurement']},
+    {value:'customer_success_sales_followup_review',departments:['customer_success','sales']},
+    {value:'operations_workforce_capacity_review',departments:['operations','workforce']},
+    {value:'risk_finance_control_review',departments:['risk','finance']},
+    {value:'strategy_execution_alignment_review',departments:['strategy','operations']}
   ];
   workflowDefinitions.forEach(item=>{if(!item.departments.every(department=>admin||departments.includes(department))){const option=workflowType.querySelector('option[value="'+item.value+'"]');if(option)option.remove();}});
   if(workflowType.options.length<=1)workflowForm.hidden=true;
