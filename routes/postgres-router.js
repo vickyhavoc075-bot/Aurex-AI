@@ -2216,8 +2216,8 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
       if(!template)return res.status(400).json({error:'Choose a supported coordinated workflow.'});
       if(!workflowAccess(req,template))return res.status(403).json({error:'Access to every department in this coordinated workflow is required.'});
       const context=await buildVerifiedCompanyContext(db,req.user.company_id,{departments:req.user.departments||[],role:req.user.role});
-      const signal=context.threeDepartmentIntegration.dependencySignals.find(item=>item.id===template.sourceSignal);
-      if(!signal)return res.status(409).json({error:'The verified dependency signal is no longer active. Refresh company intelligence before proposing this workflow.'});
+      const signal=[...(context.threeDepartmentIntegration?.dependencySignals||[]),...(context.crossDepartment?.departmentSignals||[])].find(item=>item.id===template.sourceSignal);
+      if(!signal||!template.departments.every(department=>(signal.departments||[]).includes(department)))return res.status(409).json({error:'The verified dependency signal is no longer active for every workflow department. Refresh company intelligence before proposing this workflow.'});
       const rationale=String(req.body?.rationale||'').trim().slice(0,2000);
       if(rationale.length<12)return res.status(400).json({error:'Add a short reason for coordinating these departments.'});
       const steps=template.steps.map(step=>({...step,evidence:step.evidence.filter(id=>context.evidence.some(item=>item.id===id))}));
@@ -2275,6 +2275,29 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
         }else if(workflow.source_signal==='finance_workforce_hiring'){
           const check=(await client.query("SELECT EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) AS active",[req.user.company_id])).rows[0];
           signalStillActive=Boolean(check?.active);
+        }else if(workflow.source_signal==='inventory_procurement_replenishment_review'){
+          const check=(await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='inventory' AND record_type IN ('stock_item','stock_movement','replenishment') AND (status IN ('blocked','at_risk') OR (due_date<CURRENT_DATE AND status NOT IN ('completed','cancelled')))) AS inventory_active,
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='procurement' AND record_type IN ('purchase_request','supplier_order') AND status NOT IN ('completed','cancelled')) AS procurement_active`,[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.inventory_active&&check?.procurement_active);
+        }else if(workflow.source_signal==='customer_success_sales_followup_review'){
+          const check=(await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='customer_success' AND record_type IN ('service_case','renewal') AND (status IN ('blocked','at_risk') OR (due_date<CURRENT_DATE AND status NOT IN ('completed','cancelled')))) AS customer_active,
+            (EXISTS(SELECT 1 FROM sales_activities WHERE company_id=$1 AND status='open' AND due_at<now()) OR EXISTS(SELECT 1 FROM sales_opportunities WHERE company_id=$1 AND stage NOT IN ('won','lost') AND updated_at<now()-interval '30 days')) AS sales_active`,[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.customer_active&&check?.sales_active);
+        }else if(workflow.source_signal==='operations_workforce_capacity_review'){
+          const check=(await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND (status IN ('blocked','at_risk') OR (due_date<CURRENT_DATE AND status NOT IN ('completed','cancelled')))) AS operations_active,
+            (EXISTS(SELECT 1 FROM hr_requisitions WHERE company_id=$1 AND status='open' AND headcount>0) OR EXISTS(SELECT 1 FROM hr_attendance WHERE company_id=$1 AND attendance_date=CURRENT_DATE AND status IN ('absent','half_day')) OR EXISTS(SELECT 1 FROM hr_onboarding_tasks WHERE company_id=$1 AND status='blocked')) AS workforce_active`,[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.operations_active&&check?.workforce_active);
+        }else if(workflow.source_signal==='risk_finance_control_review'){
+          const check=(await client.query(`SELECT EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='risk' AND record_type IN ('risk_register','exception','control') AND status NOT IN ('completed','cancelled')) AS active`,[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.active);
+        }else if(workflow.source_signal==='strategy_execution_alignment_review'){
+          const check=(await client.query(`SELECT
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='strategy' AND record_type IN ('strategic_goal','initiative','milestone') AND (status IN ('blocked','at_risk') OR (due_date<CURRENT_DATE AND status NOT IN ('completed','cancelled')))) AS strategy_active,
+            EXISTS(SELECT 1 FROM department_operational_records WHERE company_id=$1 AND department='operations' AND record_type IN ('operational_task','incident','process') AND status NOT IN ('completed','cancelled')) AS operations_active`,[req.user.company_id])).rows[0];
+          signalStillActive=Boolean(check?.strategy_active&&check?.operations_active);
         }
         if(!signalStillActive)return {status:409,error:'The source dependency is no longer active. Refresh intelligence and propose a new workflow.'};
         for(const department of template.departments)await enforceCompanyPolicy(client,req,{department,action:'workflow.approve',payload:{workflowType:workflow.workflow_type,status:'approved'},evidence:parseJsonArray(workflow.evidence_json)});
