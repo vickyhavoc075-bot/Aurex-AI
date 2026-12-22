@@ -60,8 +60,8 @@ test('default chart of accounts has unique codes and valid account types', () =>
 });
 
 test('maps a pending customer invoice to receivables and revenue', () => {
-  const journal = buildTransactionJournal({id:'tx-1',type:'sales',party:'Customer A',amount:1000,date:'2026-12-12',status:'pending'},'INR');
-  assert.equal(journal.externalReference,'');
+  const journal = buildTransactionJournal({id:'tx-1',type:'sales',party:'Customer A',amount:1000,date:'2026-12-12',status:'pending',reference:'INV-1'},'INR');
+  assert.equal(journal.externalReference,'INV-1');
   assert.equal(journal.sourceType,'customer_invoice');
   assert.deepEqual(journal.lines.map(x=>[x.accountCode,x.debitMinor,x.creditMinor]),[
     ['1100',100000,0],['4000',0,100000]
