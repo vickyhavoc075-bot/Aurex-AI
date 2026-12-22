@@ -31,6 +31,6 @@ import {listOfficeSheets,extractOfficeRows} from '../office-reader.js';
 test('worksheet inspection rejects non-XLSX input before parsing',async()=>{
  await assert.rejects(()=>listOfficeSheets(Buffer.from('not a workbook'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),/signature is invalid/);
 });
-test('worksheet row extraction requires an explicit worksheet selection',async()=>{
- await assert.rejects(()=>extractOfficeRows(Buffer.from('not a workbook'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',''),/signature is invalid/);
+test('worksheet row extraction rejects non-XLSX MIME types',async()=>{
+ await assert.rejects(()=>extractOfficeRows(Buffer.from('not a workbook'),'text/csv',''),/valid XLSX workbook/);
 });
