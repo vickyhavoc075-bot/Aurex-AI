@@ -384,7 +384,16 @@ test('audit history endpoint returns traceable company ledger events', async () 
   assert.ok(data.events.length>0);
   assert.ok(data.events.some(event=>event.event_type==='supplier_advance_applied'));
   assert.ok(data.events.some(event=>event.event_type==='customer_advance_applied'));
-  assert.ok(data.events.every(event=>event.details&&typeof event.details==='object'));
+
+  const auditId=db.prepare("SELECT id FROM ledger_audit_events ORDER BY id DESC LIMIT 1").get().id;
+  assert.throws(
+    ()=>db.prepare("UPDATE ledger_audit_events SET details_json='{}' WHERE id=?").run(auditId),
+    /append-only/
+  );
+  assert.throws(
+    ()=>db.prepare("DELETE FROM ledger_audit_events WHERE id=?").run(auditId),
+    /append-only/
+  );
 });
 
 

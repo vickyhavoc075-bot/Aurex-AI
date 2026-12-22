@@ -129,6 +129,18 @@ test('PostgreSQL Finance migrations apply cleanly in a disposable database', {
     await client.query("INSERT INTO company_finance_preferences(company_id,cash_buffer_minor,collection_speed_days,recurring_flows_json,updated_by) VALUES('tenant-a',0,0,'[]'::jsonb,'user-a')");
     await assert.rejects(client.query("UPDATE company_finance_preferences SET updated_by='user-b' WHERE company_id='tenant-a'"),error=>error.code==='23503');
     await assert.rejects(client.query("UPDATE company_finance_preferences SET recurring_flows_json='{}'::jsonb WHERE company_id='tenant-a'"),error=>error.code==='23514');
+    // Audit history is append-only: corrections must be represented by a new event.
+    await client.query("INSERT INTO ledger_audit_events(company_id,actor_user_id,event_type,entity_id,details_json) VALUES('tenant-a','user-a','audit_immutable_test','audit-entity','{}'::jsonb)");
+    await assert.rejects(
+      client.query("UPDATE ledger_audit_events SET details_json='{\"changed\":true}'::jsonb WHERE company_id='tenant-a' AND event_type='audit_immutable_test'"),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      client.query("DELETE FROM ledger_audit_events WHERE company_id='tenant-a' AND event_type='audit_immutable_test'"),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(client.query("TRUNCATE ledger_audit_events"),error=>error.code==='55000');
+
 
 
 
