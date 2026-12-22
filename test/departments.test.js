@@ -126,3 +126,15 @@ test('verified company intelligence includes permission-filtered nine-department
   assert.ok(intelligence.includes('relationship:\'review_only\''));
   assert.ok(intelligence.includes('these signals are not proof of causation'));
 });
+
+
+test('HR payroll workspace uses the Finance statutory payroll, net-pay and liability lifecycle',()=>{
+  assert.ok(html.includes('/api/finance/payroll/runs'));
+  assert.ok(html.includes('/api/finance/payroll/liabilities'));
+  assert.ok(html.includes('/pay-net'));
+  assert.ok(html.includes('statutoryDueDates'));
+  assert.ok(html.includes('Idempotency-Key'));
+  assert.ok(html.includes('Remit statutory liability'));
+  assert.ok(!html.includes('/api/departments/workforce/payroll-runs'));
+  assert.ok(html.includes('manually assessed income-tax TDS'));
+});
