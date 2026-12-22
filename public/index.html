@@ -1375,18 +1375,18 @@ $('tx-new-client-form').addEventListener('submit',async function(event){
  var profile={name:name,type:'Customer',contact:$('tx-new-client-contact').value.trim(),email:$('tx-new-client-email').value.trim(),phone:$('tx-new-client-phone').value.trim(),taxId:$('tx-new-client-gstin').value.trim(),industry:$('tx-new-client-industry').value.trim(),address:$('tx-new-client-address').value.trim(),website:'',notes:'',tasks:'',activity:[{text:'Customer profile created before invoice',at:new Date().toISOString()}]};
  companyProfiles[name]=profile;
  try{
-  var response=await saveCompanyProfiles();
+  var response=await saveCompanyProfiles(true);
   if(!response||!response.ok)throw new Error('The customer profile could not be saved to the company database. Please retry.');
   renderClientDirectory();renderInvoiceClientOptions(name);$('tx-client-select').value=name;$('tx-party').value=name;
   $('tx-new-client-wrap').hidden=true;$('tx-new-client-form').reset();$('tx-new-client-status').textContent='';
   $('tx-status').textContent='Customer profile saved. Complete the invoice details and record the invoice.';
- }catch(error){delete companyProfiles[name];$('tx-new-client-status').textContent=error.message||'Customer profile could not be saved.';}
+ }catch(error){delete companyProfiles[name];try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(storageError){}$('tx-new-client-status').textContent=error.message||'Customer profile could not be saved.';}
  finally{button.disabled=false;}
 });
 function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
 try{companyProfiles=JSON.parse(localStorage.getItem(clientProfileStorageKey())||'{}')||{}}catch(e){companyProfiles={}}
 renderInvoiceClientOptions();setInvoiceClientMode();
-function saveCompanyProfiles(){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){return Promise.reject(new Error('Could not save company profile in this browser. Storage may be full.'))}return fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).then(async function(response){var data=await response.json().catch(function(){return{}});if(!response.ok)throw new Error(data.error||'Client profiles could not be saved to the company database.');return response;});}
+function saveCompanyProfiles(requireServer){try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(e){if(requireServer)return Promise.reject(new Error('Could not save company profile in this browser. Storage may be full.'));return Promise.resolve(null)}return fetch('/api/clients/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:Object.values(companyProfiles)})}).then(async function(response){var data=await response.json().catch(function(){return{}});if(!response.ok)throw new Error(data.error||'Client profiles could not be saved to the company database.');return response;}).catch(function(error){if(requireServer)throw error;console.warn('BUSINEST client profile sync failed:',error.message);return null;});}
 window.aurexLoadClientProfiles=async function(){try{var key=clientProfileStorageKey(),local={};try{local=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){}var response=await fetch('/api/clients',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error||'Client profiles could not be loaded.');var remote={};(data.clients||[]).forEach(function(profile){remote[profile.name]=profile});companyProfiles=Object.assign({},local,remote);localStorage.setItem(key,JSON.stringify(companyProfiles));if(Object.keys(local).length)saveCompanyProfiles();renderClientDirectory();renderInvoiceClientOptions($('tx-party').value.trim());setInvoiceClientMode()}catch(error){console.warn('BUSINEST client directory sync unavailable:',error.message)}};
 function profileFor(name,type){if(!companyProfiles[name])companyProfiles[name]={name:name,type:type||'Customer / Supplier',contact:'',email:'',phone:'',website:'',industry:'',taxId:'',address:'',notes:'',tasks:'',activity:[]};if(type)companyProfiles[name].type=type;return companyProfiles[name]}
 function ensureInvoiceCompany(name,extracted,kind){
