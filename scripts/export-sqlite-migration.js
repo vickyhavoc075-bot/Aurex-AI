@@ -15,7 +15,11 @@ const tables=[
   'companies','app_users','ai_conversations','company_finance_preferences','company_clients','support_tickets',
   'ledger_accounts','journal_entries','journal_lines','ledger_references','ledger_settlements',
   'ledger_supplier_advance_applications','ledger_customer_advance_applications','ledger_movements','ledger_audit_events',
-  'fixed_assets','bank_reconciliations','bank_reconciliation_lines','company_budgets','autonomy_insights','autonomy_runtime',
+  'fixed_assets','payroll_runs','payroll_run_lines','payroll_statutory_liabilities','payroll_statutory_payments',
+  'payroll_net_payments',
+  'fixed_asset_depreciation_runs','finance_loans','finance_loan_installments','finance_fx_revaluations','finance_credit_debit_notes',
+  'recurring_finance_documents','recurring_finance_document_runs','accounting_periods','finance_idempotency_keys','finance_recovery_operations','finance_backup_restore_drills',
+  'bank_reconciliations','bank_reconciliation_lines','company_budgets','autonomy_insights','autonomy_runtime',
   'company_documents','bank_statement_imports','bank_statement_import_lines','exchange_rates'
 ];
 const manifest={format:'AUREX_SQLITE_POSTGRES_MIGRATION_V1',exportedAt:new Date().toISOString(),companyIds,sessionPolicy:'app_sessions intentionally excluded; all users must sign in again after cutover.',tables:{},objects:{}};
@@ -37,6 +41,7 @@ try {
       const columns=db.prepare('PRAGMA table_info('+table+')').all().map(column=>column.name);
       let rows;
       if(table==='exchange_rates')rows=db.prepare('SELECT * FROM exchange_rates ORDER BY rate_date,base_currency,quote_currency').all();
+      else if(table==='finance_backup_restore_drills')rows=db.prepare('SELECT * FROM finance_backup_restore_drills ORDER BY started_at,id').all();
       else if(table==='companies')rows=db.prepare('SELECT * FROM companies WHERE id IN ('+companyIds.map(()=>'?').join(',')+') ORDER BY id').all(...companyIds);
       else if(columns.includes('company_id'))rows=db.prepare('SELECT * FROM '+table+' WHERE company_id IN ('+companyIds.map(()=>'?').join(',')+') ORDER BY rowid').all(...companyIds);
       else continue;

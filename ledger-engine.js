@@ -61,7 +61,15 @@ export function validateJournalEntry(entry) {
     return { accountCode, debitMinor, creditMinor, memo: String(line.memo || '').slice(0,240) };
   });
   if (debits <= 0 || debits !== credits) throw new Error('Journal entry is not balanced: total debits must equal total credits.');
-  return { date, currency, sourceType, sourceId, description, counterparty:String(entry.counterparty||'').trim().slice(0,120), externalReference:String(entry.externalReference||'').trim().slice(0,120), lines, totalDebitMinor: debits, totalCreditMinor: credits };
+  const transactionCurrency=String(entry.transactionCurrency||currency).toUpperCase();
+  const exchangeRate=entry.exchangeRate==null?null:Number(entry.exchangeRate);
+  const foreignTotalMinor=entry.foreignTotalMinor==null?null:Number(entry.foreignTotalMinor);
+  const fxRateSource=entry.fxRateSource==null?null:String(entry.fxRateSource);
+  const fxRateDate=entry.fxRateDate==null?null:String(entry.fxRateDate);
+  const fxRateFetchedAt=entry.fxRateFetchedAt==null?null:String(entry.fxRateFetchedAt);
+  if(transactionCurrency!==currency&&(!Number.isFinite(exchangeRate)||exchangeRate<=0||!Number.isSafeInteger(foreignTotalMinor)||foreignTotalMinor<=0||!fxRateSource||!/^\d{4}-\d{2}-\d{2}$/.test(fxRateDate)||!fxRateFetchedAt)) throw new Error('Foreign-currency journals require a positive verified rate, source, rate date, fetch timestamp and foreign amount.');
+  if(transactionCurrency===currency&&(exchangeRate!==null||foreignTotalMinor!==null||fxRateSource!==null||fxRateDate!==null||fxRateFetchedAt!==null)) throw new Error('Base-currency journals must not include foreign exchange metadata.');
+  return { date, currency, transactionCurrency, exchangeRate, foreignTotalMinor, fxRateSource, fxRateDate, fxRateFetchedAt, sourceType, sourceId, description, counterparty:String(entry.counterparty||'').trim().slice(0,120), externalReference:String(entry.externalReference||'').trim().slice(0,120), lines, totalDebitMinor: debits, totalCreditMinor: credits };
 }
 
 export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
@@ -89,6 +97,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '2150', name: 'TDS payable / withholding liability', type: 'liability', normalBalance: 'credit' },
   { code: '2160', name: 'Employee payroll deductions payable', type: 'liability', normalBalance: 'credit' },
   { code: '2170', name: 'Employer payroll contributions payable', type: 'liability', normalBalance: 'credit' },
+  { code: '2180', name: 'Net payroll payable', type: 'liability', normalBalance: 'credit' },
   { code: '2200', name: 'Customer advances', type: 'liability', normalBalance: 'credit' },
   { code: '2300', name: 'Loans payable', type: 'liability', normalBalance: 'credit' },
   { code: '3000', name: 'Owner capital', type: 'equity', normalBalance: 'credit' },
@@ -98,11 +107,13 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
   { code: '4050', name: 'Sales returns and allowances', type: 'contra_income', normalBalance: 'debit' },
   { code: '4100', name: 'Other income', type: 'income', normalBalance: 'credit' },
   { code: '4200', name: 'Gain on disposal of assets', type: 'income', normalBalance: 'credit' },
+  { code: '4300', name: 'Foreign exchange gain', type: 'income', normalBalance: 'credit' },
   { code: '5000', name: 'Cost of goods sold', type: 'expense', normalBalance: 'debit' },
   { code: '5100', name: 'Operating expenses', type: 'expense', normalBalance: 'debit' },
   { code: '5200', name: 'Tax expense', type: 'expense', normalBalance: 'debit' },
   { code: '5300', name: 'Depreciation expense', type: 'expense', normalBalance: 'debit' },
   { code: '5400', name: 'Loss on disposal of assets', type: 'expense', normalBalance: 'debit' },
+  { code: '5450', name: 'Foreign exchange loss', type: 'expense', normalBalance: 'debit' },
   { code: '5500', name: 'Loan interest expense', type: 'expense', normalBalance: 'debit' },
   { code: '5600', name: 'Salaries and wages expense', type: 'expense', normalBalance: 'debit' },
   { code: '5610', name: 'Employer payroll contributions expense', type: 'expense', normalBalance: 'debit' }
@@ -112,13 +123,23 @@ export const DEFAULT_CHART_OF_ACCOUNTS = Object.freeze([
 export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) throw new Error('A transaction is required.');
   const type = String(transaction.type || '');
-  const amount = Number(transaction.amount);
+  let amount = Number(transaction.amount);
   const date = String(transaction.date || '').slice(0,10);
   const party = String(transaction.party || '').trim().slice(0,120);
   const sourceId = String(transaction.id || '').trim().slice(0,120);
   const baseCurrency = String(companyCurrency || 'INR').toUpperCase();
   const requestedCurrency = transaction.currency == null ? baseCurrency : String(transaction.currency).toUpperCase();
-  if (requestedCurrency !== baseCurrency) throw new Error('Transaction currency must match the company base currency. Multi-currency accounting is not enabled yet.');
+  let fxMetadata=null;
+  if(requestedCurrency!==baseCurrency){
+    const fx=transaction.fxRate;
+    const rate=Number(fx?.rate),rateDate=String(fx?.rateDate||''),source=String(fx?.source||''),fetchedAt=String(fx?.fetchedAt||'');
+    if(!Number.isFinite(rate)||rate<=0||fx?.stale===true||!source||!/^\d{4}-\d{2}-\d{2}$/.test(rateDate)||!fetchedAt||fx?.base!==requestedCurrency||fx?.quote!==baseCurrency) throw new Error('Foreign-currency posting requires a fresh, dated exchange rate from the configured reference-rate provider. Refresh the rate and retry.');
+    const foreignTotalMinor=toMinorUnits(amount,requestedCurrency);
+    const convert=value=>value==null||value===''?value:Number(value)*rate;
+    transaction={...transaction,currency:baseCurrency,amount:convert(transaction.amount),taxAmount:convert(transaction.taxAmount),interestAmount:convert(transaction.interestAmount),tdsAmount:convert(transaction.tdsAmount),gstCreditUsed:convert(transaction.gstCreditUsed),assetCost:convert(transaction.assetCost),accumulatedDepreciation:convert(transaction.accumulatedDepreciation)};
+    amount=Number(transaction.amount);
+    fxMetadata={transactionCurrency:requestedCurrency,foreignTotalMinor,exchangeRate:rate,fxRateSource:source,fxRateDate:rateDate,fxRateFetchedAt:fetchedAt};
+  }
   const currency = baseCurrency;
   const taxAmount = transaction.taxAmount == null || transaction.taxAmount === '' ? 0 : Number(transaction.taxAmount);
   const interestAmount = transaction.interestAmount == null || transaction.interestAmount === '' ? 0 : Number(transaction.interestAmount);
@@ -325,5 +346,5 @@ export function buildTransactionJournal(transaction, companyCurrency = 'INR') {
   } else {
     throw new Error('This transaction type does not have an approved ledger mapping yet. No financial record can be posted safely.');
   }
-  return validateJournalEntry({date,currency,sourceType,sourceId,description,counterparty:party,externalReference:reference,lines});
+  return validateJournalEntry({date,currency,...(fxMetadata||{}),sourceType,sourceId,description,counterparty:party,externalReference:reference,lines});
 }

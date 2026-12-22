@@ -116,8 +116,20 @@ test('rejects invalid tax amounts and tax on settlement entries', () => {
   assert.throws(() => buildTransactionJournal({id:'tx-tax-receipt',type:'received',party:'Customer C',amount:100,taxAmount:10,date:'2026-12-12',status:'completed'}),/belongs on the original invoice/i);
 });
 
-test('rejects transactions in a different currency from the company base currency', () => {
-  assert.throws(() => buildTransactionJournal({id:'tx-usd',type:'sales',party:'Customer D',amount:100,date:'2026-12-12',status:'pending',currency:'USD'},'INR'),/must match the company base currency/i);
+test('rejects foreign-currency transactions without dated provider rate evidence', () => {
+  assert.throws(() => buildTransactionJournal({id:'tx-usd',type:'sales',party:'Customer D',amount:100,date:'2026-12-12',status:'pending',currency:'USD'},'INR'),/fresh, dated exchange rate/i);
+});
+
+test('converts a foreign-currency invoice into functional currency and retains source evidence', () => {
+  const journal=buildTransactionJournal({id:'tx-usd-fx',type:'sales',party:'Customer D',amount:100,date:'2026-12-12',status:'pending',currency:'USD',
+    fxRate:{base:'USD',quote:'INR',rate:83.25,rateDate:'2026-12-11',source:'Frankfurter / ECB reference rates',fetchedAt:'2026-12-12T00:00:00.000Z',stale:false}},'INR');
+  assert.equal(journal.currency,'INR');
+  assert.equal(journal.transactionCurrency,'USD');
+  assert.equal(journal.foreignTotalMinor,10000);
+  assert.equal(journal.exchangeRate,83.25);
+  assert.equal(journal.fxRateSource,'Frankfurter / ECB reference rates');
+  assert.equal(journal.totalDebitMinor,832500);
+  assert.equal(journal.totalCreditMinor,832500);
 });
 
 test('posts supplier tax to expense when tax is not recoverable', () => {

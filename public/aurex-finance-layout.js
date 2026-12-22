@@ -484,7 +484,255 @@
     ['gross','employeeDeductions','employerContributions'].forEach(key=>runForm.elements[key].addEventListener('input',updatePayrollPreview));
     runForm.addEventListener('submit',async event=>{event.preventDefault();const gross=Number(runForm.elements.gross.value),deductions=Number(runForm.elements.employeeDeductions.value||0),employer=Number(runForm.elements.employerContributions.value||0),date=runForm.elements.date.value,dueDate=runForm.elements.dueDate.value,reference=runForm.elements.reference.value.trim();if(!reference||!date||!dueDate||!Number.isFinite(gross)||gross<=0||!Number.isFinite(deductions)||deductions<0||deductions>=gross||!Number.isFinite(employer)||employer<0){runStatus.textContent='Check the payroll reference, dates and amounts. No journal was posted.';return}if(dueDate<date){runStatus.textContent='Statutory due date cannot be before the payroll payment date.';return}if(!window.confirm('Post this verified payroll run?\n\nReference: '+reference+'\nGross payroll: '+payrollMoney(gross)+'\nNet salary paid: '+payrollMoney(gross-deductions)+'\nEmployee deductions payable: '+payrollMoney(deductions)+'\nEmployer contributions payable: '+payrollMoney(employer)+'\nTotal employer cost: '+payrollMoney(gross+employer)+'\n\nThis records the net salary cash payment and leaves statutory amounts as liabilities.'))return;const button=runForm.querySelector('button[type=submit]');button.disabled=true;runStatus.textContent='Posting payroll journal…';try{const id='payroll-'+(window.crypto?.randomUUID?window.crypto.randomUUID():Date.now()+'-'+Math.random());const response=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:{id,type:'payroll',party:'Payroll',amount:gross,employeeDeductions:deductions,employerContributions:employer,date,dueDate,expectedDate:dueDate,reference,cashAccountCode:runForm.elements.cashAccountCode.value,status:'completed',currency:window.aurexFxState?.base||'INR'}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Payroll could not be posted.');runStatus.textContent='Payroll run posted. Net salary cash outflow recorded; statutory balances remain payable. Journal '+data.journalId+'.';runForm.reset();runForm.elements.date.value=today;updatePayrollPreview();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){runStatus.textContent=error.message}finally{button.disabled=false}});
     remitForm.addEventListener('submit',async event=>{event.preventDefault();const reference=remitForm.elements.reference.value.trim(),date=remitForm.elements.date.value,employee=Number(remitForm.elements.employeePayment.value||0),employer=Number(remitForm.elements.employerPayment.value||0),amount=employee+employer;if(!reference||!date||!Number.isFinite(employee)||employee<0||!Number.isFinite(employer)||employer<0||amount<=0){remitStatus.textContent='Enter the payroll reference, date and a positive remittance amount.';return}if(!window.confirm('Record payroll statutory remittance?\n\nReference: '+reference+'\nEmployee deductions: '+payrollMoney(employee)+'\nEmployer contributions: '+payrollMoney(employer)+'\nTotal cash payment: '+payrollMoney(amount)))return;const button=remitForm.querySelector('button[type=submit]');button.disabled=true;remitStatus.textContent='Posting statutory remittance…';try{const id='payroll-remit-'+(window.crypto?.randomUUID?window.crypto.randomUUID():Date.now()+'-'+Math.random());const response=await fetch('/api/ledger/post-transaction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transaction:{id,type:'payroll-settlement',party:'Payroll',amount,employeeDeductionPayment:employee,employerContributionPayment:employer,date,reference,cashAccountCode:remitForm.elements.cashAccountCode.value,status:'completed',currency:window.aurexFxState?.base||'INR'}})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Payroll remittance could not be posted.');remitStatus.textContent='Statutory remittance recorded. Payroll liabilities reduced. Journal '+data.journalId+'.';remitForm.reset();remitForm.elements.date.value=today;await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){remitStatus.textContent=error.message}finally{button.disabled=false}});
-    panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),payrollCard,ledger);
+
+    payrollCard.hidden=true;
+    const payrollLifecycleCard=document.createElement('section');payrollLifecycleCard.className='card finance-payroll-lifecycle';
+    payrollLifecycleCard.innerHTML=`
+      <div class="company-head"><div><h3>Payroll lifecycle</h3><p class="sub">Create a draft, approve and post accruals, then record salary and statutory payments separately.</p></div></div>
+      <form data-payroll-create class="finance-payroll-form">
+        <h4>Create monthly payroll draft · multiple employees</h4>
+        <div class="settings-grid"><label>Payroll period start<input name="periodStart" type="date" required></label><label>Payroll period end<input name="periodEnd" type="date" required></label><label>Salary payment date<input name="paymentDate" type="date" required></label></div>
+        <div data-payroll-employee-rows><div class="finance-payroll-employee-row" data-employee-row>
+          <div class="settings-grid"><label>Employee ID<input name="employeeId" required maxlength="120" placeholder="Employee record ID"></label><label>Gross monthly wages (₹)<input name="gross" type="number" min="0.01" step="0.01" required></label><label>PF wages (₹)<input name="pfWages" type="number" min="0" step="0.01" value="0"></label><label>ESI wages (₹)<input name="esiWages" type="number" min="0" step="0.01" value="0"></label><label>ESI daily wages (₹)<input name="esiDailyWage" type="number" min="0" step="0.01" placeholder="Optional for ₹176/day exemption"></label><label>State code<input name="stateCode" required maxlength="2" placeholder="KA"></label><label>Income-tax TDS (₹)<input name="tds" type="number" min="0" step="0.01" value="0"></label></div>
+          <div class="finance-payroll-flags"><label><input name="pfCovered" type="checkbox"> PF covered</label><label><input name="esiCovered" type="checkbox"> ESI covered</label><label><input name="esiCoverageContinues" type="checkbox"> ESI contribution period continues</label><label><input name="disability" type="checkbox"> ESI disability ceiling applies</label><button type="button" class="btn ghost" data-remove-employee>Remove employee</button></div>
+        </div></div>
+        <button type="button" class="btn ghost" data-add-employee>Add employee</button>
+        <h4>Statutory due dates</h4>
+        <div class="settings-grid">
+          <label>EPFO due date<input name="epfoDue" type="date"></label>
+          <label>ESIC due date<input name="esicDue" type="date"></label>
+          <label>Professional tax due date<input name="ptDue" type="date"></label>
+          <label>Income-tax TDS due date<input name="tdsDue" type="date"></label>
+        </div>
+        <button class="btn" type="submit">Create payroll draft</button><p class="sub" role="status" data-payroll-create-status></p>
+      </form>
+      <div class="finance-payroll-divider"></div>
+      <div class="finance-payroll-lifecycle-list"><h4>Payroll runs</h4><div data-payroll-runs>Loading payroll runs…</div></div>
+      <div class="finance-payroll-divider"></div>
+      <form data-payroll-net-pay class="finance-payroll-form">
+        <h4>Record confirmed net-salary bank payment</h4>
+        <div class="settings-grid">
+          <label>Posted payroll run<select name="runId" required><option value="">Select a posted run</option></select></label>
+          <label>Amount to pay (minor units)<input name="amountMinor" type="number" min="1" step="1" required></label>
+          <label>Payment date<input name="paymentDate" type="date" required></label>
+          <label>Bank account<select name="cashAccountCode"><option value="1010">Current bank account</option><option value="1000">Cash and bank control</option><option value="1020">Cash in hand</option></select></label>
+          <label>Bank reference<input name="paymentReference" required maxlength="120" placeholder="UTR / bank reference"></label>
+        </div>
+        <button class="btn ghost" type="submit">Record salary payment</button><p class="sub" role="status" data-payroll-net-status></p>
+      </form>
+      <div class="finance-payroll-divider"></div>
+      <form data-payroll-statutory-pay class="finance-payroll-form">
+        <h4>Record confirmed statutory remittance</h4>
+        <div class="settings-grid">
+          <label>Statutory liability<select name="liabilityId" required><option value="">Select an outstanding liability</option></select></label>
+          <label>Employee portion (minor units)<input name="employeeAmountMinor" type="number" min="0" step="1" value="0" required></label>
+          <label>Employer portion (minor units)<input name="employerAmountMinor" type="number" min="0" step="1" value="0" required></label>
+          <label>Payment date<input name="paymentDate" type="date" required></label>
+          <label>Bank account<select name="cashAccountCode"><option value="1010">Current bank account</option><option value="1000">Cash and bank control</option><option value="1020">Cash in hand</option></select></label>
+          <label>Remittance reference<input name="paymentReference" required maxlength="120" placeholder="Challan / bank reference"></label>
+        </div>
+        <button class="btn ghost" type="submit">Record statutory payment</button><p class="sub" role="status" data-payroll-statutory-status></p>
+      </form>`;
+    const lifecycleStyle=document.createElement('style');
+    lifecycleStyle.textContent='.finance-payroll-lifecycle{margin:0 0 14px;padding:15px}.finance-payroll-lifecycle h3{margin:0;font:600 16px Georgia,serif}.finance-payroll-lifecycle h4{margin:12px 0 8px;font-size:12px;color:var(--ink)}.finance-payroll-lifecycle .settings-grid{margin-bottom:10px}.finance-payroll-lifecycle label{display:grid;gap:5px;color:var(--mute);font-size:11px}.finance-payroll-lifecycle input,.finance-payroll-lifecycle select{min-width:0;width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.finance-payroll-flags{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}.finance-payroll-flags label{display:flex;align-items:center;gap:6px}.finance-payroll-flags input{width:auto;height:auto}.finance-payroll-employee-row{padding:10px 0;border-bottom:1px solid var(--line)}.finance-payroll-run{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.finance-payroll-run p{margin:3px 0;color:var(--mute);font-size:11px}.finance-payroll-run-actions{display:flex;gap:6px;flex-wrap:wrap}.finance-payroll-run-actions button{font-size:11px;padding:7px 9px}';
+    document.head.append(lifecycleStyle);
+    const payrollCreateForm=payrollLifecycleCard.querySelector('[data-payroll-create]'),payrollRunsHost=payrollLifecycleCard.querySelector('[data-payroll-runs]');
+    const payrollNetForm=payrollLifecycleCard.querySelector('[data-payroll-net-pay]'),payrollStatutoryForm=payrollLifecycleCard.querySelector('[data-payroll-statutory-pay]');
+    const payrollCreateStatus=payrollLifecycleCard.querySelector('[data-payroll-create-status]'),payrollNetStatus=payrollLifecycleCard.querySelector('[data-payroll-net-status]'),payrollStatutoryStatus=payrollLifecycleCard.querySelector('[data-payroll-statutory-status]');
+    const payrollToday=new Date().toISOString().slice(0,10);
+    payrollCreateForm.elements.periodStart.value=payrollToday.slice(0,8)+'01';payrollCreateForm.elements.periodEnd.value=new Date(Date.UTC(Number(payrollToday.slice(0,4)),Number(payrollToday.slice(5,7)),0)).toISOString().slice(0,10);
+    payrollCreateForm.elements.paymentDate.value=payrollToday;payrollNetForm.elements.paymentDate.value=payrollToday;payrollStatutoryForm.elements.paymentDate.value=payrollToday;
+    function lifecycleMinor(value){return Math.round((Number(value||0)+Number.EPSILON)*100)}
+    async function payrollApi(url,options={}){const response=await fetch(url,{...options,headers:{Accept:'application/json',...(options.headers||{})}});const data=await response.json();if(!response.ok)throw new Error(data.error||'Payroll operation failed.');return data}
+    async function refreshPayrollLifecycle(){
+      payrollRunsHost.textContent='Loading payroll runs…';
+      try{
+        const [runsData,liabilityData]=await Promise.all([payrollApi('/api/finance/payroll/runs'),payrollApi('/api/finance/payroll/liabilities')]);
+        const runs=runsData.runs||[],liabilities=liabilityData.liabilities||[];
+        payrollNetForm.dataset.runs=JSON.stringify(runs);
+        payrollRunsHost.replaceChildren();
+        if(!runs.length){payrollRunsHost.textContent='No payroll runs recorded yet.';}
+        runs.forEach(run=>{
+          const item=document.createElement('div');item.className='finance-payroll-run';
+          const copy=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('p');
+          title.textContent=String(run.period_start).slice(0,10)+' – '+String(run.period_end).slice(0,10)+' · '+run.status;
+          detail.textContent='Gross '+payrollMoney(Number(run.gross_pay_minor)/100)+' · Net payable '+payrollMoney(Number(run.net_pay_minor)/100)+' · Paid '+payrollMoney(Number(run.net_paid_minor||0)/100);
+          copy.append(title,detail);const actions=document.createElement('div');actions.className='finance-payroll-run-actions';
+          if(run.status==='draft'||run.status==='approved'){
+            const action=document.createElement('button');action.type='button';action.className='btn ghost';action.textContent=run.status==='draft'?'Approve':'Post';
+            action.addEventListener('click',async()=>{action.disabled=true;try{if(run.status==='draft')await payrollApi('/api/finance/payroll/runs/'+encodeURIComponent(run.id)+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});else await payrollApi('/api/finance/payroll/runs/'+encodeURIComponent(run.id)+'/post',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await refreshPayrollLifecycle();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){payrollCreateStatus.textContent=error.message;action.disabled=false;}});
+            actions.append(action);
+          }
+          item.append(copy,actions);payrollRunsHost.append(item);
+        });
+        const runSelect=payrollNetForm.elements.runId;runSelect.replaceChildren(new Option('Select a posted run',''));
+        runs.filter(run=>['posted','paid'].includes(run.status)&&Number(run.net_pay_minor)>Number(run.net_paid_minor||0)).forEach(run=>runSelect.add(new Option(String(run.period_start).slice(0,10)+' · remaining '+payrollMoney((Number(run.net_pay_minor)-Number(run.net_paid_minor||0))/100),run.id)));
+        const liabilitySelect=payrollStatutoryForm.elements.liabilityId;liabilitySelect.replaceChildren(new Option('Select an outstanding liability',''));
+        liabilities.filter(row=>Number(row.outstanding_minor)>0&&['posted','paid'].includes(row.payroll_status)).forEach(row=>liabilitySelect.add(new Option(row.authority_code+' · '+row.liability_type+' · due '+String(row.due_date).slice(0,10)+' · remaining '+payrollMoney(Number(row.outstanding_minor)/100),row.id)));
+        payrollStatutoryForm.dataset.liabilities=JSON.stringify(liabilities);
+      }catch(error){payrollRunsHost.textContent=error.message}
+    }
+    const employeeRowsHost=payrollLifecycleCard.querySelector('[data-payroll-employee-rows]');
+    payrollLifecycleCard.querySelector('[data-add-employee]').addEventListener('click',()=>{
+      if(employeeRowsHost.querySelectorAll('[data-employee-row]').length>=500)return;
+      const clone=employeeRowsHost.querySelector('[data-employee-row]').cloneNode(true);
+      clone.querySelectorAll('input').forEach(input=>{if(input.type==='checkbox')input.checked=false;else input.value=input.name==='pfWages'||input.name==='esiWages'||input.name==='tds'?'0':'';});
+      employeeRowsHost.append(clone);
+    });
+    employeeRowsHost.addEventListener('click',event=>{
+      const remove=event.target.closest('[data-remove-employee]');if(!remove)return;
+      const rows=employeeRowsHost.querySelectorAll('[data-employee-row]');if(rows.length>1)remove.closest('[data-employee-row]').remove();
+    });
+    payrollCreateForm.addEventListener('submit',async event=>{
+      event.preventDefault();const v=payrollCreateForm.elements;
+      const employees=Array.from(payrollCreateForm.querySelectorAll('[data-employee-row]')).map(row=>{
+        const field=name=>row.querySelector('[name="'+name+'"]');
+        const gross=lifecycleMinor(field('gross').value),pf=lifecycleMinor(field('pfWages').value),esi=lifecycleMinor(field('esiWages').value),tds=lifecycleMinor(field('tds').value),daily=field('esiDailyWage').value.trim()===''?null:lifecycleMinor(field('esiDailyWage').value);
+        return {employeeId:field('employeeId').value.trim(),gross,pf,esi,tds,daily,stateCode:field('stateCode').value.trim().toUpperCase(),pfCovered:field('pfCovered').checked,esiCovered:field('esiCovered').checked,esiCoverageContinues:field('esiCoverageContinues').checked,employeeWithDisability:field('disability').checked};
+      });
+      if(!employees.length||employees.some(row=>!row.employeeId||!row.stateCode||row.gross<=0||row.tds>row.gross)||new Set(employees.map(row=>row.employeeId)).size!==employees.length){payrollCreateStatus.textContent='Enter distinct employee IDs, state codes and valid payroll amounts for every employee.';return;}
+      const dueDates={EPFO:v.epfoDue.value,ESIC:v.esicDue.value,KARNATAKA_COMMERCIAL_TAXES:v.ptDue.value,INCOME_TAX:v.tdsDue.value};
+      const payload={periodStart:v.periodStart.value,periodEnd:v.periodEnd.value,paymentDate:v.paymentDate.value,statutoryDueDates:dueDates,
+        employees:employees.map(row=>({employeeId:row.employeeId,earnings:[{code:'gross_salary',amountMinor:row.gross}],pfWagesMinor:row.pf,esiWagesMinor:row.esi,stateCode:row.stateCode,pfCovered:row.pfCovered,esiCovered:row.esiCovered,esiCoverageContinues:row.esiCoverageContinues,dailyWageMinor:row.daily,employeeWithDisability:row.employeeWithDisability,incomeTaxTdsMinor:row.tds}))};
+      const button=payrollCreateForm.querySelector('button[type=submit]');button.disabled=true;payrollCreateStatus.textContent='Creating payroll draft…';
+      try{const data=await payrollApi('/api/finance/payroll/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});payrollCreateStatus.textContent='Draft created · '+data.id+' · Net pay '+payrollMoney(data.netPayMinor/100)+'. Approve and post it below.';await refreshPayrollLifecycle();}
+      catch(error){payrollCreateStatus.textContent=error.message}finally{button.disabled=false;}
+    });
+    payrollNetForm.elements.runId.addEventListener('change',()=>{const runs=JSON.parse(payrollNetForm.dataset.runs||'[]'),run=runs.find(item=>item.id===payrollNetForm.elements.runId.value);if(run)payrollNetForm.elements.amountMinor.value=Math.max(0,Number(run.net_pay_minor)-Number(run.net_paid_minor||0));});
+    payrollNetForm.addEventListener('submit',async event=>{
+      event.preventDefault();const v=payrollNetForm.elements,runId=v.runId.value,amount=Number(v.amountMinor.value);
+      if(!runId||!Number.isSafeInteger(amount)||amount<=0||!v.paymentDate.value||!v.paymentReference.value.trim()){payrollNetStatus.textContent='Select a payroll run and enter the payment amount and bank reference.';return;}
+      if(!window.confirm('Record this already-confirmed net-salary bank payment? This does not initiate a bank transfer.'))return;
+      const button=payrollNetForm.querySelector('button[type=submit]');button.disabled=true;
+      try{await payrollApi('/api/finance/payroll/runs/'+encodeURIComponent(runId)+'/pay-net',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':window.crypto?.randomUUID?window.crypto.randomUUID():String(Date.now())},body:JSON.stringify({amountMinor:amount,paymentDate:v.paymentDate.value,cashAccountCode:v.cashAccountCode.value,paymentReference:v.paymentReference.value.trim()})});payrollNetStatus.textContent='Salary payment journal recorded.';await refreshPayrollLifecycle();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}
+      catch(error){payrollNetStatus.textContent=error.message}finally{button.disabled=false;}
+    });
+    payrollStatutoryForm.elements.liabilityId.addEventListener('change',()=>{
+      const rows=JSON.parse(payrollStatutoryForm.dataset.liabilities||'[]'),row=rows.find(item=>item.id===payrollStatutoryForm.elements.liabilityId.value);
+      if(!row)return;payrollStatutoryForm.elements.employeeAmountMinor.value=Math.max(0,Number(row.employee_assessed_minor||0)-Number(row.employee_paid_minor||0));
+      payrollStatutoryForm.elements.employerAmountMinor.value=Math.max(0,Number(row.employer_assessed_minor||0)-Number(row.employer_paid_minor||0));
+    });
+    payrollStatutoryForm.addEventListener('submit',async event=>{
+      event.preventDefault();const v=payrollStatutoryForm.elements,liabilityId=v.liabilityId.value,employee=Number(v.employeeAmountMinor.value),employer=Number(v.employerAmountMinor.value);
+      if(!liabilityId||!Number.isSafeInteger(employee)||employee<0||!Number.isSafeInteger(employer)||employer<0||employee+employer<=0||!v.paymentDate.value||!v.paymentReference.value.trim()){payrollStatutoryStatus.textContent='Select a liability and enter a valid remittance split and bank reference.';return;}
+      if(!window.confirm('Record this already-confirmed statutory remittance? This does not initiate a bank transfer.'))return;
+      const button=payrollStatutoryForm.querySelector('button[type=submit]');button.disabled=true;
+      try{await payrollApi('/api/finance/payroll/liabilities/'+encodeURIComponent(liabilityId)+'/pay',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':window.crypto?.randomUUID?window.crypto.randomUUID():String(Date.now())},body:JSON.stringify({employeeAmountMinor:employee,employerAmountMinor:employer,paymentDate:v.paymentDate.value,cashAccountCode:v.cashAccountCode.value,paymentReference:v.paymentReference.value.trim()})});payrollStatutoryStatus.textContent='Statutory remittance journal recorded.';await refreshPayrollLifecycle();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}
+      catch(error){payrollStatutoryStatus.textContent=error.message}finally{button.disabled=false;}
+    });
+
+    const financeControlsCard=document.createElement('section');financeControlsCard.className='card finance-controls-card';
+    financeControlsCard.innerHTML=`
+      <div class="company-head"><div><h3>Accounting controls</h3><p class="sub">Manage financial periods, year-end close and evidence-backed foreign-exchange revaluation.</p></div></div>
+      <details open><summary>Financial periods & year-end close</summary>
+        <form data-period-create class="finance-payroll-form">
+          <div class="settings-grid"><label>Period name<input name="periodName" required maxlength="80" placeholder="FY 2026–27"></label><label>Start date<input name="startDate" type="date" required></label><label>End date<input name="endDate" type="date" required></label></div>
+          <button class="btn ghost" type="submit">Create open period</button><p class="sub" role="status" data-period-create-status></p>
+        </form>
+        <div data-period-list>Loading accounting periods…</div>
+        <label class="finance-year-end-flag"><input type="checkbox" data-year-end-close> Include year-end profit/loss transfer to retained earnings when closing a period</label>
+        <p class="sub" role="status" data-period-close-status></p>
+      </details>
+      <div class="finance-payroll-divider"></div>
+      <details><summary>Foreign-currency revaluation</summary>
+        <form data-fx-revalue class="finance-payroll-form">
+          <div class="settings-grid">
+            <label>Foreign currency<input name="foreignCurrency" maxlength="3" required placeholder="USD"></label>
+            <label>Monetary asset/liability account<input name="accountCode" maxlength="30" required placeholder="e.g. 1100"></label>
+            <label>Foreign balance (minor units)<input name="foreignBalanceMinor" type="number" min="1" step="1" required></label>
+            <label>Prior valuation date<input name="priorDate" type="date" required></label>
+            <label>Closing valuation date<input name="valuationDate" type="date" required></label>
+            <label>Balance source<select name="balanceSource" required><option value="">Select reconciled source</option><option value="bank_statement">Bank statement</option><option value="customer_subledger">Customer subledger</option><option value="supplier_subledger">Supplier subledger</option><option value="loan_register">Loan register</option><option value="manual_reconciled">Manually reconciled schedule</option></select></label>
+            <label>Evidence / statement reference<input name="evidenceReference" maxlength="240" required placeholder="Statement or reconciliation ID"></label>
+          </div>
+          <button class="btn ghost" type="submit">Calculate and post FX revaluation</button><p class="sub" role="status" data-fx-status></p>
+        </form>
+      </details>`;
+    const financeControlsStyle=document.createElement('style');financeControlsStyle.textContent='.finance-controls-card{margin:0 0 14px;padding:15px}.finance-controls-card h3{margin:0;font:600 16px Georgia,serif}.finance-controls-card details{margin-top:12px}.finance-controls-card summary{cursor:pointer;color:var(--ink);font-size:12px;font-weight:600}.finance-controls-card .settings-grid{margin:10px 0}.finance-controls-card label{display:grid;gap:5px;color:var(--mute);font-size:11px}.finance-controls-card input,.finance-controls-card select{min-width:0;width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.finance-controls-card .finance-year-end-flag{display:flex;align-items:center;gap:7px;margin:10px 0}.finance-controls-card .finance-year-end-flag input{width:auto;height:auto}.finance-period-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.finance-period-row small{display:block;color:var(--mute)}';
+    document.head.append(financeControlsStyle);
+    const periodCreateForm=financeControlsCard.querySelector('[data-period-create]'),periodList=financeControlsCard.querySelector('[data-period-list]');
+    const periodCreateStatus=financeControlsCard.querySelector('[data-period-create-status]'),periodCloseStatus=financeControlsCard.querySelector('[data-period-close-status]');
+    const fxForm=financeControlsCard.querySelector('[data-fx-revalue]'),fxStatus=financeControlsCard.querySelector('[data-fx-status]');
+    async function refreshAccountingPeriods(){
+      try{const data=await payrollApi('/api/finance/periods');periodList.replaceChildren();const periods=data.periods||[];if(!periods.length){periodList.textContent='No accounting periods have been created.';return;}
+        periods.forEach(period=>{const row=document.createElement('div');row.className='finance-period-row';const copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=period.period_name+' · '+period.status;meta.textContent=String(period.start_date).slice(0,10)+' to '+String(period.end_date).slice(0,10);copy.append(title,meta);row.append(copy);
+          if(['open','reopened'].includes(period.status)){const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='Close period';button.addEventListener('click',async()=>{if(!window.confirm('Check blockers and close '+period.period_name+'?'))return;button.disabled=true;try{const result=await payrollApi('/api/finance/periods/'+encodeURIComponent(period.id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({yearEndClose:financeControlsCard.querySelector('[data-year-end-close]').checked})});periodCloseStatus.textContent='Period closed. '+(result.closingJournalId?'Year-end journal '+result.closingJournalId:'No year-end journal requested.');await refreshAccountingPeriods();}catch(error){periodCloseStatus.textContent=error.message;}finally{button.disabled=false;}});row.append(button);}periodList.append(row);});
+      }catch(error){periodList.textContent=error.message;}
+    }
+    periodCreateForm.addEventListener('submit',async event=>{event.preventDefault();const v=periodCreateForm.elements;const button=periodCreateForm.querySelector('button[type=submit]');button.disabled=true;try{await payrollApi('/api/finance/periods',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({periodName:v.periodName.value.trim(),startDate:v.startDate.value,endDate:v.endDate.value})});periodCreateStatus.textContent='Accounting period created.';await refreshAccountingPeriods();}catch(error){periodCreateStatus.textContent=error.message;}finally{button.disabled=false;}});
+    fxForm.addEventListener('submit',async event=>{event.preventDefault();const v=fxForm.elements,foreignBalanceMinor=Number(v.foreignBalanceMinor.value);if(!Number.isSafeInteger(foreignBalanceMinor)||foreignBalanceMinor<=0){fxStatus.textContent='Foreign balance must be a positive integer in minor units.';return;}if(!window.confirm('Fetch historical Frankfurter/ECB reference rates, calculate the FX difference and post the balanced revaluation journal?'))return;const button=fxForm.querySelector('button[type=submit]');button.disabled=true;fxStatus.textContent='Fetching verified historical rates…';try{const result=await payrollApi('/api/finance/fx/revalue',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({foreignCurrency:v.foreignCurrency.value.trim().toUpperCase(),accountCode:v.accountCode.value.trim(),foreignBalanceMinor,priorDate:v.priorDate.value,valuationDate:v.valuationDate.value,balanceSource:v.balanceSource.value,evidenceReference:v.evidenceReference.value.trim()})});fxStatus.textContent='FX journal posted · '+result.journalId+' · '+result.rateSource+' · Difference '+result.differenceBaseMinor+' base-currency minor units.';await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){fxStatus.textContent=error.message;}finally{button.disabled=false;}});
+
+    const financeSchedulesCard=document.createElement('section');financeSchedulesCard.className='card finance-controls-card';
+    financeSchedulesCard.innerHTML=`
+      <div class="company-head"><div><h3>Finance schedules & adjustments</h3><p class="sub">Manage recurring documents, loan repayments and linked credit/debit notes.</p></div></div>
+      <details open><summary>Recurring invoices & supplier bills</summary>
+        <form data-recurring-create class="finance-payroll-form">
+          <div class="settings-grid">
+            <label>Document type<select name="documentType"><option value="customer_invoice">Customer invoice</option><option value="supplier_bill">Supplier bill</option></select></label>
+            <label>Customer / supplier<input name="partyKey" required maxlength="160"></label>
+            <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+            <label>Tax amount (₹)<input name="tax" type="number" min="0" step="0.01" value="0"></label>
+            <label>Frequency<select name="frequency"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></label>
+            <label>Interval count<input name="intervalCount" type="number" min="1" max="120" value="1"></label>
+            <label>First run date<input name="nextRunDate" type="date" required></label>
+            <label>End date (optional)<input name="endDate" type="date"></label>
+            <label>Due offset (days)<input name="dueDateOffsetDays" type="number" min="0" max="365" value="30"></label>
+            <label>Expected payment offset (days)<input name="expectedDateOffsetDays" type="number" min="0" max="365" value="30"></label>
+            <label>Reference prefix<input name="referencePrefix" maxlength="24" value="REC"></label>
+            <label>Supplier purchase account<select name="purchaseAccountCode"><option value="5100">Purchases</option><option value="1200">Inventory</option><option value="1500">Fixed assets</option></select></label>
+            <label>Supplier tax treatment<select name="taxTreatment"><option value="nonrecoverable">Non-recoverable</option><option value="recoverable">Recoverable GST</option></select></label>
+          </div>
+          <button class="btn ghost" type="submit">Create recurring schedule</button><p class="sub" role="status" data-recurring-status></p>
+        </form>
+        <div data-recurring-list>Loading recurring schedules…</div>
+      </details>
+      <div class="finance-payroll-divider"></div>
+      <details><summary>Loan repayment schedules</summary>
+        <p class="sub">Post the actual loan receipt in Banking & ledger first. Then link its exact lender, reference and principal here.</p>
+        <form data-loan-create class="finance-payroll-form">
+          <div class="settings-grid"><label>Lender<input name="lenderName" required maxlength="160"></label><label>Loan reference<input name="reference" required maxlength="120"></label><label>Principal (₹)<input name="principal" type="number" min="0.01" step="0.01" required></label><label>Annual interest rate (%)<input name="rate" type="number" min="0" max="1000" step="0.01" required></label><label>Term (months)<input name="termMonths" type="number" min="1" max="1200" required></label><label>Start date<input name="startDate" type="date" required></label></div>
+          <button class="btn ghost" type="submit">Create repayment schedule</button><p class="sub" role="status" data-loan-create-status></p>
+        </form>
+        <div data-loan-list>Loading loan schedules…</div>
+        <form data-loan-settle class="finance-payroll-form"><div class="settings-grid"><label>Loan<select name="loanId" required><option value="">Select loan</option></select></label><label>Installment<select name="installmentNumber" required><option value="">Select installment</option></select></label><label>Payment date<input name="paymentDate" type="date" required></label><label>Bank account<select name="cashAccountCode"><option value="1010">Current bank account</option><option value="1000">Cash and bank control</option><option value="1020">Cash in hand</option></select></label></div><button class="btn ghost" type="submit">Record confirmed installment payment</button><p class="sub" role="status" data-loan-settle-status></p></form>
+      </details>
+      <div class="finance-payroll-divider"></div>
+      <details><summary>Credit / debit notes and refunds</summary>
+        <form data-note-create class="finance-payroll-form">
+          <div class="settings-grid"><label>Note type<select name="noteType"><option value="credit">Credit note</option><option value="debit">Debit note</option></select></label><label>Direction<select name="direction"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></label><label>Note number<input name="noteNumber" required maxlength="100"></label><label>Original journal ID<input name="originalJournalId" required maxlength="120"></label><label>Customer / supplier key<input name="partyKey" required maxlength="160"></label><label>Note date<input name="noteDate" type="date" required></label><label>Gross note amount (₹)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>GST amount (₹)<input name="tax" type="number" min="0" step="0.01" value="0"></label><label>Purchase account for supplier note<select name="purchaseAccountCode"><option value="5100">Purchases</option><option value="1200">Inventory</option><option value="1500">Fixed assets</option></select></label><label>Reason<input name="reason" required maxlength="500"></label></div>
+          <button class="btn ghost" type="submit">Post linked credit / debit note</button><p class="sub" role="status" data-note-status></p>
+        </form>
+        <div data-note-list>Loading credit/debit notes…</div>
+      </details>`;
+    const financeSchedulesStyle=document.createElement('style');financeSchedulesStyle.textContent='.finance-schedule-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.finance-schedule-item small{display:block;color:var(--mute)}.finance-schedule-actions{display:flex;gap:5px;flex-wrap:wrap}.finance-schedule-actions button{font-size:11px;padding:7px 9px}';
+    document.head.append(financeSchedulesStyle);
+    const recurringForm=financeSchedulesCard.querySelector('[data-recurring-create]'),recurringList=financeSchedulesCard.querySelector('[data-recurring-list]'),recurringStatus=financeSchedulesCard.querySelector('[data-recurring-status]');
+    const loanCreateForm=financeSchedulesCard.querySelector('[data-loan-create]'),loanList=financeSchedulesCard.querySelector('[data-loan-list]'),loanSettleForm=financeSchedulesCard.querySelector('[data-loan-settle]'),loanCreateStatus=financeSchedulesCard.querySelector('[data-loan-create-status]'),loanSettleStatus=financeSchedulesCard.querySelector('[data-loan-settle-status]');
+    const noteCreateForm=financeSchedulesCard.querySelector('[data-note-create]'),noteList=financeSchedulesCard.querySelector('[data-note-list]'),noteStatus=financeSchedulesCard.querySelector('[data-note-status]');
+    const scheduleToday=new Date().toISOString().slice(0,10);recurringForm.elements.nextRunDate.value=scheduleToday;loanCreateForm.elements.startDate.value=scheduleToday;loanSettleForm.elements.paymentDate.value=scheduleToday;noteCreateForm.elements.noteDate.value=scheduleToday;
+    async function refreshRecurringSchedules(){
+      try{const data=await payrollApi('/api/finance/recurring');recurringList.replaceChildren();const schedules=data.schedules||[];if(!schedules.length){recurringList.textContent='No recurring invoice or bill schedules.';return;}
+        schedules.forEach(item=>{const row=document.createElement('div');row.className='finance-schedule-item';const copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=item.document_type+' · '+item.party_key+' · '+item.status;meta.textContent=item.frequency+' · next '+String(item.next_run_date).slice(0,10)+' · '+item.currency;copy.append(title,meta);row.append(copy);
+          const actions=document.createElement('div');actions.className='finance-schedule-actions';if(['active','paused'].includes(item.status)){const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent=item.status==='active'?'Pause':'Resume';button.addEventListener('click',async()=>{button.disabled=true;try{await payrollApi('/api/finance/recurring/'+encodeURIComponent(item.id)+'/'+(item.status==='active'?'pause':'resume'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await refreshRecurringSchedules();}catch(error){recurringStatus.textContent=error.message;button.disabled=false;}});actions.append(button);}row.append(actions);recurringList.append(row);});
+      }catch(error){recurringList.textContent=error.message;}
+    }
+    recurringForm.addEventListener('submit',async event=>{event.preventDefault();const v=recurringForm.elements,amount=lifecycleMinor(v.amount.value),tax=lifecycleMinor(v.tax.value);if(amount<=0||tax<0||tax>amount){recurringStatus.textContent='Enter a valid total and tax amount.';return;}const payload={documentType:v.documentType.value,partyKey:v.partyKey.value.trim(),currency:window.aurexFxState?.base||'INR',frequency:v.frequency.value,intervalCount:Number(v.intervalCount.value),nextRunDate:v.nextRunDate.value,endDate:v.endDate.value||null,template:{amountMinor:amount,taxMinor:tax,dueDateOffsetDays:Number(v.dueDateOffsetDays.value),expectedDateOffsetDays:Number(v.expectedDateOffsetDays.value),referencePrefix:v.referencePrefix.value,purchaseAccountCode:v.purchaseAccountCode.value,taxTreatment:v.taxTreatment.value}};const button=recurringForm.querySelector('button[type=submit]');button.disabled=true;try{await payrollApi('/api/finance/recurring',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});recurringStatus.textContent='Recurring schedule created. The durable scheduler will generate due documents.';await refreshRecurringSchedules();}catch(error){recurringStatus.textContent=error.message;}finally{button.disabled=false;}});
+    async function refreshLoanSchedules(){
+      try{const data=await payrollApi('/api/finance/loans');loanList.replaceChildren();const loans=data.loans||[],select=loanSettleForm.elements.loanId;select.replaceChildren(new Option('Select loan',''));if(!loans.length)loanList.textContent='No loan schedules recorded.';loans.forEach(loan=>{select.add(new Option(loan.lender_name+' · '+loan.reference,loan.id));const row=document.createElement('div');row.className='finance-schedule-item';const copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=loan.lender_name+' · '+loan.reference;meta.textContent='Outstanding principal '+payrollMoney(Number(loan.outstanding_principal_minor)/100)+' · '+loan.installment_count+' installments · maturity '+String(loan.maturity_date).slice(0,10);copy.append(title,meta);row.append(copy);loanList.append(row);});}catch(error){loanList.textContent=error.message;}
+    }
+    loanSettleForm.elements.loanId.addEventListener('change',async()=>{const select=loanSettleForm.elements.installmentNumber;select.replaceChildren(new Option('Select installment',''));if(!loanSettleForm.elements.loanId.value)return;try{const data=await payrollApi('/api/finance/loans/'+encodeURIComponent(loanSettleForm.elements.loanId.value)+'/installments');(data.installments||[]).filter(row=>['scheduled','part_paid'].includes(row.status)).forEach(row=>select.add(new Option('#'+row.installment_number+' · due '+String(row.due_date).slice(0,10)+' · principal '+payrollMoney(Number(row.principal_due_minor)/100)+' · interest '+payrollMoney(Number(row.interest_due_minor)/100),row.installment_number)));}catch(error){loanSettleStatus.textContent=error.message;}});
+    loanCreateForm.addEventListener('submit',async event=>{event.preventDefault();const v=loanCreateForm.elements,principal=lifecycleMinor(v.principal.value),bps=Math.round(Number(v.rate.value)*100);if(principal<=0||!Number.isSafeInteger(bps)||bps<0){loanCreateStatus.textContent='Enter a valid principal and annual interest rate.';return;}const button=loanCreateForm.querySelector('button[type=submit]');button.disabled=true;try{const data=await payrollApi('/api/finance/loans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lenderName:v.lenderName.value.trim(),reference:v.reference.value.trim(),principalMinor:principal,annualInterestBps:bps,termMonths:Number(v.termMonths.value),startDate:v.startDate.value,currency:window.aurexFxState?.base||'INR'})});loanCreateStatus.textContent='Loan schedule created · '+data.installmentCount+' installments · maturity '+data.maturityDate+'.';await refreshLoanSchedules();}catch(error){loanCreateStatus.textContent=error.message;}finally{button.disabled=false;}});
+    loanSettleForm.addEventListener('submit',async event=>{event.preventDefault();const v=loanSettleForm.elements;if(!v.loanId.value||!v.installmentNumber.value||!v.paymentDate.value){loanSettleStatus.textContent='Select a loan and installment.';return;}if(!window.confirm('Record this already-confirmed loan installment payment? This does not initiate a bank transfer.'))return;const button=loanSettleForm.querySelector('button[type=submit]');button.disabled=true;try{await payrollApi('/api/finance/loans/'+encodeURIComponent(v.loanId.value)+'/installments/'+encodeURIComponent(v.installmentNumber.value)+'/settle',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':window.crypto?.randomUUID?window.crypto.randomUUID():String(Date.now())},body:JSON.stringify({paymentDate:v.paymentDate.value,cashAccountCode:v.cashAccountCode.value})});loanSettleStatus.textContent='Loan installment settlement journal posted.';await refreshLoanSchedules();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){loanSettleStatus.textContent=error.message;}finally{button.disabled=false;}});
+    async function refreshNotes(){
+      try{const data=await payrollApi('/api/finance/notes');noteList.replaceChildren();const notes=data.notes||[];if(!notes.length){noteList.textContent='No credit/debit notes recorded.';return;}notes.forEach(note=>{const row=document.createElement('div');row.className='finance-schedule-item';const copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=note.note_type+' note '+note.note_number+' · '+note.status;meta.textContent=note.direction+' · original journal '+note.original_journal_id+' · '+payrollMoney(Number(note.amount_minor)/100);copy.append(title,meta);row.append(copy);if(note.status==='posted'&&!note.refund_journal_id&&((note.direction==='customer'&&note.note_type==='credit')||(note.direction==='supplier'&&note.note_type==='debit'))){const button=document.createElement('button');button.type='button';button.className='btn ghost';button.textContent='Record refund';button.addEventListener('click',async()=>{if(!window.confirm('Record the confirmed refund against this linked note? This does not initiate a bank transfer.'))return;button.disabled=true;try{await payrollApi('/api/finance/notes/'+encodeURIComponent(note.id)+'/refund',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paymentDate:new Date().toISOString().slice(0,10)})});await refreshNotes();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){noteStatus.textContent=error.message;button.disabled=false;}});row.append(button);}noteList.append(row);});}catch(error){noteList.textContent=error.message;}
+    }
+    noteCreateForm.addEventListener('submit',async event=>{event.preventDefault();const v=noteCreateForm.elements,amountMinor=lifecycleMinor(v.amount.value),taxMinor=lifecycleMinor(v.tax.value);if(amountMinor<=0||taxMinor<0||taxMinor>=amountMinor){noteStatus.textContent='Enter valid note and tax amounts.';return;}const button=noteCreateForm.querySelector('button[type=submit]');button.disabled=true;try{const data=await payrollApi('/api/finance/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({noteType:v.noteType.value,direction:v.direction.value,noteNumber:v.noteNumber.value.trim(),originalJournalId:v.originalJournalId.value.trim(),partyKey:v.partyKey.value.trim(),noteDate:v.noteDate.value,amountMinor,taxMinor,reason:v.reason.value.trim(),purchaseAccountCode:v.purchaseAccountCode.value})});noteStatus.textContent='Linked note journal posted · '+data.journalId+'.';await refreshNotes();await window.aurexRefreshServerLedgerSummary?.();await refreshLedgerCashForecast();}catch(error){noteStatus.textContent=error.message;}finally{button.disabled=false;}});
+    panelMap.banking.append(intro('Banking & accounting records','Reconcile statements, review matches and inspect the general ledger.'),payrollCard,payrollLifecycleCard,financeControlsCard,financeSchedulesCard,ledger);
+    refreshAccountingPeriods();
+    refreshPayrollLifecycle();
+    refreshRecurringSchedules();
+    refreshLoanSchedules();
+    refreshNotes();
     panelMap.banking.append(historyCard);
 
     const bankAaCard=document.createElement('section');bankAaCard.className='company-stat';bankAaCard.style.padding='14px';
