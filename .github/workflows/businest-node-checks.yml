@@ -93,10 +93,14 @@ jobs:
         run: npm install
       - name: Apply PostgreSQL migrations
         run: npm run db:migrate:pg
-      - name: Install Playwright browsers
+      - name: Install Playwright browser for target
         run: |
           npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium webkit
+          if [ "${{ matrix.target }}" = "iphone-user" ]; then
+            npx playwright install --with-deps webkit
+          else
+            npx playwright install --with-deps chromium
+          fi
       - name: Map test hostname for WebKit
         run: echo '127.0.0.1 aurex.test' | sudo tee -a /etc/hosts
       - name: Run isolated browser smoke
