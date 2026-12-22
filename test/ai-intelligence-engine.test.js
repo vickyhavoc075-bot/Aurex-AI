@@ -26,6 +26,13 @@ test('AI actions validate Sales Finance HR and all nine department work-item act
     assert.equal(record.department,department);
     assert.equal(actionDepartment('department.create_record',record),department);
   }
+  for(const department of Object.keys(recordTypes)){
+    const update=normalizeActionPayload('department.update_record',{department,recordId:'record-1',status:'in_progress'});
+    assert.equal(update.department,department);
+    assert.equal(update.recordId,'record-1');
+    assert.equal(actionDepartment('department.update_record',update),department);
+    assert.throws(()=>normalizeActionPayload('department.update_record',{department,recordId:'record-1',status:'unknown'}),/valid status/);
+  }
   assert.equal(hasDepartmentAccess('user',['finance'],'finance'),true);
   assert.equal(hasDepartmentAccess('user',['finance'],'workforce'),false);
   assert.equal(hasDepartmentAccess('admin',[],'risk'),true);
