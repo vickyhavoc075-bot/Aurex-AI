@@ -31,4 +31,5 @@ test('Migration Centre approval uses company filters and writes an audit event',
   assert.match(ui,/Rollback imported records/);
   assert.match(router,/migration_batch_rolled_back/);
   assert.match(router,/updated_at=created_at/);
+  assert.match(router,/hr_payroll_items WHERE company_id=\\$1 AND employee_id=\\$2/);
 });
