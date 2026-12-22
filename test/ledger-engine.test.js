@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toSignedMinorUnits, toMinorUnits, validateJournalEntry, buildTransactionJournal, DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
+import { toSignedMinorUnits, toMinorUnits, validateJournalEntry, buildTransactionJournal, calculateSettlementFx, DEFAULT_CHART_OF_ACCOUNTS } from '../ledger-engine.js';
 
 const entry = {
   date: '2026-12-12',
@@ -338,4 +338,62 @@ test('signed bank balances support zero and overdrafts',()=>{
   assert.equal(toSignedMinorUnits(125.50,'INR'),12550);
   assert.equal(toSignedMinorUnits(-125.50,'INR'),-12550);
   assert.throws(()=>toSignedMinorUnits(Number.NaN,'INR'));
+});
+
+
+test('realized FX settlement releases historical carrying value and records customer receipt gain',()=>{
+  const result=calculateSettlementFx({
+    settlementType:'customer_receipt',baseCurrency:'INR',sourceCurrency:'USD',settlementCurrency:'USD',
+    sourceForeignAmountMinor:100000,sourceCarryingAmountMinor:8000000,
+    settlementForeignAmountMinor:50000,settlementBaseAmountMinor:4500000
+  });
+  assert.equal(result.foreignAmountMinor,50000);
+  assert.equal(result.carryingAmountMinor,4000000);
+  assert.equal(result.realizedFxMinor,500000);
+  assert.equal(result.realizedFxDirection,'gain');
+  assert.equal(result.fxAccountCode,'4300');
+  assert.equal(result.fxCreditMinor,500000);
+  assert.equal(result.fxDebitMinor,0);
+});
+
+test('realized FX settlement records supplier payment losses and later partial settlement uses remaining carrying value',()=>{
+  const first=calculateSettlementFx({
+    settlementType:'supplier_payment',baseCurrency:'INR',sourceCurrency:'USD',settlementCurrency:'USD',
+    sourceForeignAmountMinor:100000,sourceCarryingAmountMinor:8000000,
+    settlementForeignAmountMinor:50000,settlementBaseAmountMinor:4500000
+  });
+  assert.equal(first.carryingAmountMinor,4000000);
+  assert.equal(first.realizedFxDirection,'loss');
+  assert.equal(first.fxAccountCode,'5450');
+  const second=calculateSettlementFx({
+    settlementType:'customer_receipt',baseCurrency:'INR',sourceCurrency:'USD',settlementCurrency:'USD',
+    sourceForeignAmountMinor:100000,sourceCarryingAmountMinor:8000000,
+    priorForeignSettledMinor:50000,priorCarryingSettledMinor:4000000,
+    settlementForeignAmountMinor:50000,settlementBaseAmountMinor:3500000
+  });
+  assert.equal(second.carryingAmountMinor,4000000);
+  assert.equal(second.realizedFxMinor,500000);
+  assert.equal(second.realizedFxDirection,'loss');
+  assert.equal(second.fxDebitMinor,500000);
+});
+
+test('base-currency settlement has no FX difference and foreign settlement rejects mismatched or legacy evidence',()=>{
+  const base=calculateSettlementFx({
+    settlementType:'supplier_payment',baseCurrency:'INR',sourceCurrency:'INR',settlementCurrency:'INR',
+    sourceCarryingAmountMinor:10000,priorBaseSettledMinor:2500,priorCarryingSettledMinor:2500,
+    settlementBaseAmountMinor:3000
+  });
+  assert.equal(base.carryingAmountMinor,3000);
+  assert.equal(base.realizedFxMinor,0);
+  assert.equal(base.realizedFxDirection,'none');
+  assert.throws(()=>calculateSettlementFx({
+    settlementType:'customer_receipt',baseCurrency:'INR',sourceCurrency:'USD',settlementCurrency:'INR',
+    sourceForeignAmountMinor:100000,sourceCarryingAmountMinor:8000000,
+    settlementForeignAmountMinor:50000,settlementBaseAmountMinor:4500000
+  }),/currency must match/);
+  assert.throws(()=>calculateSettlementFx({
+    settlementType:'customer_receipt',baseCurrency:'INR',sourceCurrency:'USD',settlementCurrency:'USD',
+    sourceForeignAmountMinor:100000,sourceCarryingAmountMinor:8000000,
+    priorLegacySettlementCount:1,settlementForeignAmountMinor:50000,settlementBaseAmountMinor:4500000
+  }),/historical settlements lack verified carrying-value evidence/);
 });
