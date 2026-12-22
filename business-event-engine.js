@@ -1,12 +1,31 @@
 const DEPARTMENT_KEYS = new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
-const ACTIVE_DEPARTMENTS = new Set(['finance','sales','workforce']);
-
 function eventTargets(sourceType, transaction = {}) {
   const type=String(sourceType||'');
-  const targets=new Set();
-  if(['customer_invoice','customer_receipt','customer_refund','customer_advance'].includes(type))targets.add('sales');
-  if(['payroll_run','payroll_statutory_payment'].includes(type))targets.add('workforce');
-  return [...targets].filter(x=>ACTIVE_DEPARTMENTS.has(x));
+  const routes={
+    customer_invoice:['sales','customer_success'],
+    customer_receipt:['sales','customer_success'],
+    customer_refund:['sales','customer_success'],
+    customer_advance:['sales','customer_success'],
+    supplier_bill:['procurement','operations'],
+    supplier_payment:['procurement','risk'],
+    supplier_advance:['procurement'],
+    payroll_run:['workforce','risk'],
+    payroll_statutory_payment:['workforce','risk'],
+    gst_payment:['risk'],
+    tds_deposit:['risk'],
+    loan_received:['risk','strategy'],
+    loan_repayment:['risk','strategy'],
+    investor_funding:['strategy'],
+    owner_contribution:['strategy'],
+    fixed_asset_purchase:['operations','risk'],
+    fixed_asset_registered:['operations','risk'],
+    fixed_asset_disposal:['operations','risk'],
+    bank_statement_line:['risk','operations'],
+    cash_to_bank_transfer:['risk']
+  };
+  const targets=new Set(routes[type]||[]);
+  if(type==='supplier_bill'&&String(transaction.purchaseAccountCode||'')==='1200')targets.add('inventory');
+  return [...targets].filter(x=>DEPARTMENT_KEYS.has(x));
 }
 
 export async function publishBusinessEvent(client, {companyId,actorUserId,sourceType,sourceId,journalId,date,currency,amountMinor,party,reference,transaction={}}) {
