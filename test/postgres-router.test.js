@@ -674,3 +674,51 @@ test('coordinated workflows are tenant scoped, approval gated, multi-step and cl
   assert.match(router,/business_workflow_completed/);
   assert.match(engine,/completion note/);
 });
+
+
+test('PostgreSQL client profiles can be created, listed and updated for the active company', async t => {
+  const express=(await import('express')).default;
+  const records=new Map();const statements=[];
+  const client={async query(sql,values=[]){
+    statements.push({sql,values});
+    if(sql.startsWith('INSERT INTO company_clients')){
+      const profile=JSON.parse(values[3]),key=values[1]+':'+values[2],existing=records.get(key);
+      records.set(key,{id:existing?.id||values[0],company_id:values[1],name:values[2],profile_json:profile,created_at:'2026-12-23T00:00:00Z',updated_at:'2026-12-23T00:00:00Z'});
+      return {rows:[],rowCount:1};
+    }
+    if(sql.startsWith('INSERT INTO ledger_audit_events'))return {rows:[],rowCount:1};
+    return {rows:[],rowCount:0};
+  }};
+  const db={async query(sql,values=[]){
+    statements.push({sql,values});
+    if(sql.startsWith('SELECT id,name,profile_json,created_at,updated_at FROM company_clients'))return {rows:[...records.values()].filter(row=>row.company_id===values[0]),rowCount:records.size};
+    return {rows:[],rowCount:0};
+  },async transaction(work){return work(client);}};
+  const app=express();app.use(express.json());
+  app.use('/api',(req,_res,next)=>{req.user={id:'user-1',company_id:'company-1',role:'admin',departments:['finance']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:false}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/clients';
+  const profile={name:'Pilot Customer',type:'Customer',email:'accounts@example.com',phone:'9876543210',activity:[{text:'Created'}]};
+  const save=await fetch(base+'/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:[profile]})});
+  assert.equal(save.status,200,await save.clone().text());assert.deepEqual(await save.json(),{saved:1});
+  const list=await fetch(base);assert.equal(list.status,200);
+  const listed=await list.json();assert.equal(listed.clients.length,1);assert.equal(listed.clients[0].name,'Pilot Customer');assert.equal(listed.clients[0].email,'accounts@example.com');
+  const update=await fetch(base+'/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profiles:[{...profile,email:'updated@example.com'}]})});
+  assert.equal(update.status,200,await update.clone().text());
+  const refreshed=await (await fetch(base)).json();assert.equal(refreshed.clients.length,1);assert.equal(refreshed.clients[0].email,'updated@example.com');
+  assert.ok(statements.some(item=>item.sql.startsWith('INSERT INTO ledger_audit_events')));
+});
+
+test('PostgreSQL banking status uses the authenticated request company scope', async t => {
+  const express=(await import('express')).default;let scopedCompany=null;
+  const db={async query(_sql,values=[]){scopedCompany=values[0];return {rows:[{status:'ACTIVE',count:1}],rowCount:1};},async transaction(work){return work({query:db.query});}};
+  const app=express();app.use('/api',(req,_res,next)=>{req.user={id:'user-1',company_id:'company-1',role:'admin',departments:['finance']};next();});
+  app.use('/api',createPostgresRouter({db,accessGateEnabled:false}));
+  const server=app.listen(0);await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/banking/status');
+  assert.equal(response.status,200,await response.clone().text());assert.equal(scopedCompany,'company-1');
+  const body=await response.json();assert.deepEqual(body.consents,[{status:'ACTIVE',count:1}]);
+});
