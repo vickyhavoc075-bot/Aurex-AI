@@ -806,9 +806,47 @@ export function createPostgresRouter({db,accessGateEnabled=false,documentStorage
   });
 
 
+  // Company client profiles are stored in PostgreSQL for production accounts.
+  // Keep this API compatible with the Finance client directory and invoice workflow.
+  router.get('/clients',financeAccess,userLimiter,async(req,res)=>{
+    try {
+      const rows=(await db.query('SELECT id,name,profile_json,created_at,updated_at FROM company_clients WHERE company_id=$1 ORDER BY lower(name)',[req.user.company_id])).rows;
+      res.json({clients:rows.map(row=>{
+        let profile={};
+        try { profile=typeof row.profile_json==='string'?JSON.parse(row.profile_json):(row.profile_json||{}); } catch {}
+        return {...profile,id:row.id,name:row.name,createdAt:row.created_at,updatedAt:row.updated_at};
+      })});
+    } catch(error) { res.status(500).json({error:'Company client records could not be loaded.'}); }
+  });
+  router.post('/clients/sync',financeAccess,userLimiter,async(req,res)=>{
+    try {
+      const profiles=Array.isArray(req.body?.profiles)?req.body.profiles:null;
+      if(!profiles)return res.status(400).json({error:'Client profiles must be provided as a list.'});
+      if(profiles.length>1000)return res.status(413).json({error:'A maximum of 1,000 client profiles can be synchronized at once.'});
+      let saved=0;
+      await db.transaction(async client=>{
+        for(const raw of profiles) {
+          const profile=raw&&typeof raw==='object'?raw:{};
+          const name=String(profile.name||'').trim().slice(0,120);
+          if(!name)continue;
+          const safe={name,type:String(profile.type||'Client / Supplier').slice(0,80),contact:String(profile.contact||'').slice(0,120),
+            email:String(profile.email||'').slice(0,180),phone:String(profile.phone||'').slice(0,50),website:String(profile.website||'').slice(0,180),
+            industry:String(profile.industry||'').slice(0,120),taxId:String(profile.taxId||'').slice(0,100),address:String(profile.address||'').slice(0,1000),
+            notes:String(profile.notes||'').slice(0,10000),tasks:String(profile.tasks||'').slice(0,5000),activity:Array.isArray(profile.activity)?profile.activity.slice(-200):[]};
+          const json=JSON.stringify(safe);
+          if(Buffer.byteLength(json,'utf8')>25000)throw new Error('A client profile is too large to save.');
+          await client.query('INSERT INTO company_clients(id,company_id,name,profile_json) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(company_id,name) DO UPDATE SET profile_json=EXCLUDED.profile_json,updated_at=now()',
+            [crypto.randomUUID(),req.user.company_id,name,json]);
+          saved++;
+        }
+        await auditDepartment(client,req.user,'client_profiles_synchronized',req.user.company_id,{submittedCount:profiles.length,savedCount:saved});
+      });
+      res.json({saved});
+    } catch(error) { res.status(400).json({error:error.message||'Client records could not be saved.'}); }
+  });
   // India bank connectivity: consent-first Account Aggregator flow. Imported transactions
   // remain unmatched until a human maps them to the accounting ledger.
-  router.get('/banking/status',async(_req,res)=>{
+  router.get('/banking/status',async(req,res)=>{
     const config=setuAaConfig();
     const rows=(await db.query("SELECT status,COUNT(*)::int AS count FROM bank_aa_consents WHERE company_id=$1 GROUP BY status",[req.user.company_id])).rows;
     res.json({provider:'Setu Account Aggregator',configured:config.configured,environment:config.environment,consents:rows,
