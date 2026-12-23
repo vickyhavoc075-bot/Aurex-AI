@@ -3603,7 +3603,10 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
       const schema=migrationSchema(entityType);if(!schema)return res.status(400).json({error:'Choose Sales Leads, Sales Accounts or HR Employees.'});
       const department=schema.department;
       if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return res.status(403).json({error:'Your account does not have access to this department.'});
-      const rawRows=parseCsv(csvText),headers=Object.keys(rawRows[0]||{}),mapping=req.body?.mapping&&typeof req.body.mapping==='object'?req.body.mapping:suggestMapping(headers,entityType);
+      const workbookBase64=typeof req.body?.workbookBase64==='string'?req.body.workbookBase64:'',sheetName=String(req.body?.sheetName||'');
+      let rawRows;
+      if(workbookBase64){if(workbookBase64.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(workbookBase64))return res.status(400).json({error:'Choose a valid XLSX workbook no larger than 5 MB.'});const workbook=Buffer.from(workbookBase64,'base64');if(!workbook.length||workbook.length>5*1024*1024)return res.status(413).json({error:'Excel workbooks must be 5 MB or smaller.'});rawRows=(await extractOfficeRows(workbook,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',sheetName)).rows;}else rawRows=parseCsv(csvText);
+      const headers=Object.keys(rawRows[0]||{}),mapping=req.body?.mapping&&typeof req.body.mapping==='object'?req.body.mapping:suggestMapping(headers,entityType);
       if(Object.entries(mapping).some(([field,header])=>!schema.fields.includes(field)||(header&&!headers.includes(String(header)))))return res.status(400).json({error:'The column mapping contains an unsupported field or source heading.'});
       const id=crypto.randomUUID(),staged=[],seen=new Set();
       for(let i=0;i<rawRows.length;i++){
