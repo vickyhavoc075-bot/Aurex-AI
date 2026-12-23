@@ -117,7 +117,7 @@ test('sales invoices and supplier bills require an approved original document an
  assert.match(html,/original invoice or supplier bill must first be uploaded in Documents, extracted and approved/);
  assert.match(html,/ORIGINAL DOCUMENT VERIFICATION/);
  assert.match(html,/Document total:/);
- assert.match(html,/documentId:docId\|\|null/);
+ assert.match(html,/documentId:\['sales','purchase'\]\.includes\(type\)\?\(docId\|\|null\):null/);
 });
 test('core transactions post to the server ledger before local balance updates', () => {
   assert.match(html, /fetch\('\/api\/ledger\/post-transaction'/);
