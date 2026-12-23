@@ -19,6 +19,7 @@ import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, assertDepartmentScope } from '../business-intelligence-service.js';
 import { parseCsv, suggestMapping, validateMigrationRow, migrationSchema } from '../migration-centre.js';
+import { listOfficeSheets, extractOfficeRows } from '../office-reader.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -3565,6 +3566,28 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
       if(outcome.error)return res.status(outcome.status).json({error:outcome.error});
       res.status(outcome.status).json(outcome);
     }catch(error){res.status(error.status||400).json({error:error.message||'Net salary payment could not be posted.'});}
+  });
+
+  // XLSX workbook inspection is tenant-authenticated and never writes imported records.
+  router.post('/migration/workbook/sheets',migrationAdmin,async(req,res)=>{
+    try{
+      const encoded=req.body?.dataBase64;
+      if(typeof encoded!=='string'||!encoded||encoded.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Choose a valid XLSX workbook no larger than 5 MB.'});
+      const buffer=Buffer.from(encoded,'base64');
+      if(!buffer.length||buffer.length>5*1024*1024)return res.status(413).json({error:'Excel workbooks must be 5 MB or smaller.'});
+      const sheets=await listOfficeSheets(buffer,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.json({sheets});
+    }catch(error){res.status(400).json({error:error.message||'Excel worksheets could not be read.'});}
+  });
+  router.post('/migration/workbook/rows',migrationAdmin,async(req,res)=>{
+    try{
+      const encoded=req.body?.dataBase64,sheetName=String(req.body?.sheetName||'');
+      if(typeof encoded!=='string'||!encoded||encoded.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Choose a valid XLSX workbook no larger than 5 MB.'});
+      const buffer=Buffer.from(encoded,'base64');
+      if(!buffer.length||buffer.length>5*1024*1024)return res.status(413).json({error:'Excel workbooks must be 5 MB or smaller.'});
+      const result=await extractOfficeRows(buffer,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',sheetName);
+      res.json(result);
+    }catch(error){res.status(400).json({error:error.message||'Excel worksheet rows could not be read.'});}
   });
 
   // Self-service migration centre: stage, validate, review, then explicitly commit records.
