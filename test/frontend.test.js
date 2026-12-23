@@ -916,7 +916,8 @@ test('Migration Centre supports authenticated XLSX worksheet selection and stage
   assert.match(ui,/migration\/workbook\/rows/);
   assert.match(ui,/Choose worksheet/);
   assert.match(ui,/formulaWarning/);
-  assert.match(ui,/csvText:sourceCsv/);
+  assert.match(ui,/payload\.workbookBase64=workbookBase64/);
+  assert.match(router,/workbookBase64=typeof req\.body\?\.workbookBase64/);
   assert.match(router,/router\.post\('\/migration\/workbook\/sheets',migrationAdmin/);
   assert.match(router,/router\.post\('\/migration\/workbook\/rows',migrationAdmin/);
   assert.match(router,/listOfficeSheets\(buffer/);
