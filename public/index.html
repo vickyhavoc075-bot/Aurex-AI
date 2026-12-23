@@ -1377,13 +1377,20 @@ $('tx-new-client-save').addEventListener('click',async function(){var button=$('
  button.disabled=true;$('tx-new-client-status').textContent='Saving customer profile…';
  var profile={name:name,type:'Customer',contact:$('tx-new-client-contact').value.trim(),email:$('tx-new-client-email').value.trim(),phone:$('tx-new-client-phone').value.trim(),taxId:$('tx-new-client-gstin').value.trim(),industry:$('tx-new-client-industry').value.trim(),address:$('tx-new-client-address').value.trim(),website:'',notes:'',tasks:'',activity:[{text:'Customer profile created before invoice',at:new Date().toISOString()}]};
  companyProfiles[name]=profile;
+ var profilePersisted=false;
  try{
   var response=await saveCompanyProfiles(true);
   if(!response||!response.ok)throw new Error('The customer profile could not be saved to the company database. Please retry.');
+  profilePersisted=true;
   renderClientDirectory();renderInvoiceClientOptions(name);$('tx-client-select').value=name;$('tx-party').value=name;
-  $('tx-new-client-form').reset();showInvoiceCustomerCreate(false);$('tx-client-select').value=name;$('tx-new-client-status').textContent='';
+  $('tx-new-client-form').querySelectorAll('input,textarea').forEach(function(input){input.value='';});
+  showInvoiceCustomerCreate(false);$('tx-client-select').value=name;$('tx-new-client-status').textContent='';
   $('tx-status').textContent='Customer profile saved. Complete the invoice details and record the invoice.';
- }catch(error){delete companyProfiles[name];try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(storageError){}$('tx-new-client-status').textContent=error.message||'Customer profile could not be saved.';}
+ }catch(error){
+  if(!profilePersisted){delete companyProfiles[name];try{localStorage.setItem(clientProfileStorageKey(),JSON.stringify(companyProfiles))}catch(storageError){}}
+  $('tx-new-client-status').textContent=profilePersisted?'Customer profile was saved, but the form could not be refreshed. Select it from the customer list.':(error.message||'Customer profile could not be saved.');
+  if(profilePersisted){renderInvoiceClientOptions(name);$('tx-client-select').value=name;$('tx-party').value=name;}
+ }
  finally{button.disabled=false;}
 });
 function clientProfileStorageKey(){return PROFILE_KEY+':'+String(window.aurexEmployee&&window.aurexEmployee.companyId||'unassigned')}
