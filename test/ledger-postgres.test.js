@@ -16,7 +16,7 @@ test('PostgreSQL ledger posting atomically writes a balanced invoice, lines, ref
       return work({async query(sql,values=[]) {
         transactionCalls.push({sql,values});
         if(sql.includes('SELECT id FROM journal_entries'))return {rows:[]};
-        if(sql.includes('FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE'))return {rows:[{id:'doc-1',review_status:'approved',posted_journal_id:null,extraction_json:JSON.stringify({document_type:'sales_invoice'})}],rowCount:1};
+        if(sql.includes('FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE'))return {rows:[{id:'doc-1',review_status:'approved',posted_journal_id:null,extraction_status:'ready_for_review',extraction_json:JSON.stringify({document_type:'sales_invoice',party_name:'Client A',document_number:'INV-100',document_date:'2026-12-10',currency:'INR',total_amount:100,tax_amount:0,confidence:'high',needs_review:[]})}],rowCount:1};
         if(sql.includes('UPDATE company_documents SET posted_journal_id'))return {rows:[],rowCount:1};
         if(sql.includes('SELECT journal_entry_id FROM ledger_references'))return {rows:[]};
         if(sql.includes('INSERT INTO business_event_outbox'))return {rows:[{id:'event-1'}],rowCount:1};
@@ -69,6 +69,19 @@ test('PostgreSQL ledger posting rejects an existing source id before writing', a
 });
 
 
+test('PostgreSQL invoice posting requires approved source evidence and exact extracted-value matches',async()=>{
+ const makeDb=doc=>({
+  async query(sql){if(sql.includes('SELECT base_currency'))return {rows:[{base_currency:'INR'}]};if(sql.includes('FROM ledger_references'))return {rows:[]};if(sql.includes('FROM journal_entries'))return {rows:[]};return {rows:[]};},
+  async transaction(work){return work({async query(sql){if(sql.includes('FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE'))return {rows:doc?[doc]:[],rowCount:doc?1:0};return {rows:[],rowCount:1};}});}
+ });
+ const tx={id:'invoice-evidence-1',type:'sales',status:'pending',date:'2026-12-10',dueDate:'2026-12-20',expectedDate:'2026-12-20',party:'Client A',reference:'INV-100',amount:100,taxAmount:0,currency:'INR'};
+ await assert.rejects(postTransactionPostgres(makeDb(null),{companyId:'company-1',actorUserId:'user-1',transaction:tx}),
+  error=>error instanceof LedgerPostingError&&error.status===400&&/exact original invoice/.test(error.message));
+ const mismatch={id:'doc-mismatch',review_status:'approved',posted_journal_id:null,extraction_status:'ready_for_review',
+  extraction_json:JSON.stringify({document_type:'sales_invoice',party_name:'Client A',document_number:'INV-100',document_date:'2026-12-10',currency:'INR',total_amount:125,tax_amount:0,confidence:'high',needs_review:[]})};
+ await assert.rejects(postTransactionPostgres(makeDb(mismatch),{companyId:'company-1',actorUserId:'user-1',documentId:'doc-mismatch',transaction:tx}),
+  error=>error instanceof LedgerPostingError&&error.status===409&&/document: 125/.test(error.message));
+});
 test('PostgreSQL ledger posting refuses a rejected source document before creating a journal',async()=>{
   const calls=[];
   const db={
