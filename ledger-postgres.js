@@ -278,7 +278,6 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
         };
         compareMoney('total_amount',transaction.amount);
         compareMoney('tax_amount',transaction.taxAmount||0);
-        if(extractedDocument.currency&&transaction.currency&&String(extractedDocument.currency).toUpperCase()!==String(transaction.currency).toUpperCase())mismatches.push(['currency',String(extractedDocument.currency),String(transaction.currency)]);
         if(mismatches.length)reject('The entered invoice does not match the approved original document: '+mismatches.map(([field,source,entered])=>field+' (document: '+source+'; entered: '+entered+')').join('; ')+'. Correct the values before posting.',409);
       } else if(!expectedDocumentType||extractedDocument?.document_type!==expectedDocumentType) {
         reject('The approved source document type does not match this sales invoice or supplier bill. No journal was posted.',409);
