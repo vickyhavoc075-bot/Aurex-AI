@@ -906,3 +906,20 @@ test('new customer invoices require a persisted customer profile before recordin
   assert.match(router,/router\.post\('\/clients\/sync'/);
   assert.match(router,/client_profiles_synchronized/);
 });
+
+
+test('Migration Centre supports authenticated XLSX worksheet selection and stages through the validated CSV pipeline',async()=>{
+  const ui=await readFile(new URL('../public/migration-centre.js',import.meta.url),'utf8');
+  const router=await readFile(new URL('../routes/postgres-router.js',import.meta.url),'utf8');
+  assert.match(ui,/accept="\.csv,\.xlsx/);
+  assert.match(ui,/migration\/workbook\/sheets/);
+  assert.match(ui,/migration\/workbook\/rows/);
+  assert.match(ui,/Choose worksheet/);
+  assert.match(ui,/formulaWarning/);
+  assert.match(ui,/csvText:sourceCsv/);
+  assert.match(router,/router\.post\('\/migration\/workbook\/sheets',migrationAdmin/);
+  assert.match(router,/router\.post\('\/migration\/workbook\/rows',migrationAdmin/);
+  assert.match(router,/listOfficeSheets\(buffer/);
+  assert.match(router,/extractOfficeRows\(buffer/);
+  assert.match(router,/5\*1024\*1024/);
+});
