@@ -19,6 +19,7 @@ import { publishDepartmentEvent, publishBusinessEvent } from '../business-event-
 import { buildVerifiedCompanyContext, normalizeActionPayload, actionDepartment, hasDepartmentAccess, remainingSupplierBillMinor, validateSupplierPaymentAmount, runReliableAiAnalysis } from '../ai-intelligence-engine.js';
 import { evaluateCompanyPolicies, calculateWorkforceCapacity, simulateDecisionScenarios, assertDepartmentScope } from '../business-intelligence-service.js';
 import { parseCsv, suggestMapping, validateMigrationRow, migrationSchema } from '../migration-centre.js';
+import { listOfficeSheets, extractOfficeRows } from '../office-reader.js';
 
 const SESSION_TTL_MS=12*60*60*1000;
 const DEPARTMENTS=new Set(['finance','sales','inventory','workforce','procurement','customer_success','operations','risk','strategy']);
@@ -3567,8 +3568,30 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
     }catch(error){res.status(error.status||400).json({error:error.message||'Net salary payment could not be posted.'});}
   });
 
-  // Self-service migration centre: stage, validate, review, then explicitly commit records.
   const migrationAdmin=(req,res,next)=>requireAdmin(req,res,next);
+  // XLSX workbook inspection is tenant-authenticated and never writes imported records.
+  router.post('/migration/workbook/sheets',migrationAdmin,async(req,res)=>{
+    try{
+      const encoded=req.body?.dataBase64;
+      if(typeof encoded!=='string'||!encoded||encoded.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Choose a valid XLSX workbook no larger than 5 MB.'});
+      const buffer=Buffer.from(encoded,'base64');
+      if(!buffer.length||buffer.length>5*1024*1024)return res.status(413).json({error:'Excel workbooks must be 5 MB or smaller.'});
+      const sheets=await listOfficeSheets(buffer,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.json({sheets});
+    }catch(error){res.status(400).json({error:error.message||'Excel worksheets could not be read.'});}
+  });
+  router.post('/migration/workbook/rows',migrationAdmin,async(req,res)=>{
+    try{
+      const encoded=req.body?.dataBase64,sheetName=String(req.body?.sheetName||'');
+      if(typeof encoded!=='string'||!encoded||encoded.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return res.status(400).json({error:'Choose a valid XLSX workbook no larger than 5 MB.'});
+      const buffer=Buffer.from(encoded,'base64');
+      if(!buffer.length||buffer.length>5*1024*1024)return res.status(413).json({error:'Excel workbooks must be 5 MB or smaller.'});
+      const result=await extractOfficeRows(buffer,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',sheetName);
+      res.json(result);
+    }catch(error){res.status(400).json({error:error.message||'Excel worksheet rows could not be read.'});}
+  });
+
+  // Self-service migration centre: stage, validate, review, then explicitly commit records.
   router.get('/migration/batches',migrationAdmin,async(req,res)=>{
     try{const result=await db.query('SELECT id,source_system,entity_type,file_name,status,total_rows,valid_rows,invalid_rows,imported_rows,created_at,reviewed_at FROM migration_batches WHERE company_id=$1 ORDER BY created_at DESC LIMIT 50',[req.user.company_id]);res.json({batches:result.rows});}
     catch{res.status(500).json({error:'Migration batches could not be loaded.'});}
@@ -3580,7 +3603,10 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
       const schema=migrationSchema(entityType);if(!schema)return res.status(400).json({error:'Choose Sales Leads, Sales Accounts or HR Employees.'});
       const department=schema.department;
       if(!['admin','developer'].includes(req.user.role)&&!(req.user.departments||[]).includes(department))return res.status(403).json({error:'Your account does not have access to this department.'});
-      const rawRows=parseCsv(csvText),headers=Object.keys(rawRows[0]||{}),mapping=req.body?.mapping&&typeof req.body.mapping==='object'?req.body.mapping:suggestMapping(headers,entityType);
+      const workbookBase64=typeof req.body?.workbookBase64==='string'?req.body.workbookBase64:'',sheetName=String(req.body?.sheetName||'');
+      let rawRows;
+      if(workbookBase64){if(workbookBase64.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(workbookBase64))return res.status(400).json({error:'Choose a valid XLSX workbook no larger than 5 MB.'});const workbook=Buffer.from(workbookBase64,'base64');if(!workbook.length||workbook.length>5*1024*1024)return res.status(413).json({error:'Excel workbooks must be 5 MB or smaller.'});rawRows=(await extractOfficeRows(workbook,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',sheetName)).rows;}else rawRows=parseCsv(csvText);
+      const headers=Object.keys(rawRows[0]||{}),mapping=req.body?.mapping&&typeof req.body.mapping==='object'?req.body.mapping:suggestMapping(headers,entityType);
       if(Object.entries(mapping).some(([field,header])=>!schema.fields.includes(field)||(header&&!headers.includes(String(header)))))return res.status(400).json({error:'The column mapping contains an unsupported field or source heading.'});
       const id=crypto.randomUUID(),staged=[],seen=new Set();
       for(let i=0;i<rawRows.length;i++){
