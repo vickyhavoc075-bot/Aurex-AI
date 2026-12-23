@@ -37,6 +37,7 @@ function validatePayrollRemittance(journal,outstanding) {
 }
 
 export async function postTransactionPostgres(db,{companyId,actorUserId,transaction,documentId=null,idempotencyKey=null}) {
+  const requiresInvoiceEvidence=['sales','purchase'].includes(String(transaction?.type||''));
   const sourceTypeInput=String(transaction?.type||'');
   if(['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='pending')reject('Invoices, supplier bills and tax liabilities must be recorded as pending. Record the actual receipt or payment as a separate verified transaction.',400);
   if(!['sales','purchase','tax'].includes(sourceTypeInput)&&transaction?.status!=='completed')reject('Receipts, payments and other completed transactions must be verified and recorded as completed.',400);
@@ -254,15 +255,34 @@ export async function postTransactionPostgres(db,{companyId,actorUserId,transact
       recurringContext={scheduleId,scheduledDate,frequency:schedule.frequency,intervalCount:Number(schedule.interval_count),endDate:schedule.end_date};
     }
     let linkedDocument=null;
+    if(requiresInvoiceEvidence&&!documentId)reject('Upload the exact original invoice or supplier bill, complete document extraction and approval, and link it before posting. No journal was created.',400);
     if(documentId) {
-      linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
+      linkedDocument=await one(client,'SELECT id,review_status,posted_journal_id,extraction_status,extraction_json FROM company_documents WHERE id=$1 AND company_id=$2 FOR UPDATE',[String(documentId),companyId]);
       if(!linkedDocument)reject('The source document was not found in this company workspace.',404);
-      if(linkedDocument.review_status!=='approved')reject('A source document must be explicitly approved before its transaction can be posted.',403);
+      if(linkedDocument.review_status!=='approved')reject('The original source document must be reviewed and explicitly approved before its transaction can be posted.',403);
       if(linkedDocument.posted_journal_id)reject('This source document has already been posted to the ledger.',409);
       const expectedDocumentType=sourceTypeInput==='sales'?'sales_invoice':sourceTypeInput==='purchase'?'supplier_bill':null;
       let extractedDocument=null;
       try{extractedDocument=typeof linkedDocument.extraction_json==='string'?JSON.parse(linkedDocument.extraction_json):linkedDocument.extraction_json;}catch{}
-      if(!expectedDocumentType||extractedDocument?.document_type!==expectedDocumentType)reject('The approved source document type does not match this sales invoice or supplier bill. No journal was posted.',409);
+      if(requiresInvoiceEvidence) {
+        if(!expectedDocumentType||extractedDocument?.document_type!==expectedDocumentType)reject('The approved source document type does not match this sales invoice or supplier bill. No journal was posted.',409);
+        const normalize=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g,'');
+        const mismatches=[
+          ['party',normalize(extractedDocument.party_name),normalize(transaction.party)],
+          ['invoice/bill number',normalize(extractedDocument.document_number),normalize(transaction.reference)],
+          ['date',String(extractedDocument.document_date||''),String(transaction.date||'')]
+        ].filter(([,source,entered])=>!source||!entered||source!==entered);
+        const compareMoney=(field,entered)=>{
+          const source=Number(extractedDocument[field]),value=Number(entered);
+          if(extractedDocument[field]===null||extractedDocument[field]===undefined||extractedDocument[field]===''||!Number.isFinite(source)||!Number.isFinite(value)||Math.abs(Math.round(source*100)-Math.round(value*100))>1)mismatches.push([field,String(extractedDocument[field]??'not extracted'),String(entered??'not entered')]);
+        };
+        compareMoney('total_amount',transaction.amount);
+        compareMoney('tax_amount',transaction.taxAmount||0);
+        if(extractedDocument.currency&&transaction.currency&&String(extractedDocument.currency).toUpperCase()!==String(transaction.currency).toUpperCase())mismatches.push(['currency',String(extractedDocument.currency),String(transaction.currency)]);
+        if(mismatches.length)reject('The entered invoice does not match the approved original document: '+mismatches.map(([field,source,entered])=>field+' (document: '+source+'; entered: '+entered+')').join('; ')+'. Correct the values before posting.',409);
+      } else if(!expectedDocumentType||extractedDocument?.document_type!==expectedDocumentType) {
+        reject('The approved source document type does not match this sales invoice or supplier bill. No journal was posted.',409);
+      }
     }
     if(journal.sourceType==='payroll_statutory_payment') {
       validatePayrollRemittance(journal,await payrollOutstanding(client,companyId,party,reference));
