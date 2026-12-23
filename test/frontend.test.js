@@ -113,6 +113,12 @@ test('static dashboard element references resolve and IDs are unique', () => {
   assert.deepEqual(missing, [], 'every static JavaScript element reference must exist');
 });
 
+test('sales invoices and supplier bills require an approved original document and show extracted values before confirmation',()=>{
+ assert.match(html,/original invoice or supplier bill must first be uploaded in Documents, extracted and approved/);
+ assert.match(html,/ORIGINAL DOCUMENT VERIFICATION/);
+ assert.match(html,/Document total:/);
+ assert.match(html,/documentId:docId\|\|null/);
+});
 test('core transactions post to the server ledger before local balance updates', () => {
   assert.match(html, /fetch\('\/api\/ledger\/post-transaction'/);
   assert.match(html, /entry\.journalId=ledgerResult\.journalId/);
