@@ -891,6 +891,10 @@ test('new customer invoices require a persisted customer profile before recordin
   assert.doesNotMatch(html,/<form id="tx-new-client-form"/);
   assert.match(html,/id="tx-new-client-address"/);
   assert.match(html,/await saveCompanyProfiles\(true\)/);
+  assert.match(html,/\$\('tx-new-client-form'\)\.querySelectorAll\('input,textarea'\)\.forEach/);
+  assert.doesNotMatch(html,/\$\('tx-new-client-form'\)\.reset\(\)/);
+  assert.match(html,/var profilePersisted=false/);
+  assert.match(html,/if\(!profilePersisted\)\{delete companyProfiles\[name\]/);
   assert.match(html,/Select an existing customer profile or create and save a new customer profile before recording this invoice/);
   assert.match(router,/router\.get\('\/clients'/);
   assert.match(router,/router\.post\('\/clients\/sync'/);
