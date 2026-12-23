@@ -3568,6 +3568,7 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
     }catch(error){res.status(error.status||400).json({error:error.message||'Net salary payment could not be posted.'});}
   });
 
+  const migrationAdmin=(req,res,next)=>requireAdmin(req,res,next);
   // XLSX workbook inspection is tenant-authenticated and never writes imported records.
   router.post('/migration/workbook/sheets',migrationAdmin,async(req,res)=>{
     try{
@@ -3591,7 +3592,6 @@ router.post('/finance/payroll/runs/:id/pay-net',requireDepartment('finance'),req
   });
 
   // Self-service migration centre: stage, validate, review, then explicitly commit records.
-  const migrationAdmin=(req,res,next)=>requireAdmin(req,res,next);
   router.get('/migration/batches',migrationAdmin,async(req,res)=>{
     try{const result=await db.query('SELECT id,source_system,entity_type,file_name,status,total_rows,valid_rows,invalid_rows,imported_rows,created_at,reviewed_at FROM migration_batches WHERE company_id=$1 ORDER BY created_at DESC LIMIT 50',[req.user.company_id]);res.json({batches:result.rows});}
     catch{res.status(500).json({error:'Migration batches could not be loaded.'});}
