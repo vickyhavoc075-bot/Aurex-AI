@@ -818,7 +818,7 @@ test('document workflow exposes durable approval, rejection and source-linked po
   assert.match(html,/data-doc-approve/);
   assert.match(html,/data-doc-reject/);
   assert.match(html,/reviewStatus==='approved'/);
-  assert.match(html,/documentId:window\.aurexPendingDocumentId/);
+  assert.match(html,/documentId:\['sales','purchase'\]\.includes\(type\)\?\(docId\|\|null\):null/);
   assert.match(router,/company-documents\/:id\/approve/);
   assert.match(router,/company-documents\/:id\/reject/);
   assert.match(ledger,/must be reviewed and explicitly approved/);
